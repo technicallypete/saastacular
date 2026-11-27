@@ -1,6 +1,6 @@
 # Opt-in signed-in web hot-reload preview (OS006; GETTING-STARTED.md "Web hot reload"). Development only: never part of a
 # default, check, release or CI command. It is the third file on top of the unchanged local and identity files, always
-# through the entry point, which passes the preview's project with -p:
+# through the entry point, which passes the preview's project with -p and offers only fixed commands (no passthrough):
 #   COMPOSE_PROJECT_NAME=<preview project> WEB_DEV_HTTPS_PORT=<free port> infra/local/web-dev.sh up
 # .env already names the default project and Compose cannot refuse a particular name here, so a direct
 # `docker compose` without the project would act on the default stack (and `down -v` would remove its data). The

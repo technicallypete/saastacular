@@ -2,22 +2,26 @@
 # Opt-in signed-in web hot-reload preview (OS006; docs/foundation/GETTING-STARTED.md "Web hot reload"). Development
 # only: never part of a default, check, release or CI command. Usage, from anywhere:
 #   COMPOSE_PROJECT_NAME=<preview> WEB_DEV_HTTPS_PORT=<port> infra/local/web-dev.sh <command> [args]
-# Commands:
-#   up [args]          build and start the preview, then follow its Compose Watch (up --build --watch)
+# Commands (no other command or option is accepted):
+#   up                 build and start the preview, then follow its Compose Watch (up --build --watch)
 #   migrate            apply the migrations to the preview's database
 #   seed               load the sign-in data (infra/identity/mcp-seed.sql) into the preview's database
-#   capture [PATH] DIR sign in as a seeded test user in a browser inside the preview's network and save a
-#                      screenshot of https://org-a.localhost:<port>PATH (default /account) to DIR
+#   capture [PATH] DIR sign in as a seeded test user in a browser inside the preview's network, check that the session
+#                      is signed in, and save a screenshot of https://org-a.localhost:<port>PATH (default /account) to DIR
+#   ps                 list the preview's containers
+#   logs [-f] [SERVICE] show (or follow) the preview's logs
 #   down               stop the preview and remove its containers, volumes, networks and locally built images
 #   verify             list anything of the preview that remains; exit 1 if anything does
-#   config [args]      render the preview's configuration (docker compose config)
-#   compose ARGS       any other docker compose command on the preview's files, for example `compose ps`
+#   config [--format json|--format yaml|--services|--quiet]   render the preview's configuration
 #
 # Every command refuses, before it runs any docker command, when COMPOSE_PROJECT_NAME is missing from the command line
 # or names the default project from .env: Compose would otherwise take .env's name and act on the default stack, and
 # `down` would delete its data. The preview's project is then passed with -p, which takes precedence over .env and the
-# environment. The overlay itself (infra/compose/identity-dev.yml) also refuses to load without WEB_DEV_PROJECT, which
-# only this script sets. Requires bash, coreutils, awk, sed, grep and Docker with Compose 2.25 or later.
+# environment, and no argument can change the project, the files or the env file. Before any Compose command, the
+# script refuses when Docker cannot be queried, when a container of that project was not started from this checkout's
+# overlay, or when the project has volumes or networks but no container from this checkout. The overlay itself
+# (infra/compose/identity-dev.yml) also refuses to load without WEB_DEV_PROJECT, which only this script sets.
+# Requires bash, coreutils, awk, sed, grep and Docker with Compose 2.25 or later.
 # Seeded passwords and the emulator's API key are never printed, passed as arguments or written to a file.
 set -euo pipefail
 
@@ -25,11 +29,20 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 me="web-dev"
 die() { echo "$me: $*" >&2; exit 2; }
 
-usage() { sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 [[ $# -ge 1 ]] || usage
 cmd="$1"; shift
-case "$cmd" in up | migrate | seed | capture | down | verify | config | compose) ;; *) usage ;; esac
+case "$cmd" in
+  up | migrate | seed | ps | down | verify) [[ $# -eq 0 ]] || usage ;;
+  capture) [[ $# -ge 1 && $# -le 2 ]] || usage ;;
+  logs)
+    case "$#:${1-}" in 0: | 1:-f) ;; 1:* | 2:-f) [[ "${!#}" =~ ^[a-z][a-z0-9_-]{0,62}$ ]] || usage ;; *) usage ;; esac ;;
+  config)
+    case "$*" in "" | "--format json" | "--format yaml" | "--services" | "--quiet") ;; *) usage ;; esac ;;
+  *) usage ;;
+esac
+args=("$@")
 
 # --- Guards: no docker command runs before these pass. -------------------------------------------------------------
 name="${COMPOSE_PROJECT_NAME-}"
@@ -48,10 +61,24 @@ version="${version#v}"
 [[ "$version" =~ ^([0-9]+)\.([0-9]+) ]] || die "Docker Compose is required (docker compose version failed)"
 (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 25) )) || die "Compose 2.25 or later is required (found $version)"
 
-# A project of that name that is not a preview (its containers were not created with the overlay) is never touched.
-foreign="$(docker ps -a --filter "label=com.docker.compose.project=$name" \
-  --format '{{.Names}} {{.Label "com.docker.compose.project.config_files"}}' | grep -v 'identity-dev\.yml' || true)"
-[[ -z "$foreign" ]] || die "project $name has containers that are not a web preview; choose another name"$'\n'"$foreign"
+# Ownership: a query that fails is a refusal, never "nothing found". Every container of the project must have been
+# created with this checkout's overlay (Compose records the absolute paths of the files it used), so another checkout's
+# preview of the same name, or a stack that is not a preview, is never touched. Volumes or networks of the project
+# without any such container cannot be attributed and are left alone too.
+q() { docker "$@" --filter "label=com.docker.compose.project=$name" || die "cannot query Docker ($1 $2); nothing was changed"; }
+mine="$root/infra/compose/identity-dev.yml"
+containers="$(q ps -a --format '{{.Names}}|{{.Label "com.docker.compose.project.config_files"}}')"
+foreign=""
+while IFS='|' read -r ctr used; do
+  [[ -n "$ctr" ]] || continue
+  [[ ",$used," == *",$mine,"* ]] || foreign+="  $ctr (files: ${used:-none})"$'\n'
+done <<<"$containers"
+[[ -z "$foreign" ]] || die "project $name has containers that are not this checkout's web preview; choose another name"$'\n'"$foreign"
+if [[ -z "$containers" && "$cmd" != verify ]]; then
+  stray="$(q volume ls --format '  volume {{.Name}}')"
+  stray+="$(q network ls --format '  network {{.Name}}')"
+  [[ -z "$stray" ]] || die "project $name has volumes or networks but no container of this checkout's preview; check whose they are and remove them, or choose another name"$'\n'"$stray"
+fi
 
 export COMPOSE_PROJECT_NAME="$name" WEB_DEV_PROJECT="$name" WEB_DEV_HTTPS_PORT="$port"
 cd "$root"
@@ -96,7 +123,6 @@ seed() {
 
 capture() {
   local path="/account" dir
-  [[ $# -ge 1 && $# -le 2 ]] || die "usage: capture [PATH] DIR"
   [[ $# -eq 2 ]] && { path="$1"; shift; }
   [[ "$path" =~ ^/[A-Za-z0-9._~/?=\&%-]*$ ]] || die "PATH must be a path on the preview, such as /account"
   dir="$1"; mkdir -p "$dir"; dir="$(cd "$dir" && pwd -P)"
@@ -109,28 +135,30 @@ capture() {
 }
 
 remaining() {
-  docker ps -a --filter "label=com.docker.compose.project=$name" --format 'container {{.Names}}'
-  docker volume ls --filter "label=com.docker.compose.project=$name" --format 'volume {{.Name}}'
-  docker network ls --filter "label=com.docker.compose.project=$name" --format 'network {{.Name}}'
-  docker image ls --filter "reference=$name-*" --format 'image {{.Repository}}:{{.Tag}}'
-  docker image ls --filter "label=web-dev.project=$name" --format 'image {{.Repository}}:{{.Tag}} {{.ID}}'
+  q ps -a --format 'container {{.Names}}'
+  q volume ls --format 'volume {{.Name}}'
+  q network ls --format 'network {{.Name}}'
+  docker image ls --filter "reference=$name-*" --format 'image {{.Repository}}:{{.Tag}}' || die "cannot query Docker images"
+  docker image ls --filter "label=web-dev.project=$name" --format 'image {{.Repository}}:{{.Tag}} {{.ID}}' ||
+    die "cannot query Docker images"
 }
 
 case "$cmd" in
-  up) compose "${files[@]}" up --build --watch "$@" ;;
+  up) compose "${files[@]}" up --build --watch ;;
   migrate) compose "${files[@]}" -f infra/compose/migrate.yml run --rm --build --no-deps migrate up ;;
   seed) seed ;;
-  capture) capture "$@" ;;
+  capture) capture "${args[@]}" ;;
+  ps) compose "${files[@]}" ps -a ;;
+  logs) compose "${files[@]}" logs "${args[@]}" ;;
   down)
     compose "${files[@]}" -f infra/compose/migrate.yml -f infra/compose/browser.yml --profile migrate --profile browser \
       down -v --rmi local --remove-orphans
-    left="$(remaining | sort -u)"
-    [[ -z "$left" ]] || { echo "$me: still present:"$'\n'"$left" >&2; exit 1; }
+    left="$(remaining)"
+    [[ -z "$left" ]] || { echo "$me: still present:"$'\n'"$(sort -u <<<"$left")" >&2; exit 1; }
     echo "$me: $name removed; no container, volume, network or image of it remains" ;;
   verify)
-    left="$(remaining | sort -u)"
-    [[ -z "$left" ]] || { echo "$left"; exit 1; }
+    left="$(remaining)"
+    [[ -z "$left" ]] || { sort -u <<<"$left"; exit 1; }
     echo "$me: nothing of $name remains" ;;
-  config) compose "${files[@]}" config "$@" ;;
-  compose) compose "${files[@]}" "$@" ;;
+  config) compose "${files[@]}" config "${args[@]}" ;;
 esac

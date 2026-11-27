@@ -4,7 +4,10 @@
 // /out. Core names the preview's port (PLATFORM_HOST_PORT), so a loopback forwarder serves that port on 543 here.
 // Chromium trusts exactly this stack's leaf key (its SPKI pin), never certificate errors in general, and each run uses
 // a new profile. It signs in as the seeded test user alice through the stack's own emulator; her password is read from
-// the run's users file and never printed or written.
+// the run's users file and never printed or written. The run fails (exit 1, no screenshot counted) unless the sign-in
+// returns to the preview, the signed-in account page renders for that session (200, /account, #account-title) and the
+// requested page answers 2xx at the requested path without being sent back to sign-in. A failed run saves a separate
+// <project>-<time>-FAILED.png for diagnosis.
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import net from "node:net";
@@ -41,10 +44,15 @@ function forward() {
 
 const server = await forward();
 const browser = await chromium.launch({ args: [`--ignore-certificate-errors-spki-list=${pin}`] });
+const stamp = `${project}-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+let page;
+function check(ok, what) {
+  if (!ok) throw new Error(`not signed in or not served: ${what}`);
+}
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-  const page = await context.newPage();
-  await page.goto(`${origin}/sign-in?return_to=${encodeURIComponent(path)}`);
+  page = await context.newPage();
+  await page.goto(`${origin}/sign-in?return_to=/account`);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL((u) => u.origin === EMULATOR, { timeout: 30000 });
   await page.locator("#email").fill(alice.email);
@@ -53,11 +61,24 @@ try {
   await password.fill(alice.password);
   await password.press("Enter");
   await page.waitForURL((u) => u.origin === origin, { timeout: 30000 });
-  const response = await page.goto(`${origin}${path}`, { waitUntil: "load" });
-  const file = `${project}-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
+  // The account page redirects an anonymous request to /sign-in, so a 200 at /account with its title is a session.
+  const account = await page.goto(`${origin}/account`, { waitUntil: "load" });
+  check(account?.status() === 200, `/account answered ${account?.status() ?? "nothing"}`);
+  check(new URL(page.url()).pathname === "/account", `/account went to ${new URL(page.url()).pathname}`);
+  await page.locator("#account-title").waitFor({ timeout: 15000 });
+  const want = new URL(`${origin}${path}`);
+  const response = await page.goto(want.href, { waitUntil: "load" });
+  const got = new URL(page.url());
+  const status = response?.status() ?? null;
+  check(status !== null && status >= 200 && status < 300, `${want.pathname} answered ${status ?? "nothing"}`);
+  check(got.origin === origin && got.pathname === want.pathname, `${want.pathname} went to ${got.origin}${got.pathname}`);
+  const file = `${stamp}.png`;
   await page.screenshot({ path: `/out/${file}` });
-  const u = new URL(page.url());
-  console.log(JSON.stringify({ url: `${u.origin}${u.pathname}`, status: response?.status() ?? null, title: await page.title(), screenshot: file }));
+  console.log(JSON.stringify({ signedIn: true, url: `${got.origin}${got.pathname}`, status, title: await page.title(), screenshot: file }));
+} catch (e) {
+  if (page) await page.screenshot({ path: `/out/${stamp}-FAILED.png` }).catch(() => {});
+  console.error(`capture failed: ${e.message}`);
+  process.exitCode = 1;
 } finally {
   await browser.close();
   server?.close();
