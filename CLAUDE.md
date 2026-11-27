@@ -148,14 +148,9 @@ phase/source, pending reviews, running-job notifications and exact blockers.
 After compaction reconcile surviving work once; preserve holds and frozen runs.
 Use the packet procedure's coordinator-continuity section; no new tracker or gate.
 
-An explicitly owner-selected275k window/ceiling uses checker
-`--expected-window 275000`; this does not change this repository's existing
-selection. The200k checkpoint remains independent of the selected ceiling.
-
-Restruct's token checker now supports an explicit owner-approved90-percent
-compaction choice via `--expected-percent 90`; the default remains80. This
-repository's existing selection and200k checkpoint/250k ceiling are unchanged
-unless separately selected by its owner. Configuration-only PASS is not live
+The owner selected a 275k window and 90 percent auto-compaction for this repository.
+Use checker `--expected-window 275000 --expected-percent 90`. The 200k safe
+checkpoint remains independent of the selected ceiling. Configuration-only PASS is not live
 loading proof; preserve safe boundaries and frozen runs.
 
 ## Resolved dispatches and early feedback — 2026-11-16
@@ -204,7 +199,7 @@ refusals, permissions, ownership, scope changes and owner-only actions retain
 their gates. An explicitly supported own-checkout remedy is not permission to
 reroute a denied action or change settings.
 
-Retain 200k/250k context safeguards, 30-call checkpoint and 50-call progress stop.
+Retain 200k/275k context safeguards, 30-call checkpoint and 50-call progress stop.
 Unavailable metadata stays UNVERIFIED and gets one bounded supported check;
 known violations stop work. Successful compaction preserves counters/holds and
 adds no artifact-based stop. Generic permission-denied command output is not a
@@ -904,7 +899,7 @@ native checks, test concurrency/build sequencing, scope or validation.
 
 ## Context and coordination economy — owner direction, 2026-10-20
 
-Current checkpoint/handoff defaults are200k/250k active context, superseding300k/350k at the next safe boundary for workers and coordinator/supervisor assessment. Claude and Codex may initiate supported native self-compaction at safe points under standing owner authority. Preserve running batches, exact bindings, children, budgets and smaller native limits. Follow [coordination economy](.agents/skills/restruct-sdlc/sdlc-management/references/coordination.md#lower-context-thresholds-and-coordination-economy--owner-direction-2026-10-20): directly review routine prose/mechanical changes, reserve delegation for meaningful independent work and required substantive reviews, batch searches/edits/handoffs, read deltas and suppress unchanged polls/acknowledgments. No full-history fork, duplicate worker, test rerun or automatic replacement merely for a checkpoint; no weakening of security/source/validation gates.
+Current checkpoint/handoff defaults are200k/275k active context, superseding300k/350k at the next safe boundary for workers and coordinator/supervisor assessment. Claude and Codex may initiate supported native self-compaction at safe points under standing owner authority. Preserve running batches, exact bindings, children, budgets and smaller native limits. Follow [coordination economy](.agents/skills/restruct-sdlc/sdlc-management/references/coordination.md#lower-context-thresholds-and-coordination-economy--owner-direction-2026-10-20): directly review routine prose/mechanical changes, reserve delegation for meaningful independent work and required substantive reviews, batch searches/edits/handoffs, read deltas and suppress unchanged polls/acknowledgments. No full-history fork, duplicate worker, test rerun or automatic replacement merely for a checkpoint; no weakening of security/source/validation gates.
 
 
 Owner amendment,2026-10-20: [safe self-compaction](.agents/skills/restruct-sdlc/sdlc-management/references/coordination.md#authorized-self-compaction-at-safe-points--owner-amendment-2026-10-20) is authorized for Claude/Codex without a repeat prompt where native tools support it; supersedes the prior owner-only policy. Save current state first, preserve active work, and verify native completion. An operator-only interface remains a capability limitation, not a reason to fabricate input or replace sessions.
@@ -936,12 +931,12 @@ IDs. Follow [local evidence retention](.agents/skills/restruct-sdlc/sdlc-managem
 
 ## Mandatory native context/effort gate — owner, 2026-11-13
 
-Owner correction:200k checkpoint and250k ceiling supersede all older150k/200k
+Owner correction: 200k checkpoint and 275k ceiling supersede all older150k/200k
 thresholds in this live guidance. Apply through supported loading at a safe boundary;
 no active batch restart or permission change.
 
-Native early auto-compaction is configured in `.claude/settings.json`:250000-token
-window at80 percent (target200k). At250k stop ordinary work for supported compaction
+Native early auto-compaction is configured in `.claude/settings.json` with a 275000-token
+window at 90 percent (nominal target 247500). At 275k stop ordinary work for supported compaction
 or safe checkpoint/handoff. Applies to coordinator and every worker/continuation.
 Coordinator verifies first usage, before further correction/continuation dispatch,
 at handback and phase submission; supervisor independently checks at those gates.
