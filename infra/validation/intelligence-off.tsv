@@ -20,3 +20,4 @@ docs/foundation/GETTING-STARTED.md	1	- Liveness: `GET /healthz` (core), `GET /ap
 docs/foundation/GETTING-STARTED.md	1	- Readiness: `GET /readyz` (core: PostgreSQL, Redis and the object store gate readiness; intelligence is reported but never gates it), `GET /api/ready` (web: requires core).	- Readiness: `GET /readyz` (core: PostgreSQL, Redis and the object store gate readiness), `GET /api/ready` (web: requires core).
 docs/foundation/GETTING-STARTED.md	1	docker compose --env-file .env -f infra/compose/local.yml --profile checks run --rm --build intelligence-check	-
 contracts/README.md	4	| Contract | Producer → consumer | Purpose |	No cross-service contracts exist yet: intelligence is disabled, so core is the only backend service.
+infra/compose/identity-dev.yml	2	  intelligence:	-
