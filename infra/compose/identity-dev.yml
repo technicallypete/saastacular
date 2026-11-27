@@ -1,17 +1,17 @@
 # Opt-in signed-in web hot-reload preview (OS006; GETTING-STARTED.md "Web hot reload"). Development only: never part of a
-# default, check, release or CI command. Use it as the third file on top of the unchanged local and identity files:
-#   COMPOSE_PROJECT_NAME=<preview project> WEB_DEV_HTTPS_PORT=<free port> docker compose --env-file .env \
-#     -f infra/compose/local.yml -f infra/compose/identity.yml -f infra/compose/identity-dev.yml up --build --watch
-# Always set COMPOSE_PROJECT_NAME on the command line: .env already names the default project, and Compose cannot refuse
-# that name here, so leaving it out targets the default stack (and `down -v` would remove its data).
+# default, check, release or CI command. It is the third file on top of the unchanged local and identity files, always
+# through the entry point, which passes the preview's project with -p:
+#   COMPOSE_PROJECT_NAME=<preview project> WEB_DEV_HTTPS_PORT=<free port> infra/local/web-dev.sh up
+# .env already names the default project and Compose cannot refuse a particular name here, so a direct
+# `docker compose` without the project would act on the default stack (and `down -v` would remove its data). The
+# entry point refuses a missing or default project name before any docker command, and this file refuses to load
+# without WEB_DEV_PROJECT, which only the entry point sets.
 # Each preview is its own isolated stack (core accepts exactly one browser-facing port, PLATFORM_HOST_PORT): web runs
 # `next dev` (Dockerfile target dev), kept current by one Compose Watch sync rule; the stack publishes only the TLS proxy,
 # on 127.0.0.1:<WEB_DEV_HTTPS_PORT>; core and core-replica name that port; the proxy uses the development copy
 # infra/identity/proxy-dev.conf, which adds only the Fast Refresh WebSocket route. Sync is one-way host-to-container,
 # with no bind mount and no automatic rebuild: after a dependency, lockfile or kit change, stop the preview and run the
-# same `up --build --watch` again, one image build at a time.
-name: ${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME is required}
-
+# same `web-dev.sh up` again (it runs `up --build --watch`), one image build at a time.
 services:
   # Every other host publish is removed, so two preview stacks never collide and a .env value cannot widen a bind.
   postgres:
@@ -35,10 +35,10 @@ services:
     build:
       target: dev
       labels:
-        web-dev.project: ${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME is required}
+        web-dev.project: ${WEB_DEV_PROJECT:?start the preview with infra/local/web-dev.sh}
         web-dev.managed-by: compose
     labels:
-      web-dev.project: ${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME is required}
+      web-dev.project: ${WEB_DEV_PROJECT:?start the preview with infra/local/web-dev.sh}
       web-dev.managed-by: compose
     environment:
       # A literal, so a .env value cannot promote a preview.

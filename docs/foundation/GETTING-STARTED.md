@@ -67,26 +67,30 @@ The checks need a complete `.env` because Compose resolves every required value.
 
 ## Web hot reload (opt-in, signed-in)
 
-This is a development preview of `web/` that keeps you signed in while you edit. It is never part of a default, check, release or CI command. It needs the prerequisites above: Compose 2.24 or later, which provides `--watch` and the overlay's `!reset` and `!override` tags. Each preview is its own isolated stack: the local and identity files, unchanged, plus `infra/compose/identity-dev.yml`. Core accepts one browser-facing port per stack, so each preview needs its own stack. Give each one a Compose project name that no running stack uses (not the default project) and a free loopback port. Put `COMPOSE_PROJECT_NAME` on every command, as shown below. `.env` already holds the default project's name, so leaving it out targets the default stack, and `down -v` would then delete that stack's data.
+This is a development preview of `web/` that keeps you signed in while you edit. It is never part of a default, check, release or CI command. It needs Compose 2.25 or later (for `--watch` and the overlay's `!reset` and `!override` tags); the entry point checks this. Each preview is its own isolated stack: the local and identity files, unchanged, plus `infra/compose/identity-dev.yml`. Core accepts one browser-facing port per stack, so each preview needs its own stack, with a Compose project name that no running stack uses and a free loopback port.
+
+Always use the entry point `infra/local/web-dev.sh`. `.env` already names the default project, and Compose would take that name whenever the project is left out, so a direct `docker compose` command could act on the default stack, and `down -v` would delete its data. The entry point refuses, before it runs any docker command, when `COMPOSE_PROJECT_NAME` is missing or names the default project, or when the port is invalid. It then passes the project with `-p`. The overlay refuses to load without the entry point, but Compose still runs `down`, `stop` and `kill` without loading it, so never stop a preview with a direct `docker compose` command.
 
 ```sh
-# Preview A, from checkout A's repository root, with an existing .env
-COMPOSE_PROJECT_NAME=webdev-a WEB_DEV_HTTPS_PORT=1543 docker compose --env-file .env \
-  -f infra/compose/local.yml -f infra/compose/identity.yml -f infra/compose/identity-dev.yml up --build --watch
-# Preview B, from checkout B, once A's build has finished: COMPOSE_PROJECT_NAME=webdev-b WEB_DEV_HTTPS_PORT=2543, same command
-# Stop one preview and remove everything it owns (same variables and files)
-COMPOSE_PROJECT_NAME=webdev-a WEB_DEV_HTTPS_PORT=1543 docker compose --env-file .env \
-  -f infra/compose/local.yml -f infra/compose/identity.yml -f infra/compose/identity-dev.yml down -v --rmi local
+# Preview A, from checkout A's repository root, with an existing .env. Terminal 1: build, start and follow Compose Watch.
+COMPOSE_PROJECT_NAME=webdev-a WEB_DEV_HTTPS_PORT=1543 infra/local/web-dev.sh up
+# Terminal 2, once A is up: create the schema and load the sign-in data into A's own database
+COMPOSE_PROJECT_NAME=webdev-a WEB_DEV_HTTPS_PORT=1543 infra/local/web-dev.sh migrate
+COMPOSE_PROJECT_NAME=webdev-a WEB_DEV_HTTPS_PORT=1543 infra/local/web-dev.sh seed
+# Signed-in screenshot of https://org-a.localhost:1543/account into ./previews (PATH is optional; /account by default)
+COMPOSE_PROJECT_NAME=webdev-a WEB_DEV_HTTPS_PORT=1543 infra/local/web-dev.sh capture /account previews
+# Preview B, from checkout B, once A's build has finished: COMPOSE_PROJECT_NAME=webdev-b WEB_DEV_HTTPS_PORT=2543, same commands
+# Stop A and remove everything it owns, then confirm nothing of it remains
+COMPOSE_PROJECT_NAME=webdev-a WEB_DEV_HTTPS_PORT=1543 infra/local/web-dev.sh down
+COMPOSE_PROJECT_NAME=webdev-a WEB_DEV_HTTPS_PORT=1543 infra/local/web-dev.sh verify
 ```
 
 - **What runs.** Web runs `next dev` (Dockerfile target `dev`). The stack publishes only its TLS proxy, on `127.0.0.1:<WEB_DEV_HTTPS_PORT>`. Every other host port is removed, so two previews never collide. The proxy uses the development copy `infra/identity/proxy-dev.conf`. It differs from `proxy.conf` only by the route for the Next.js Fast Refresh WebSocket (`/_next/hmr` in Next 16).
-- **What syncs and when to rebuild.** One Compose Watch rule copies `web/` into the container, one way, with no bind mount. It does not copy the UI kit source (`web/src`), `package.json`, the lockfile, dependencies or tests. After changing any of those, stop the preview and run the same `up --build --watch` again. Run one image build at a time, so start the second preview only after the first has built.
-- **Sign-in data.** Each stack has its own database and emulator, so seed each one:
-  - Migrations: run `run --rm --build --no-deps migrate up` with the same variables and three files, plus `-f infra/compose/migrate.yml`.
-  - Seed: apply `infra/identity/mcp-seed.sql` with the psql variables its header lists. The user IDs come from the emulator's API.
-  - Keep the emulator's API key and the seeded passwords out of notes and evidence.
-- **Browser.** The sign-in redirect goes to the emulator, which is reachable only inside the stack's network. Drive the preview from a browser attached to that network, as the identity browser tests do. Pin or trust that stack's own per-run CA, which you can copy out with `cp identity-setup:/identity/ca.pem <file>`. Use a separate browser profile or context for each preview. The tenant pages are `https://org-a.localhost:<port>/`, and screenshots come from that browser.
-- **Stopping.** `down` without `-v` stops the preview but keeps its per-run CA, sessions and data. `down -v --rmi local` removes them and the preview's locally built images. If you migrated, add `-f infra/compose/migrate.yml --profile migrate` to `down`. Then confirm that no container, volume, network or image of that project remains.
+- **What syncs and when to rebuild.** One Compose Watch rule copies `web/` into the container, one way, with no bind mount. It does not copy the UI kit source (`web/src`), `package.json`, the lockfile, dependencies or tests. After changing any of those, stop the preview (Ctrl-C in terminal 1) and run `web-dev.sh up` again. Run one image build at a time, so start the second preview only after the first has built.
+- **Sign-in data.** Each stack has its own database, emulator and per-run CA. `migrate` applies the migrations. `seed` loads `infra/identity/mcp-seed.sql` with the stack's emulator user IDs, the same way the identity tests do. The emulator's API key and the seeded passwords stay inside the containers: the scripts never print them, pass them as arguments or write them to a file. Keep them out of notes and evidence.
+- **Browser and screenshots.** The sign-in redirect goes to the stack's emulator, which is reachable only inside the stack's network, so a browser on the host cannot complete sign-in. `capture` runs the pinned browser-test image (`infra/compose/browser.yml`) in the preview's network. It uses a new Chromium profile that trusts only this stack's own certificate key (from the per-run CA's leaf), signs in as the synthetic test user `alice` and saves a 1280x800 screenshot named after the project. For other interactive checks, drive the preview the same way from a browser attached to that network.
+- **Stopping.** Ctrl-C in terminal 1 stops the preview but keeps its per-run CA, sessions and data. `down` removes its containers, volumes, networks and locally built images (including the migrate and browser runners), then fails if anything of that project remains. `verify` repeats that check.
+- **Names.** The entry point also refuses a project that already has containers not started through it. The preview's web image and container carry the label `web-dev.project=<project>`.
 
 ## Development notes
 

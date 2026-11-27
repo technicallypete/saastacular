@@ -252,7 +252,7 @@ lint_shellcheck() {
     infra/ci/select-profile.sh infra/ci/hosted-context.sh infra/ci/pipeline-union.sh infra/ci/release-verify.sh infra/ci/staging-action.sh)
   # G072: the staging CI adapter, lease/metadata library, publication filter, federation bootstrap and their fixtures.
   docker_run_owned shellcheck --rm --label g001.run=$RUN_ID -v "$REPO:/repo:ro" -w /repo "$SHELLCHECK_IMAGE" -S warning -x -P SCRIPTDIR \
-    infra/local/configure-env.sh infra/validation/run.sh infra/validation/lib.sh infra/security/secret-scan.sh infra/security/dependency-scan.sh \
+    infra/local/configure-env.sh infra/local/web-dev.sh infra/validation/run.sh infra/validation/lib.sh infra/security/secret-scan.sh infra/security/dependency-scan.sh \
     infra/recovery/recovery.sh infra/recovery/lib.sh \
     infra/staging/staging.sh infra/staging/lib.sh infra/staging/check.sh infra/staging/remote/deploy.sh infra/staging/remote/lib.sh \
     infra/staging/remote/reset.sh infra/staging/remote/start.sh infra/staging/remote/status.sh infra/staging/remote/stop.sh \
