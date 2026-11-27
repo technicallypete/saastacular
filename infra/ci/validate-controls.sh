@@ -4753,6 +4753,9 @@ vc9_defs() { # STREAM: its distinct build definition lines. BuildKit re-prints a
   # vertex; another vertex number, or the same number under another name, is a distinct line.
   { grep -E '^#[0-9]+ (\[[^]]*\] )?load build definition from ' "$1" || true; } | LC_ALL=C sort -u
 }
+vc9_ndefs() { # STREAM: its build definition observations (repeats counted; a captured stream may already have two)
+  grep -cE '^#[0-9]+ (\[[^]]*\] )?load build definition from ' "$1" || true
+}
 vc9_one_def() { # STREAM: exactly one distinct build definition line, service-prefixed (two targets, one shared definition)
   [[ "$(vc9_defs "$1")" =~ ^#[0-9]+\ \[(two|three)\ internal\]\ load\ build\ definition\ from\ Dockerfile$ ]]
 }
@@ -5001,11 +5004,12 @@ VC8SHIM
   vc_run "$C/w9d" "$s"
   vc_want 3 MET
   for n in 1 2 3; do vc_parsed "$n" "$(vc_f "$n" steps_executed | grep -qx '0' && echo 0 || echo +)"; done
-  if [[ "$(grep -c 'load build definition from' "$C/fxd-1.out")" != 2 ]]; then prob "D: the derived stream does not re-print the build definition"; fi
+  # The derivation adds exactly one observation to the captured stream's own (BuildKit may already have re-printed it).
+  if [[ "$(vc9_ndefs "$C/fxd-1.out")" != "$(( $(vc9_ndefs "$C/fx9-1.out") + 1 ))" ]]; then prob "D: the derived stream does not re-print the build definition [$(vc9_ndefs "$C/fx9-1.out") captured, $(vc9_ndefs "$C/fxd-1.out") derived]"; fi
   r+=" D: re-printed definitions $(vc_s expected)/$(vc_s unknown)/$(vc_s ac5_status);"
   # A's call-2 format check on derived streams: the re-printed shared definition is one definition; the same vertex
   # re-printed under the other service, an added unprefixed definition or a second prefixed definition vertex is not.
-  if [[ "$(grep -c 'load build definition from' "$C/fxd-2.out")" != 2 ]]; then prob "D: the derived call-2 stream does not re-print the build definition"; fi
+  if [[ "$(vc9_ndefs "$C/fxd-2.out")" != "$(( $(vc9_ndefs "$C/fx9-2.out") + 1 ))" ]]; then prob "D: the derived call-2 stream does not re-print the build definition [$(vc9_ndefs "$C/fx9-2.out") captured, $(vc9_ndefs "$C/fxd-2.out") derived]"; fi
   if ! vc9_one_def "$C/fxd-2.out"; then prob "D: the re-printed shared definition is not one definition [$(vc9_defs "$C/fxd-2.out" | tr '\n' '|')]"; fi
   awk '/^#[0-9]+ \[(two|three) internal\] load build definition from / && ++k == 2 { if (!sub(/\[two internal\]/, "[three internal]")) sub(/\[three internal\]/, "[two internal]") } { print }' \
     "$C/fxd-2.out" >"$C/fxa-conflict.out"
