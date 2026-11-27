@@ -26,11 +26,11 @@ set -uo pipefail
 
 # ---- pins (single source; the harness reports them) ----
 OSV_IMAGE="ghcr.io/google/osv-scanner:v2.6.0@sha256:afd838850ac1a0fcc15ff4a041dc9ba11123c3f0d2666217a5f0fcf9222b55fa"
-GO_IMAGE="golang:1.27.3-alpine@sha256:f2c872bcee949b7be9c490efd02b48a8a2fbf947cdf533f1c58525ec9d8170fd"
+GO_IMAGE="golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf"
 GOVULNCHECK_MODULE="golang.org/x/vuln"
 GOVULNCHECK_VERSION="v1.8.0"
 GOVULNCHECK_H1="h1:clG4qBU6zH5VKjti8n5j8BBuYzoSha392xXMkXS351U="
-GO_STDLIB_VERSION="1.27.3"
+GO_STDLIB_VERSION="1.27.4"
 ADVISORY_OBJECTS=(
   "Go https://osv-vulnerabilities.storage.googleapis.com/Go/all.zip 67108864"
   "npm https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip 536870912"
@@ -221,9 +221,9 @@ for e in none:1 go-valid:0 go-expired:1; do
   [[ "$got" == "${e##*:}" ]] || fx_go+="exceptions ${e%%:*}: vulnpolicy exit $got, want ${e##*:}; "
   cp "$OUT/eval-fx-go.log" "$OUT/eval-fx-go-${e%%:*}.log"
 done
-grep -q 'FINDING BLOCKING Go:stdlib@1.27.3 ids=GO-2099-0001 .*class=Unclassified reachability=called' "$OUT/eval-fx-go-none.log" || fx_go+="GO-2099-0001 is not a blocking called finding; "
-grep -q 'FINDING BLOCKING Go:stdlib@1.27.3 ids=GO-2099-0002 .*class=Unclassified reachability=imported' "$OUT/eval-fx-go-none.log" || fx_go+="GO-2099-0002 is not a blocking imported finding; "
-grep -q 'FINDING excepted Go:stdlib@1.27.3 ids=GO-2099-0002' "$OUT/eval-fx-go-go-valid.log" || fx_go+="the valid exception did not mark GO-2099-0002 excepted; "
+grep -q 'FINDING BLOCKING Go:stdlib@1.27.4 ids=GO-2099-0001 .*class=Unclassified reachability=called' "$OUT/eval-fx-go-none.log" || fx_go+="GO-2099-0001 is not a blocking called finding; "
+grep -q 'FINDING BLOCKING Go:stdlib@1.27.4 ids=GO-2099-0002 .*class=Unclassified reachability=imported' "$OUT/eval-fx-go-none.log" || fx_go+="GO-2099-0002 is not a blocking imported finding; "
+grep -q 'FINDING excepted Go:stdlib@1.27.4 ids=GO-2099-0002' "$OUT/eval-fx-go-go-valid.log" || fx_go+="the valid exception did not mark GO-2099-0002 excepted; "
 grep -q 'PROBLEM .*expired on 2026-01-01 (stale)' "$OUT/eval-fx-go-go-expired.log" || fx_go+="the expired row was not reported stale; "
 if [[ -z "$fx_go" ]]; then result fixtures-govulncheck PASS "synthetic Go database: GO-2099-0001 called and GO-2099-0002 imported, both blocking (Unclassified); non-compiling module fails (exit $brc); exceptions none/valid/expired -> 1/0/1"
 else result fixtures-govulncheck FAIL "$fx_go"; fi

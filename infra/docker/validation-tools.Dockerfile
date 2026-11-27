@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Validation tools image (contractcheck, httpprobe, logcheck; identitysetup since G004; gotestreport since G064): test tooling
 # only, never linked into core. Build context: infra/validation/tools/. Targets: check, runtime.
-FROM golang:1.27.3-alpine AS build
+FROM golang:1.27.4-alpine AS build
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath
 WORKDIR /src
 COPY go.mod go.sum ./

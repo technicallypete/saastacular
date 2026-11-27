@@ -3711,7 +3711,7 @@ ledger_watch_end() {
 _lg_images() {
   { grep -h '^FROM ' "$REPO"/infra/docker/*.Dockerfile | awk '{print $2}' | grep -E '/|:'
     grep -h 'image: ' "$REPO"/infra/compose/*.yml | awk '{print $2}'
-    printf '%s\n' "$YQ_IMAGE" "$BUSYBOX_IMAGE" "$SHELLCHECK_IMAGE" "$HADOLINT_IMAGE" golang:1.27.3-alpine; } | LC_ALL=C sort -u
+    printf '%s\n' "$YQ_IMAGE" "$BUSYBOX_IMAGE" "$SHELLCHECK_IMAGE" "$HADOLINT_IMAGE" golang:1.27.4-alpine; } | LC_ALL=C sort -u
 }
 
 # _lg_boot_row: LG_BOOT and, when PLATFORM_LEDGER_BOOTSTRAP_FILE names the hosted adapter's preflight record, the

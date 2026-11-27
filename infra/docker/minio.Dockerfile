@@ -3,7 +3,7 @@
 # longer publishes maintained images and documents source builds ("clone the
 # source and build the latest container"). Local development and validation
 # only; the community edition is archived and receives no further fixes.
-FROM golang:1.27.3-alpine AS build
+FROM golang:1.27.4-alpine AS build
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath
 RUN go install github.com/minio/minio@RELEASE.2025-10-15T17-29-55Z \
  && go install github.com/minio/mc@RELEASE.2025-08-13T08-35-41Z \

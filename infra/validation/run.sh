@@ -7213,7 +7213,7 @@ final_checks() {
 
   { grep -h '^FROM ' "$REPO"/infra/docker/*.Dockerfile | awk '{print $2}' | grep -E '/|:'
     grep -h 'image: ' "$REPO"/infra/compose/*.yml | awk '{print $2}'
-    printf '%s\n' "$YQ_IMAGE" "$BUSYBOX_IMAGE" "$SHELLCHECK_IMAGE" "$HADOLINT_IMAGE" golang:1.27.3-alpine; } | LC_ALL=C sort -u >"$WORK/images.txt"
+    printf '%s\n' "$YQ_IMAGE" "$BUSYBOX_IMAGE" "$SHELLCHECK_IMAGE" "$HADOLINT_IMAGE" golang:1.27.4-alpine; } | LC_ALL=C sort -u >"$WORK/images.txt"
   record IMAGES INFO "$(tr '\n' ' ' <"$WORK/images.txt")"
   required_checks
 }

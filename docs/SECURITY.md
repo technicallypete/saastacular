@@ -145,8 +145,9 @@ S3 client or health check). A provider implementation wraps `ErrSecretNotSet`, `
 
 The initial baseline found 13 Go standard-library advisories in go1.27.1 (nine called) and one npm advisory. The Go
 toolchain moved to 1.27.2, which fixes all thirteen; no Go exception exists. GO-2026-6809 (`crypto/x509`
-`Certificate.Verify`, affecting Go 1.27.2) was published after that baseline; the current toolchain is Go 1.27.3, which
-fixes it, and no exception was added. The npm advisory's exception has been retired (section 4.3).
+`Certificate.Verify`, affecting Go 1.27.2) was published after that baseline; Go 1.27.3 fixed it, and no exception was
+added. GO-2026-6859 (`net/http` `MaxBytesReader`/`MaxBytesHandler`, affecting Go 1.27.3) was published afterwards; the
+current toolchain is Go 1.27.4, which fixes it, and no exception was added. The npm advisory's exception has been retired (section 4.3).
 
 ### 4.3 Exceptions
 
