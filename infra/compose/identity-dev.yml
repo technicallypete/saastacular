@@ -1,0 +1,73 @@
+# Opt-in signed-in web hot-reload preview (OS006; GETTING-STARTED.md "Web hot reload"). Development only: never part of a
+# default, check, release or CI command. It is the third file on top of the unchanged local and identity files, always
+# through the entry point, which passes the preview's project with -p and offers only fixed commands (no passthrough):
+#   COMPOSE_PROJECT_NAME=<preview project> WEB_DEV_HTTPS_PORT=<free port> infra/local/web-dev.sh up
+# .env already names the default project and Compose cannot refuse a particular name here, so a direct
+# `docker compose` without the project would act on the default stack (and `down -v` would remove its data). The
+# entry point refuses a missing or default project name before any docker command, and this file refuses to load
+# without WEB_DEV_PROJECT, which only the entry point sets.
+# Each preview is its own isolated stack (core accepts exactly one browser-facing port, PLATFORM_HOST_PORT): web runs
+# `next dev` (Dockerfile target dev), kept current by one Compose Watch sync rule; the stack publishes only the TLS proxy,
+# on 127.0.0.1:<WEB_DEV_HTTPS_PORT>; core and core-replica name that port; the proxy uses the development copy
+# infra/identity/proxy-dev.conf, which adds only the Fast Refresh WebSocket route. Sync is one-way host-to-container,
+# with no bind mount and no automatic rebuild: after a dependency, lockfile or kit change, stop the preview and run the
+# same `web-dev.sh up` again (it runs `up --build --watch`), one image build at a time.
+services:
+  # Every other host publish is removed, so two preview stacks never collide and a .env value cannot widen a bind.
+  postgres:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  minio:
+    ports: !reset []
+  intelligence:
+    ports: !reset []
+
+  core:
+    ports: !reset []
+    environment: &web-dev-core
+      PLATFORM_HOST_PORT: "${WEB_DEV_HTTPS_PORT:?WEB_DEV_HTTPS_PORT is required}"
+      IDENTITY_PUBLIC_ORIGINS: https://auth.localhost:${WEB_DEV_HTTPS_PORT:?WEB_DEV_HTTPS_PORT is required}
+  core-replica:
+    environment: *web-dev-core
+
+  web:
+    build:
+      target: dev
+      labels:
+        web-dev.project: ${WEB_DEV_PROJECT:?start the preview with infra/local/web-dev.sh}
+        web-dev.managed-by: compose
+    labels:
+      web-dev.project: ${WEB_DEV_PROJECT:?start the preview with infra/local/web-dev.sh}
+      web-dev.managed-by: compose
+    environment:
+      # A literal, so a .env value cannot promote a preview.
+      APP_ENV: development
+    # The proxy listens on 543 in this service's network namespace; the loopback host is a literal.
+    ports: !override
+      - "127.0.0.1:${WEB_DEV_HTTPS_PORT:?WEB_DEV_HTTPS_PORT is required}:543"
+    develop:
+      watch:
+        # The only watch rule. Paths below are relative to web/; nothing outside web/ is synced.
+        - action: sync
+          path: ../../web
+          target: /app
+          ignore:
+            - node_modules/
+            - .next/
+            - .env
+            - .env.*
+            - .local/
+            - .git
+            - tests/
+            - playwright.config.ts
+            - package.json
+            - package-lock.json
+            - next-env.d.ts
+            # Pinned unaltered kit (G069): a kit change is a rebuild, never a live edit.
+            - src/
+
+  proxy:
+    volumes:
+      # Same container path as identity.yml's mount, so it replaces only that entry.
+      - ../identity/proxy-dev.conf:/etc/nginx/conf.d/default.conf:ro
