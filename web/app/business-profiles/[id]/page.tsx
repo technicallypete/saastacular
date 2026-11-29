@@ -7,7 +7,17 @@ import { PendingSubmit } from "@/components/controls/pending-submit";
 import { onboardingRequest, param, type SearchParams } from "@/components/onboarding/onboarding-frame";
 import { ProfileFields, VALUE_OF } from "@/components/onboarding/profile-fields";
 import { runtimeConfig } from "@/lib/config";
-import { FIELD_LABELS, fieldError, getProfile, isId, PROFILE_FIELDS, type ProfileField } from "@/lib/onboarding-client";
+import {
+  confirmPickerReturn,
+  FIELD_LABELS,
+  fieldError,
+  getProfile,
+  isId,
+  pickerHint,
+  PROFILE_FIELDS,
+  profileLocation,
+  type ProfileField,
+} from "@/lib/onboarding-client";
 
 // G018 (Plan r5 §1.5–§1.6): the one shared Business Profile page. Core's can_update display hint chooses the editor or
 // the read-only view; every update is re-decided by core on fresh facts. Saving replaces the whole record and the last
@@ -17,7 +27,10 @@ import { FIELD_LABELS, fieldError, getProfile, isId, PROFILE_FIELDS, type Profil
 // the "‹ Business Profiles" back link to the catalog, the 30px title, the toned notice, then for an editor the read view
 // (#profile-summary) with an Edit link and the mounted edit form (#edit-profile) on one card, or for a reader the read-only
 // values. Same reads, form, field names, ids, test ids and save route as before. The Workspace return carrier
-// (workspace=<id>&via=picker) is adopted with the shared Settings helpers in a later lane step.
+// (workspace=<id>&via=picker[&pane=workspace], lib/settings-model.ts) counts only after core answers this viewer's read
+// of that Group (lib/onboarding-client.ts pickerHint/confirmPickerReturn): then the back link returns to that
+// Workspace's picker and the save form carries the same carrier. Anything else is dropped, never echoed, and the page
+// is exactly the plain one with its "All Business Profiles" link. The carrier grants nothing.
 export const dynamic = "force-dynamic";
 
 // The ported faces as page-local class strings (source components/settings/draft-face.ts, not imported across lanes).
@@ -77,6 +90,7 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
   if (!read.ok) return r.refused(read.error);
   const { profile, canUpdate } = read.value;
   const query = await searchParams;
+  const ret = await confirmPickerReturn(r.lookup(), r.credential, r.origin, pickerHint(query));
   const status = param(query.status);
   const refusal = canUpdate ? fieldError(param(query.error)) : undefined;
   const message =
@@ -104,10 +118,17 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
 
   return r.frame(
     <section id="business-profile" aria-labelledby="business-profile-title" className={`group/bp ${PAGE}`}>
-      <a href="/business-profiles" data-testid="business-profiles-back-link" className={BACK}>
-        <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
-        Business Profiles
-      </a>
+      {ret === undefined ? (
+        <a href="/business-profiles" data-testid="business-profiles-back-link" className={BACK}>
+          <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
+          All Business Profiles
+        </a>
+      ) : (
+        <a href={ret.back} data-testid="profile-picker-back-link" className={BACK}>
+          <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
+          Back to the Workspace&apos;s Business Profiles
+        </a>
+      )}
       <header className="flex min-w-0 items-start justify-between gap-4">
         <h1 id="business-profile-title" className={TITLE}>
           {profile.displayName}
@@ -135,7 +156,7 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
               This profile is shared by every Workspace that uses it: a change is visible in each of them. Saving replaces all
               of its details; if someone else saves after you loaded this page, the last save is kept.
             </p>
-            <form method="post" action={`/business-profiles/${profile.id}/update`} className="grid min-w-0 gap-[18px]" data-testid="profile-edit-form">
+            <form method="post" action={profileLocation(`/business-profiles/${profile.id}/update`, ret)} className="grid min-w-0 gap-[18px]" data-testid="profile-edit-form">
               <input type="hidden" name="csrf_token" value={r.csrfToken} />
               <div className={`${CARD} gap-3.5`}>
                 <ProfileFields values={profile} error={refusal} />

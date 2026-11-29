@@ -1,7 +1,9 @@
+import { redirect } from "next/navigation";
+
 import { StatusMessage } from "@/components/account/status-message";
 import { onboardingRequest, param, type SearchParams } from "@/components/onboarding/onboarding-frame";
 import { runtimeConfig } from "@/lib/config";
-import { isId, listProfiles, PAGE_SIZE } from "@/lib/onboarding-client";
+import { confirmPickerReturn, isId, listProfiles, PAGE_SIZE, pickerHint } from "@/lib/onboarding-client";
 
 // G018 (Plan r5 §1.5–§1.6): the Business Profiles index, as summaries, one keyset page at a time (a page may hold fewer
 // rows than its size while a next page exists). Each opens the one shared profile page. Server-rendered and never cached.
@@ -11,6 +13,11 @@ import { isId, listProfiles, PAGE_SIZE } from "@/lib/onboarding-client";
 // without a selected Workspace and the profile page's list link. Presentation only, in the ported list face: the page
 // column, the 30px title and muted lead, one bordered list of hairline rows (name, muted industry line, the Read-only
 // badge) and the small gold links. Same reads, ids, test ids, accessible names and links as before.
+// The legacy Workspace entry: a /business-profiles request carrying a Workspace hint (workspace=<id>, with or without
+// via=picker; lib/onboarding-client.ts pickerHint) goes to that Workspace's picker, only after core answers this
+// viewer's read of that Group; the picker's Settings carrier is kept when pane=workspace. Any other hint is dropped and
+// never echoed, and the request is the catalog exactly as without one. Next's server-render redirect answers 307 (a GET
+// stays a GET); the carrier grants nothing.
 export const dynamic = "force-dynamic";
 
 // The ported faces as page-local class strings (source components/settings/draft-face.ts, not imported across lanes).
@@ -30,7 +37,10 @@ export default async function BusinessProfiles({ searchParams }: { searchParams:
     nav: [{ href: "#business-profiles", label: "Business Profiles" }],
   });
   if (!r.ready) return r.page;
-  const after = param((await searchParams).after);
+  const query = await searchParams;
+  const ret = await confirmPickerReturn(r.lookup(), r.credential, r.origin, pickerHint(query, true));
+  if (ret !== undefined) redirect(ret.back);
+  const after = param(query.after);
   const page = await listProfiles(r.lookup(), r.credential, r.origin, { after: isId(after) ? after : undefined, limit: PAGE_SIZE });
   if (!page.ok) return r.refused(page.error);
   const { profiles, next } = page.value;

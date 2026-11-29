@@ -361,7 +361,61 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
   await page.waitForURL((u) => u.pathname === `/business-profiles/${RESEARCH_LABS}`);
   expect({ heading: await page.getByRole("heading", { level: 1 }).textContent(), name: await displayName(page).inputValue() }).toEqual(viaGroup);
   await expect(page.getByTestId("business-profiles-back-link")).toHaveAttribute("href", "/business-profiles");
+  await expect(page.getByTestId("profile-picker-back-link")).toHaveCount(0);
   expect(viaGroup.name).toBe("Research Labs");
+
+  // OS005 (Plan r4 §4.5): the third entry, the Workspace's Business Profiles picker carrier (workspace=<id>&via=picker,
+  // plus pane=workspace when the picker was opened from Settings). Identity only: with a hint core confirms (bob reads
+  // research) the page returns to that Workspace's picker and its save form carries the same carrier; every other hint
+  // is dropped, never echoed, and the page is the plain one with its catalog link.
+  const profilePath = `/business-profiles/${RESEARCH_LABS}`;
+  const editForm = page.getByTestId("profile-edit-form");
+  await page.goto(`${profilePath}?workspace=${RESEARCH}&via=picker`);
+  await expect(page.getByTestId("profile-picker-back-link")).toHaveAttribute("href", `/groups/${RESEARCH}/onboarding`);
+  await expect(page.getByTestId("business-profiles-back-link")).toHaveCount(0);
+  await expect(editForm).toHaveAttribute("action", `${profilePath}/update?workspace=${RESEARCH}&via=picker`);
+  await page.goto(`${profilePath}?workspace=${RESEARCH}&via=picker&pane=workspace#edit-profile`);
+  await expect(page.getByTestId("profile-picker-back-link")).toHaveAttribute("href", `/groups/${RESEARCH}/onboarding?workspace=${RESEARCH}`);
+  await expect(editForm).toHaveAttribute("action", `${profilePath}/update?workspace=${RESEARCH}&pane=workspace&via=picker`);
+  for (const dropped of [
+    `workspace=${RESEARCH}`,
+    `workspace=${RESEARCH}&workspace=${RESEARCH}&via=picker`,
+    `workspace=${RESEARCH}&via=settings`,
+    `workspace=${RESEARCH}&via=picker&via=picker`,
+    `workspace=${RESEARCH.toUpperCase()}&via=picker`,
+    `workspace=not-a-uuid&via=picker`,
+    // A well-formed id core does not answer for bob (absent here; another tenant's Group is the same not_found).
+    `workspace=${ABSENT}&via=picker`,
+  ]) {
+    await page.goto(`${profilePath}?${dropped}`);
+    await expect(page.getByTestId("business-profiles-back-link"), dropped).toHaveAttribute("href", "/business-profiles");
+    await expect(page.getByTestId("business-profiles-back-link"), dropped).toHaveText("All Business Profiles");
+    await expect(page.getByTestId("profile-picker-back-link"), dropped).toHaveCount(0);
+    await expect(editForm, dropped).toHaveAttribute("action", `${profilePath}/update`);
+    expect(await page.locator("#business-profile").innerHTML(), dropped).not.toMatch(/workspace=|via=picker/);
+  }
+  // The legacy catalog entry: a confirmed Workspace hint goes to that Workspace's picker (its Settings carrier kept for
+  // pane=workspace); a dropped one is the catalog exactly as without it.
+  await page.goto(`/business-profiles?workspace=${RESEARCH}&via=picker`);
+  await page.waitForURL((u) => u.pathname === `/groups/${RESEARCH}/onboarding` && u.search === "");
+  await page.goto(`/business-profiles?workspace=${RESEARCH}&pane=workspace`);
+  await page.waitForURL((u) => u.pathname === `/groups/${RESEARCH}/onboarding` && u.search === `?workspace=${RESEARCH}`);
+  for (const dropped of [`workspace=${ABSENT}&via=picker`, `workspace=${RESEARCH}&via=settings`, `workspace=${RESEARCH}&workspace=${RESEARCH}`]) {
+    await page.goto(`/business-profiles?${dropped}`);
+    expect(new URL(page.url()).pathname, dropped).toBe("/business-profiles");
+    await expect(page.getByRole("heading", { level: 1 }), dropped).toHaveText("Business Profiles");
+    await expect(page.getByRole("link", { name: "Open Research Labs" }), dropped).toHaveAttribute("href", profilePath);
+  }
+  // A save through a confirmed carrier returns to that Workspace's picker with the closed status (the unchanged values
+  // are saved, so the shared record stays as seeded). Needs the update route's carrier handling (lane hand patch).
+  await page.goto(`${profilePath}?workspace=${RESEARCH}&via=picker&pane=workspace#edit-profile`);
+  await expect(editForm).toBeVisible();
+  await expect(editForm.getByRole("textbox", { name: "Display name" })).toHaveValue("Research Labs");
+  await editForm.getByRole("button", { name: "Save" }).click();
+  await page.waitForURL(
+    (u) => u.pathname === `/groups/${RESEARCH}/onboarding` && u.searchParams.get("status") === "profile_updated" && u.searchParams.getAll("workspace").join() === RESEARCH,
+  );
+  await page.goto(profilePath);
 
   // dave, a member of research: the Group page offers View, the profile page is read-only, and a forged update is
   // refused with nothing changed. G060 (r1 C2, supersedes the G018 selectable-only list): his index lists the profile

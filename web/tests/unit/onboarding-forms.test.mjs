@@ -525,4 +525,42 @@ describe("completion and update routes", () => {
     }
     assert.equal(calls.length, 2);
   });
+  // OS005 (Plan r4 §4.5; lane L5): a save posted with a Workspace picker carrier that is dropped (missing, malformed,
+  // repeated, a via other than one picker, or a Group read core refuses) answers exactly as a save without one: the
+  // carrier is never echoed and a malformed one costs no extra core call.
+  it("answers a save with a dropped picker carrier exactly as one without it, never echoing the carrier", async () => {
+    const W = ID(1);
+    const plain = `/business-profiles/${ID(9)}?status=updated`;
+    for (const query of [
+      `workspace=${W}`,
+      `workspace=x&via=picker`,
+      `workspace=${W}&workspace=${W}&via=picker`,
+      `workspace=${W}&via=picker&via=picker`,
+      `workspace=${W}&via=settings`,
+      `workspace=00000000-0000-0000-0000-000000000000&via=picker`,
+      `workspace=${W.toUpperCase()}&via=picker`,
+    ]) {
+      calls = [];
+      replies.push(() => Response.json({ business_profile: { id: ID(9), display_name: "A", legal_name: null, description: null, industry: null, website: null } }));
+      const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?${query}`, form({ csrf_token: CSRF, display_name: "A" })), params(ID(9)));
+      assert.equal(res.status, 303, query);
+      assert.equal(res.headers.get("location"), plain, query);
+      assert.equal(calls.length, 1, query);
+    }
+    // A syntactically valid carrier whose Group read core refuses (here: unreadable, or another tenant's) is dropped too.
+    for (const refusal of [{ error: "not_found" }, { error: "forbidden" }]) {
+      calls = [];
+      // The Group read's answer is queued second; a route that makes no Group read leaves it unused (cleared here).
+      replies = [];
+      replies.push(() => Response.json({ business_profile: { id: ID(9), display_name: "A", legal_name: null, description: null, industry: null, website: null } }));
+      replies.push(() => Response.json(refusal, { status: refusal.error === "not_found" ? 404 : 403 }));
+      const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=${W}&via=picker&pane=workspace`, form({ csrf_token: CSRF, display_name: "A" })), params(ID(9)));
+      assert.equal(res.headers.get("location"), plain, refusal.error);
+      assert.doesNotMatch(res.headers.get("location"), /workspace|via|pane/);
+    }
+    replies = [];
+    replies.push(() => Response.json({ error: "invalid_request", field: "invalid_display_name" }, { status: 400 }));
+    const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=x&via=picker`, form({ csrf_token: CSRF, display_name: "" })), params(ID(9)));
+    assert.equal(res.headers.get("location"), `/business-profiles/${ID(9)}?error=invalid_display_name`);
+  });
 });

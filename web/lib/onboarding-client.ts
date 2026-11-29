@@ -2,6 +2,7 @@ import "server-only";
 
 import { runtimeConfig } from "./config";
 import { errorCategory, outboundHeaders, type RequestContext } from "./request-context";
+import { type Nav, type NavSearch, ONBOARDING_PANE, onboardingLocation, PICKER_VIA, pickerBack, PROFILE_PANE, profileNav, withNav } from "./settings-model";
 
 // G018 (Plan r5 §1.4–§1.6, §5.3–§5.4): the server-only client of core's internal onboarding contract
 // (/internal/v1/groups, /internal/v1/business-profiles) and the pure form helpers of the onboarding pages and routes.
@@ -469,6 +470,64 @@ export function isId(value: unknown): value is string {
 
 export function isSlug(value: unknown): value is string {
   return typeof value === "string" && SLUG.test(value);
+}
+
+// --- the Workspace picker return of the Business Profile pages (OS005 Plan r4 §4.5; lane L5) ---------------------------
+// A Business Profile page opened from a Workspace's Business Profiles picker carries workspace=<id>&via=picker (plus
+// pane=workspace when that picker was opened from Settings): navigation identity only, never authority. The hint counts
+// only after core answers a Group read for exactly that id with the viewer's own session; anything else (absent,
+// malformed, repeated, a via other than one "picker", a refused, failed or other-tenant read) drops the whole carrier,
+// which is then never echoed, and the page behaves exactly as it does without one. Core still decides every row, read
+// and write.
+
+export type PickerReturn = Readonly<{ groupId: string; nav: Nav; back: string }>;
+
+function rawParam(search: NavSearch, name: string): string | string[] | undefined {
+  if (typeof (search as URLSearchParams).getAll === "function") {
+    const all = (search as URLSearchParams).getAll(name);
+    return all.length === 0 ? undefined : all.length === 1 ? all[0] : all;
+  }
+  const record = search as Readonly<Record<string, string | string[] | undefined>>;
+  return Object.hasOwn(record, name) ? record[name] : undefined;
+}
+
+// The syntax stage, without any core call. `direct` admits a hint without via (the legacy /business-profiles?workspace=
+// entry); a via that is present must still be exactly one "picker". Undefined when nothing may be carried.
+export function pickerHint(search: NavSearch, direct = false): PickerReturn | undefined {
+  const read = profileNav(search);
+  if (read.workspace === undefined) return undefined;
+  const via = rawParam(search, "via");
+  if (read.via !== PICKER_VIA && !(direct && via === undefined)) return undefined;
+  const nav: Nav = { workspace: read.workspace, pane: read.pane, via: PICKER_VIA };
+  const back = pickerBack(nav);
+  return back === undefined ? undefined : { groupId: read.workspace, nav, back };
+}
+
+// The confirmation stage: the hint is kept only when core answers this viewer's read of exactly that Group. One Group
+// read, made only for a hint that passed the syntax stage; every refusal or failure is the dropped (undefined) carrier.
+export async function confirmPickerReturn(
+  ctx: RequestContext,
+  credential: string,
+  origin: string,
+  hint: PickerReturn | undefined,
+): Promise<PickerReturn | undefined> {
+  if (hint === undefined) return undefined;
+  const read = await getGroup(ctx, credential, origin, hint.groupId);
+  return read.ok && read.value.id === hint.groupId ? hint : undefined;
+}
+
+// A fixed local Business Profile location (the page, its update action) with a confirmed carrier appended; without one
+// it is returned byte-identical.
+export function profileLocation(location: string, ret: PickerReturn | undefined): string {
+  return ret === undefined ? location : withNav(location, ret.nav, PROFILE_PANE);
+}
+
+// Where a confirmed save returns: that Workspace's picker with the closed profile_updated status, keeping the picker's
+// Settings carrier only when the picker itself was opened from Settings.
+export const PICKER_SAVED = "profile_updated";
+export function pickerSavedLocation(ret: PickerReturn): string {
+  const base = `/groups/${ret.groupId}/onboarding?status=${PICKER_SAVED}`;
+  return ret.nav.pane === ONBOARDING_PANE ? onboardingLocation(base, { workspace: ret.groupId, pane: ONBOARDING_PANE }) : base;
 }
 
 // --- form helpers (pure; unit-tested in onboarding-forms.test.mjs) ----------------------------------------------------

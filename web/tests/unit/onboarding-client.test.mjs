@@ -396,3 +396,121 @@ describe("refusals, bounds and transport", () => {
     assert.equal(onb.outcomeUnknown("conflict"), false);
   });
 });
+
+// OS005 (Plan r4 §4.5; lane L5): the Business Profile pages' Workspace picker return. The carrier is identity only: it
+// passes a syntax stage without any core call, then counts only when core answers this viewer's read of that Group.
+describe("picker return carrier", () => {
+  const W = ID(1);
+  const PLAIN = `/groups/${W}/onboarding`;
+  const SETTINGS = `/groups/${W}/onboarding?workspace=${W}`;
+  const NIL = "00000000-0000-0000-0000-000000000000";
+
+  it("keeps a single valid Workspace hint with via=picker and returns to the plain or the Settings picker", () => {
+    assert.deepEqual(onb.pickerHint({ workspace: W, via: "picker" }), {
+      groupId: W,
+      nav: { workspace: W, pane: "organization-workspaces", via: "picker" },
+      back: PLAIN,
+    });
+    assert.deepEqual(onb.pickerHint({ workspace: W, via: "picker", pane: "workspace" }), {
+      groupId: W,
+      nav: { workspace: W, pane: "workspace", via: "picker" },
+      back: SETTINGS,
+    });
+    assert.equal(onb.pickerHint(new URLSearchParams(`workspace=${W}&via=picker&pane=workspace`))?.back, SETTINGS);
+    // A pane the profile page does not admit is its default: the plain picker.
+    assert.equal(onb.pickerHint({ workspace: W, via: "picker", pane: "organization-general" })?.back, PLAIN);
+    assert.equal(onb.pickerHint({ workspace: W, via: "picker", pane: ["workspace", "workspace"] })?.back, PLAIN);
+    assert.equal(calls.length, 0);
+  });
+
+  it("drops a missing, malformed, repeated, nil or uppercase hint and any via other than one picker", () => {
+    const dropped = [
+      {},
+      { via: "picker" },
+      { workspace: W },
+      { workspace: W, via: "settings" },
+      { workspace: W, via: ["picker", "picker"] },
+      { workspace: W, via: "" },
+      { workspace: [W, W], via: "picker" },
+      { workspace: [W, ID(2)], via: "picker" },
+      { workspace: "x", via: "picker" },
+      { workspace: ` ${W}`, via: "picker" },
+      { workspace: UPPER, via: "picker" },
+      { workspace: NIL, via: "picker" },
+      { workspace: `${W}/../x`, via: "picker" },
+      Object.create({ workspace: W, via: "picker" }),
+    ];
+    for (const search of dropped) assert.equal(onb.pickerHint(search), undefined, JSON.stringify(search));
+    for (const raw of [`workspace=${W}&workspace=${W}&via=picker`, `workspace=${W}&via=picker&via=picker`, `workspace=${W}&via=Picker`]) {
+      assert.equal(onb.pickerHint(new URLSearchParams(raw)), undefined, raw);
+    }
+    assert.equal(calls.length, 0);
+  });
+
+  it("admits a hint without via only for the direct entry, and never a present via other than picker", () => {
+    assert.equal(onb.pickerHint({ workspace: W }, true)?.back, PLAIN);
+    assert.equal(onb.pickerHint({ workspace: W, pane: "workspace" }, true)?.back, SETTINGS);
+    assert.equal(onb.pickerHint({ workspace: W, via: "picker" }, true)?.back, PLAIN);
+    for (const via of ["settings", "", ["picker", "picker"]]) assert.equal(onb.pickerHint({ workspace: W, via }, true), undefined, JSON.stringify(via));
+    for (const workspace of [undefined, [W, W], UPPER, NIL, "x"]) {
+      assert.equal(onb.pickerHint(workspace === undefined ? {} : { workspace }, true), undefined, JSON.stringify(workspace));
+    }
+  });
+
+  it("keeps the hint only when core answers this viewer's read of exactly that Group", async () => {
+    assert.equal(await onb.confirmPickerReturn(CTX, SECRET, ORIGIN, undefined), undefined);
+    assert.equal(calls.length, 0);
+    const hint = onb.pickerHint({ workspace: W, via: "picker" });
+    reply = () => Response.json({ group: G1 });
+    assert.deepEqual(await onb.confirmPickerReturn(CTX, SECRET, ORIGIN, hint), hint);
+    const c = only();
+    assert.equal(c.url, `${CORE}/internal/v1/groups/${W}?origin=${encodeURIComponent(ORIGIN)}`);
+    assert.equal(c.init.method, "GET");
+    assert.equal(c.init.body, undefined);
+    assert.deepEqual(headersOf(c.init), Object.fromEntries(Object.entries(READ_HEADERS).sort()));
+  });
+
+  it("drops the hint on every refusal or failure of that read: unreadable, other tenant, forbidden, unavailable, malformed", async () => {
+    const hint = onb.pickerHint({ workspace: W, via: "picker", pane: "workspace" });
+    const answers = [
+      () => Response.json({ error: "not_found" }, { status: 404 }),
+      () => Response.json({ error: "origin_rejected" }, { status: 403 }),
+      () => Response.json({ error: "forbidden" }, { status: 403 }),
+      () => Response.json({ error: "not_available" }, { status: 403 }),
+      () => Response.json({ error: "unauthenticated" }, { status: 401 }),
+      () => Response.json({ error: "onboarding_unavailable" }, { status: 503 }),
+      // Another Group's answer for this id, or a reshaped one, is malformed.
+      () => Response.json({ group: G2 }),
+      () => Response.json({ group: { ...G1, extra: true } }),
+      () => {
+        throw new TypeError("fetch failed");
+      },
+      () => {
+        throw new DOMException("deadline", "TimeoutError");
+      },
+    ];
+    for (const [i, answer] of answers.entries()) {
+      reply = answer;
+      assert.equal(await onb.confirmPickerReturn(CTX, SECRET, ORIGIN, hint), undefined, `answer ${i}`);
+    }
+    assert.equal(calls.length, answers.length);
+  });
+
+  it("appends a confirmed carrier to fixed profile locations and leaves them byte-identical without one", () => {
+    const update = `/business-profiles/${ID(9)}/update`;
+    assert.equal(onb.profileLocation(update, undefined), update);
+    assert.equal(onb.profileLocation(`/business-profiles/${ID(9)}#edit-profile`, undefined), `/business-profiles/${ID(9)}#edit-profile`);
+    const plain = onb.pickerHint({ workspace: W, via: "picker" });
+    const settings = onb.pickerHint({ workspace: W, via: "picker", pane: "workspace" });
+    assert.equal(onb.profileLocation(update, plain), `${update}?workspace=${W}&via=picker`);
+    assert.equal(onb.profileLocation(update, settings), `${update}?workspace=${W}&pane=workspace&via=picker`);
+    assert.equal(onb.profileLocation(`/business-profiles/${ID(9)}#edit-profile`, plain), `/business-profiles/${ID(9)}?workspace=${W}&via=picker#edit-profile`);
+    assert.throws(() => onb.profileLocation("//evil.example/x", plain), TypeError);
+  });
+
+  it("returns a confirmed save to that Workspace's picker with the closed status, keeping only its Settings carrier", () => {
+    assert.equal(onb.PICKER_SAVED, "profile_updated");
+    assert.equal(onb.pickerSavedLocation(onb.pickerHint({ workspace: W, via: "picker" })), `${PLAIN}?status=profile_updated`);
+    assert.equal(onb.pickerSavedLocation(onb.pickerHint({ workspace: W, via: "picker", pane: "workspace" })), `${PLAIN}?status=profile_updated&workspace=${W}`);
+  });
+});
