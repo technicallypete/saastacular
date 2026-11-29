@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 
 import { StatusMessage } from "@/components/account/status-message";
 import { onboardingRequest, param, type SearchParams } from "@/components/onboarding/onboarding-frame";
+import { TextLink } from "@/components/vestive/typography";
 import { runtimeConfig } from "@/lib/config";
 import { confirmPickerReturn, isId, listProfiles, PAGE_SIZE, pickerHint } from "@/lib/onboarding-client";
 
@@ -27,9 +28,10 @@ const NOTE = "m-0 text-[0.8125rem] leading-normal text-muted-foreground";
 const LIST = "m-0 flex list-none flex-col divide-y divide-border/70 overflow-hidden rounded-[14px] border border-border p-0";
 const ROW = "flex min-h-11 min-w-0 items-start justify-between gap-4 px-[18px] py-3.5";
 const BADGE = "inline-flex h-[22px] shrink-0 items-center rounded-[11px] border border-border bg-transparent px-[9px] text-xs font-semibold whitespace-nowrap text-muted-foreground";
-const LINK = "text-gold underline decoration-gold/45 underline-offset-[3px] hover:decoration-gold";
-// The catalog's first page: a full-page navigation through a plain <a> like every link on this server-rendered page.
-const CATALOG = "/business-profiles";
+// The links are the kit TextLink (the base's link here), restyled to the ported small gold link: the overrides replace
+// its heading face, size and bottom rule through the kit's class merge.
+const LINK =
+  "border-b-0 pb-0 font-sans normal-case tracking-normal text-gold underline decoration-gold/45 underline-offset-[3px] hover:text-gold hover:decoration-gold";
 
 export default async function BusinessProfiles({ searchParams }: { searchParams: SearchParams }) {
   const r = await onboardingRequest({
@@ -82,9 +84,9 @@ export default async function BusinessProfiles({ searchParams }: { searchParams:
                 </span>
                 {p.industry === null ? null : <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{p.industry}</span>}
               </div>
-              <a href={`/business-profiles/${p.id}`} aria-label={`Open ${p.displayName}`} className={`shrink-0 text-sm leading-snug ${LINK}`}>
+              <TextLink href={`/business-profiles/${p.id}`} aria-label={`Open ${p.displayName}`} className={`shrink-0 text-sm leading-snug ${LINK}`}>
                 Open
-              </a>
+              </TextLink>
             </li>
           ))}
         </ul>
@@ -92,14 +94,14 @@ export default async function BusinessProfiles({ searchParams }: { searchParams:
       {first && next === null ? null : (
         <div className="flex flex-wrap gap-6 text-xs">
           {first ? null : (
-            <a href={CATALOG} className={LINK}>
+            <TextLink href="/business-profiles" className={`text-xs ${LINK}`}>
               First page
-            </a>
+            </TextLink>
           )}
           {next === null ? null : (
-            <a href={`/business-profiles?after=${next}`} className={LINK}>
+            <TextLink href={`/business-profiles?after=${next}`} className={`text-xs ${LINK}`}>
               Next page
-            </a>
+            </TextLink>
           )}
         </div>
       )}

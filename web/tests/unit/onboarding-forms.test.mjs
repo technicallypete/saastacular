@@ -538,7 +538,8 @@ describe("completion and update routes", () => {
       `workspace=${W}&via=picker&via=picker`,
       `workspace=${W}&via=settings`,
       `workspace=00000000-0000-0000-0000-000000000000&via=picker`,
-      `workspace=${W.toUpperCase()}&via=picker`,
+      // Uppercase hex (W itself has no letters, so its uppercase form would be W).
+      `workspace=00000000-0000-4000-8000-00000000000A&via=picker`,
     ]) {
       calls = [];
       replies.push(() => Response.json({ business_profile: { id: ID(9), display_name: "A", legal_name: null, description: null, industry: null, website: null } }));

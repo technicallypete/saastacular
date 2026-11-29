@@ -6,6 +6,7 @@ import { ButtonLink } from "@/components/controls/button-link";
 import { PendingSubmit } from "@/components/controls/pending-submit";
 import { onboardingRequest, param, type SearchParams } from "@/components/onboarding/onboarding-frame";
 import { ProfileFields, VALUE_OF } from "@/components/onboarding/profile-fields";
+import { TextLink } from "@/components/vestive/typography";
 import { runtimeConfig } from "@/lib/config";
 import {
   confirmPickerReturn,
@@ -41,8 +42,10 @@ const CARD = "flex min-w-0 flex-col rounded-[18px] border border-border bg-[var(
 const NOTE = "m-0 text-[0.8125rem] leading-normal text-muted-foreground";
 const PILL = "h-10 rounded-full px-4 text-sm max-lg:h-11";
 const PILL_PRIMARY = "h-10 rounded-full px-[18px] text-sm font-medium max-lg:h-11";
+// The back link is the kit TextLink (the base's link at this site), restyled to the ported face: the overrides replace
+// the TextLink's heading face, gold colour and bottom rule through the kit's class merge.
 const BACK =
-  "inline-flex items-center gap-1.5 self-start rounded-sm text-sm text-foreground/85 no-underline hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid";
+  "inline-flex items-center gap-1.5 self-start rounded-sm border-b-0 pb-0 font-sans text-sm normal-case tracking-normal text-foreground/85 no-underline hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid";
 // The read-only value box (the field shape: 42px, 12px radius, hairline border, 12px inset, 15px).
 const VALUE_BOX =
   "m-0 flex rounded-xl border border-input bg-background px-3 font-sans text-[0.9375rem] whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]";
@@ -71,9 +74,6 @@ const PANELS = {
     toggle: "hidden group-has-[#profile-summary:target]/bp:inline-flex",
   },
 } as const;
-
-// The catalog's address: a full-page navigation through a plain <a> like every link on this server-rendered page.
-const CATALOG = "/business-profiles";
 
 const STATUS: Readonly<Record<string, string>> = {
   updated: "The Business Profile was saved. Every Workspace that uses it shows these details now.",
@@ -122,15 +122,15 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
   return r.frame(
     <section id="business-profile" aria-labelledby="business-profile-title" className={`group/bp ${PAGE}`}>
       {ret === undefined ? (
-        <a href={CATALOG} data-testid="business-profiles-back-link" className={BACK}>
+        <TextLink href="/business-profiles" data-testid="business-profiles-back-link" className={BACK}>
           <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
           All Business Profiles
-        </a>
+        </TextLink>
       ) : (
-        <a href={ret.back} data-testid="profile-picker-back-link" className={BACK}>
+        <TextLink href={ret.back} data-testid="profile-picker-back-link" className={BACK}>
           <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
           Back to the Workspace&apos;s Business Profiles
-        </a>
+        </TextLink>
       )}
       <header className="flex min-w-0 items-start justify-between gap-4">
         <h1 id="business-profile-title" className={TITLE}>
