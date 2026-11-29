@@ -563,4 +563,30 @@ describe("completion and update routes", () => {
     const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=x&via=picker`, form({ csrf_token: CSRF, display_name: "" })), params(ID(9)));
     assert.equal(res.headers.get("location"), `/business-profiles/${ID(9)}?error=invalid_display_name`);
   });
+  // OS005 (Plan r4 §4.5; lane L5): only after the save core answers, and only when core then answers this viewer's read
+  // of exactly that Group, does the save return to that Workspace's picker (keeping the Settings pane when it came from
+  // there); a refused field keeps the confirmed carrier on the profile page so the next save still returns.
+  it("returns a save to the Workspace's picker only after core confirms the carrier's Group", async () => {
+    const W = ID(1);
+    const PROFILE = { business_profile: { id: ID(9), display_name: "A", legal_name: null, description: null, industry: null, website: null } };
+    for (const [query, location] of [
+      [`workspace=${W}&via=picker`, `/groups/${W}/onboarding?status=profile_updated`],
+      [`workspace=${W}&pane=workspace&via=picker`, `/groups/${W}/onboarding?status=profile_updated&workspace=${W}`],
+    ]) {
+      calls = [];
+      replies = [() => Response.json(PROFILE), () => Response.json({ group: GROUP })];
+      const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?${query}`, form({ csrf_token: CSRF, display_name: "A" })), params(ID(9)));
+      assert.equal(res.status, 303, query);
+      assert.equal(res.headers.get("location"), location, query);
+      assert.equal(calls.length, 2, query);
+      assert.equal(calls[0].init.method, "PUT", query);
+      assert.equal(calls[1].url, `${CORE}/internal/v1/groups/${W}?origin=${encodeURIComponent(ORIGIN)}`, query);
+      assert.equal(calls[1].init.method, "GET", query);
+    }
+    calls = [];
+    replies = [() => Response.json({ error: "invalid_request", field: "invalid_display_name" }, { status: 400 }), () => Response.json({ group: GROUP })];
+    const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=${W}&via=picker`, form({ csrf_token: CSRF, display_name: "" })), params(ID(9)));
+    assert.equal(res.headers.get("location"), `/business-profiles/${ID(9)}?error=invalid_display_name&workspace=${W}&via=picker`);
+    assert.equal(calls.length, 2);
+  });
 });
