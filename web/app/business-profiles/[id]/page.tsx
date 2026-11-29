@@ -72,6 +72,9 @@ const PANELS = {
   },
 } as const;
 
+// The catalog's address: a full-page navigation through a plain <a> like every link on this server-rendered page.
+const CATALOG = "/business-profiles";
+
 const STATUS: Readonly<Record<string, string>> = {
   updated: "The Business Profile was saved. Every Workspace that uses it shows these details now.",
 };
@@ -119,7 +122,7 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
   return r.frame(
     <section id="business-profile" aria-labelledby="business-profile-title" className={`group/bp ${PAGE}`}>
       {ret === undefined ? (
-        <a href="/business-profiles" data-testid="business-profiles-back-link" className={BACK}>
+        <a href={CATALOG} data-testid="business-profiles-back-link" className={BACK}>
           <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
           All Business Profiles
         </a>

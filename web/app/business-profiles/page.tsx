@@ -28,6 +28,8 @@ const LIST = "m-0 flex list-none flex-col divide-y divide-border/70 overflow-hid
 const ROW = "flex min-h-11 min-w-0 items-start justify-between gap-4 px-[18px] py-3.5";
 const BADGE = "inline-flex h-[22px] shrink-0 items-center rounded-[11px] border border-border bg-transparent px-[9px] text-xs font-semibold whitespace-nowrap text-muted-foreground";
 const LINK = "text-gold underline decoration-gold/45 underline-offset-[3px] hover:decoration-gold";
+// The catalog's first page: a full-page navigation through a plain <a> like every link on this server-rendered page.
+const CATALOG = "/business-profiles";
 
 export default async function BusinessProfiles({ searchParams }: { searchParams: SearchParams }) {
   const r = await onboardingRequest({
@@ -90,7 +92,7 @@ export default async function BusinessProfiles({ searchParams }: { searchParams:
       {first && next === null ? null : (
         <div className="flex flex-wrap gap-6 text-xs">
           {first ? null : (
-            <a href="/business-profiles" className={LINK}>
+            <a href={CATALOG} className={LINK}>
               First page
             </a>
           )}
