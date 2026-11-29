@@ -419,6 +419,27 @@ export function selectableProfiles(page: ProfilePage): ProfilePage {
   return { profiles: page.profiles.filter((p) => p.canSelect), next: page.next };
 }
 
+// OS005 (Plan r4 §4.5; lane L5): a completed Workspace picker's read rows. currentId is the Group read's association
+// (never a list value). On this page it is marked Current in place; otherwise it is read by id through `read` (core
+// decides that read) and pinned once above the rows; a missing, malformed or refused read pins nothing and reports
+// currentUnavailable. The page's rows, their order and its cursor stay core's, unaltered.
+export type PickerRow = Pick<ProfileSummary, "id" | "displayName" | "industry" | "canUpdate"> & { current: boolean };
+export type PickerReadRows = { rows: PickerRow[]; next: string | null; currentUnavailable: boolean };
+
+export async function pickerReadRows(
+  page: ProfilePage,
+  currentId: string | null,
+  read: (id: string) => Promise<OnboardingResult<{ profile: ProfileView; canUpdate: boolean }>>,
+): Promise<PickerReadRows> {
+  const rows: PickerRow[] = page.profiles.map((p) => ({ id: p.id, displayName: p.displayName, industry: p.industry, canUpdate: p.canUpdate, current: p.id === currentId }));
+  if (currentId === null || rows.some((r) => r.current)) return { rows, next: page.next, currentUnavailable: false };
+  const current = UUID.test(currentId) ? await read(currentId) : undefined;
+  if (current === undefined || !current.ok || current.value.profile.id !== currentId) return { rows, next: page.next, currentUnavailable: true };
+  const { profile, canUpdate } = current.value;
+  const pinned: PickerRow = { id: profile.id, displayName: profile.displayName, industry: profile.industry, canUpdate, current: true };
+  return { rows: [pinned, ...rows], next: page.next, currentUnavailable: false };
+}
+
 // GET /internal/v1/business-profiles/{id}?origin=: the shared profile and the can_update display hint (authorizes
 // nothing: every update is re-decided by core).
 export async function getProfile(

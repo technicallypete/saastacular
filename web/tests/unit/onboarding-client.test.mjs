@@ -514,3 +514,62 @@ describe("picker return carrier", () => {
     assert.equal(onb.pickerSavedLocation(onb.pickerHint({ workspace: W, via: "picker", pane: "workspace" })), `${PLAIN}?status=profile_updated&workspace=${W}`);
   });
 });
+
+// OS005 (Plan r4 §4.5; lane L5): a completed picker's read rows. The attached profile is the Group read's association:
+// marked in place when listed, otherwise read by id and pinned once; the page's rows, order and cursor stay core's.
+describe("completed picker read rows", () => {
+  const row = (n, extra = {}) => ({ id: ID(n), displayName: `P${n}`, industry: n % 2 === 0 ? null : "Retail", canSelect: n % 3 === 0, canUpdate: n % 2 === 1, ...extra });
+  const PAGE = { profiles: [row(3), row(4), row(5)], next: ID(5) };
+  const view = (n) => ({ id: ID(n), displayName: `P${n}`, legalName: null, description: null, industry: "Energy", website: null });
+  const never = async () => assert.fail("no read expected");
+  const shape = (p, current) => ({ id: p.id, displayName: p.displayName, industry: p.industry, canUpdate: p.canUpdate, current });
+
+  it("marks a listed current profile in place, keeps core's order and cursor, and reads nothing", async () => {
+    const out = await onb.pickerReadRows(PAGE, ID(4), never);
+    assert.deepEqual(out, { rows: [shape(row(3), false), shape(row(4), true), shape(row(5), false)], next: ID(5), currentUnavailable: false });
+    // canSelect never leaks into a read row, and the input page is not altered.
+    assert.ok(out.rows.every((r) => !("canSelect" in r)));
+    assert.equal(PAGE.profiles.length, 3);
+  });
+
+  it("marks nothing without an association", async () => {
+    const out = await onb.pickerReadRows(PAGE, null, never);
+    assert.ok(out.rows.every((r) => r.current === false));
+    assert.equal(out.currentUnavailable, false);
+  });
+
+  it("reads an unlisted current profile by id and pins it once above the rows with core's can_update", async () => {
+    const reads = [];
+    for (const canUpdate of [true, false]) {
+      const out = await onb.pickerReadRows(PAGE, ID(9), async (id) => (reads.push(id), { ok: true, value: { profile: view(9), canUpdate } }));
+      assert.deepEqual(out.rows[0], { id: ID(9), displayName: "P9", industry: "Energy", canUpdate, current: true });
+      assert.deepEqual(out.rows.slice(1).map((r) => r.id), [ID(3), ID(4), ID(5)]);
+      assert.equal(out.rows.filter((r) => r.current).length, 1);
+      assert.equal(out.next, ID(5));
+      assert.equal(out.currentUnavailable, false);
+    }
+    assert.deepEqual(reads, [ID(9), ID(9)]);
+    // An empty page still shows the attached profile.
+    const empty = await onb.pickerReadRows({ profiles: [], next: null }, ID(9), async () => ({ ok: true, value: { profile: view(9), canUpdate: false } }));
+    assert.deepEqual(empty.rows.map((r) => r.id), [ID(9)]);
+  });
+
+  it("pins nothing and reports the notice when that read is refused, fails or answers another profile", async () => {
+    for (const answer of [
+      { ok: false, error: "not_found" },
+      { ok: false, error: "forbidden" },
+      { ok: false, error: "unreachable" },
+      { ok: false, error: "malformed" },
+      { ok: true, value: { profile: view(8), canUpdate: true } },
+    ]) {
+      const out = await onb.pickerReadRows(PAGE, ID(9), async () => answer);
+      assert.deepEqual(out.rows.map((r) => [r.id, r.current]), [[ID(3), false], [ID(4), false], [ID(5), false]], JSON.stringify(answer));
+      assert.equal(out.currentUnavailable, true, JSON.stringify(answer));
+    }
+    // A malformed association is never read.
+    for (const bad of ["x", UPPER, ""]) {
+      const out = await onb.pickerReadRows(PAGE, bad, never);
+      assert.equal(out.currentUnavailable, true, bad);
+    }
+  });
+});
