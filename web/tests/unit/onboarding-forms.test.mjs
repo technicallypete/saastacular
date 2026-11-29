@@ -513,6 +513,85 @@ describe("completion and update routes", () => {
     res = await completeRoute.POST(post(`/groups/${ID(1)}/onboarding/complete`, form({ csrf_token: CSRF, mode: "existing", business_profile_id: ID(9) })), params(ID(1)));
     assert.equal(res.status, 404);
   });
+  // OS005 (lane L5): the picker's Settings carrier on the completion action survives only the recoverable field-error
+  // return, and only after core answers this caller's read of exactly that Group (a separate lookup ID).
+  it("keeps a confirmed Settings carrier only on the field-error return to the picker", async () => {
+    const W = ID(1);
+    const NEW = form({ csrf_token: CSRF, mode: "new", display_name: "A", website: "ftp://x" });
+    const plain = `/groups/${W}/onboarding?error=invalid_website`;
+    const fieldRefusal = () => Response.json({ error: "invalid_request", field: "invalid_website" }, { status: 400 });
+    const INBOUND = { "x-request-id": "req-completion-1", traceparent: `00-${"e".repeat(32)}-${"f".repeat(16)}-01` };
+    // Confirmed: the carrier is appended; the lookup has its own fresh ID, the same trace and every other header.
+    for (const query of [`workspace=${W}`, `workspace=${W}&pane=workspace`]) {
+      calls = [];
+      replies = [fieldRefusal, () => Response.json({ group: GROUP })];
+      const res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?${query}`, NEW, INBOUND), params(W));
+      assert.equal(res.status, 303, query);
+      assert.equal(res.headers.get("location"), `${plain}&workspace=${W}`, query);
+      assert.equal(calls.length, 2, query);
+      assert.equal(calls[0].init.method, "POST", query);
+      assert.equal(calls[1].url, `${CORE}/internal/v1/groups/${W}?origin=${encodeURIComponent(ORIGIN)}`, query);
+      assert.equal(calls[1].init.method, "GET", query);
+      const [completion, lookup] = calls.map((c) => new Headers(c.init.headers));
+      assert.equal(completion.get("x-request-id"), "req-completion-1", query);
+      assert.match(lookup.get("x-request-id") ?? "", /^[0-9a-f]{32}$/, query);
+      assert.notEqual(lookup.get("x-request-id"), completion.get("x-request-id"), query);
+      for (const h of [completion, lookup]) {
+        h.delete("x-request-id");
+        h.delete("content-type");
+      }
+      assert.deepEqual([...lookup.entries()], [...completion.entries()], query);
+    }
+    // Dropped by syntax (no lookup) or denied by core (one lookup): the error location is byte-identical.
+    for (const query of [
+      "",
+      `?workspace=${ID(2)}`,
+      `?workspace=${W}&workspace=${W}`,
+      `?workspace=x`,
+      `?workspace=00000000-0000-4000-8000-00000000000A`,
+    ]) {
+      calls = [];
+      replies = [fieldRefusal];
+      const res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete${query}`, NEW), params(W));
+      assert.equal(res.headers.get("location"), plain, query);
+      assert.equal(calls.length, 1, query);
+    }
+    for (const [denial, status] of [
+      [{ error: "not_found" }, 404],
+      [{ error: "forbidden" }, 403],
+      [{ error: "onboarding_unavailable" }, 503],
+    ]) {
+      calls = [];
+      replies = [fieldRefusal, () => Response.json(denial, { status })];
+      const res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?workspace=${W}`, NEW), params(W));
+      assert.equal(res.headers.get("location"), plain, denial.error);
+      assert.equal(calls.length, 2, denial.error);
+    }
+    // A Group read that answers another id is not a confirmation.
+    calls = [];
+    replies = [fieldRefusal, () => Response.json({ group: { ...GROUP, id: ID(2) } })];
+    let res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?workspace=${W}`, NEW), params(W));
+    assert.equal(res.headers.get("location"), plain);
+    // Success, conflict, unknown outcome and refusal are unchanged with a valid carrier, and cost no lookup.
+    for (const [answer, check] of [
+      [() => Response.json({ group: DONE }), (r) => assert.equal(r.headers.get("location"), `/groups/${W}?status=completed`)],
+      [() => Response.json({ error: "conflict", field: "association_exists" }, { status: 409 }), (r) => assert.equal(r.headers.get("location"), `/groups/${W}?status=already_complete`)],
+      [() => Response.json({ error: "onboarding_unavailable" }, { status: 503 }), (r) => assert.equal(r.status, 503)],
+      [() => Response.json({ error: "forbidden" }, { status: 403 }), (r) => assert.equal(r.status, 403)],
+    ]) {
+      calls = [];
+      replies = [answer];
+      res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?workspace=${W}`, form({ csrf_token: CSRF, mode: "new", display_name: "A" })), params(W));
+      check(res);
+      assert.equal(calls.length, 1);
+    }
+    // The existing-profile mode's field refusal is not the recoverable return (unchanged), so it costs no lookup either.
+    calls = [];
+    replies = [fieldRefusal];
+    res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?workspace=${W}`, form({ csrf_token: CSRF, mode: "existing", business_profile_id: ID(9) })), params(W));
+    assert.equal(res.headers.get("location"), null);
+    assert.equal(calls.length, 1);
+  });
   it("shows core's refusal of a completion by a viewer who reads but does not manage the Group as Not permitted (G060 r1 C6)", async () => {
     // The page offers no form without can_manage; a forged POST still reaches core, which decides
     // group.complete_onboarding and refuses: nothing is attached and no completion status is claimed.

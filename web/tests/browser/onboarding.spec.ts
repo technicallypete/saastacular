@@ -632,10 +632,15 @@ test("[E-ONB-5] keyboard-only Group creation and onboarding; axe at 1280 and 320
   // The field-error state.
   await startGroup(page, `Keyboard two ${sfx}`);
   const second = await createGroup(page);
+  // OS005: opened from Settings, the recoverable field error returns to the picker with the confirmed carrier kept.
+  await page.goto(`/groups/${second}/onboarding?workspace=${second}`);
   await newProfileForm(page).getByRole("textbox", { name: "Display name" }).fill(`Keyboard Two ${sfx}`);
   await newProfileForm(page).getByRole("textbox", { name: "Website" }).fill("ftp://example.com");
   await newProfileForm(page).getByRole("button", { name: "Create and attach" }).click();
-  await page.waitForURL((u) => u.pathname === `/groups/${second}/onboarding` && u.searchParams.has("error"));
+  await page.waitForURL(
+    (u) => u.pathname === `/groups/${second}/onboarding` && u.searchParams.has("error") && u.searchParams.getAll("workspace").join() === second,
+  );
+  await expect(page.getByTestId("onboarding-settings-back").getByRole("link", { name: "Back to Settings" })).toHaveAttribute("href", `/settings?workspace=${second}&section=workspace`);
   await audit(page, "onboarding field error");
   // OS005 (Plan r4 §4.5): the first use's two choices are native links, each reaching its native form's section by keyboard.
   const choice = page.getByTestId("onboarding-choice");
