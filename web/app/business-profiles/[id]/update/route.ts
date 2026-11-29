@@ -13,6 +13,7 @@ import {
   updateProfile,
   type StatusLink,
 } from "@/lib/onboarding-client";
+import { lookupContext } from "@/lib/host";
 import { deriveContext } from "@/lib/request-context";
 import { badRequest, field, methodNotAllowed, readCookie, readForm, seeOther } from "@/lib/session";
 
@@ -39,14 +40,17 @@ export async function POST(request: Request, { params }: Context): Promise<Respo
   if (credential === undefined) return refusalPage("unauthenticated", back);
   const ctx = deriveContext(request.headers);
   const result = await updateProfile(ctx, credential, { origin: form.origin, csrfToken }, id, input);
+  // OS005 L5: a picker carrier on the action counts only after core answers this viewer's read of that Group. The
+  // update keeps ctx's request ID (core keeps one completion record per ID); the Group read is a separate lookup with a
+  // fresh ID and the same trace, Origin and session, made only for a carrier that passes the syntax stage.
+  const confirmed = () => confirmPickerReturn(lookupContext(ctx), credential, form.origin, pickerHint(new URL(request.url).searchParams));
   if (result.ok) {
-    // OS005 L5: a picker carrier on the action counts only after core answers this viewer's read of that Group.
-    const ret = await confirmPickerReturn(ctx, credential, form.origin, pickerHint(new URL(request.url).searchParams));
+    const ret = await confirmed();
     return seeOther(ret === undefined ? `/business-profiles/${id}?status=updated` : pickerSavedLocation(ret));
   }
   const refused = fieldError(result.field);
   if (result.error === "invalid_request" && refused !== undefined && refused.field !== "name" && refused.field !== "slug") {
-    const ret = await confirmPickerReturn(ctx, credential, form.origin, pickerHint(new URL(request.url).searchParams));
+    const ret = await confirmed();
     return seeOther(profileLocation(`/business-profiles/${id}?error=${result.field}`, ret));
   }
   if (outcomeUnknown(result.error)) return unknownOutcomePage("update", id);

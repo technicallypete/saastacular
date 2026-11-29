@@ -570,24 +570,72 @@ describe("completion and update routes", () => {
   it("returns a save to the Workspace's picker only after core confirms the carrier's Group", async () => {
     const W = ID(1);
     const PROFILE = { business_profile: { id: ID(9), display_name: "A", legal_name: null, description: null, industry: null, website: null } };
+    // The update keeps the request's own ID (inbound here); the Group read is a lookup with a fresh ID and the same trace
+    // and every other header (session and Origin included).
+    const INBOUND = { "x-request-id": "req-profile-save-1", traceparent: `00-${"c".repeat(32)}-${"d".repeat(16)}-01` };
+    const separate = (label) => {
+      const [update, lookup] = calls.map((c) => new Headers(c.init.headers));
+      assert.equal(update.get("x-request-id"), "req-profile-save-1", label);
+      assert.match(lookup.get("x-request-id") ?? "", /^[0-9a-f]{32}$/, label);
+      assert.notEqual(lookup.get("x-request-id"), update.get("x-request-id"), label);
+      assert.equal(lookup.get("traceparent")?.split("-")[1], "c".repeat(32), label);
+      update.delete("x-request-id");
+      lookup.delete("x-request-id");
+      update.delete("content-type");
+      lookup.delete("content-type");
+      assert.deepEqual([...lookup.entries()], [...update.entries()], label);
+    };
     for (const [query, location] of [
       [`workspace=${W}&via=picker`, `/groups/${W}/onboarding?status=profile_updated`],
       [`workspace=${W}&pane=workspace&via=picker`, `/groups/${W}/onboarding?status=profile_updated&workspace=${W}`],
     ]) {
       calls = [];
       replies = [() => Response.json(PROFILE), () => Response.json({ group: GROUP })];
-      const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?${query}`, form({ csrf_token: CSRF, display_name: "A" })), params(ID(9)));
+      const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?${query}`, form({ csrf_token: CSRF, display_name: "A" }), INBOUND), params(ID(9)));
       assert.equal(res.status, 303, query);
       assert.equal(res.headers.get("location"), location, query);
       assert.equal(calls.length, 2, query);
       assert.equal(calls[0].init.method, "PUT", query);
       assert.equal(calls[1].url, `${CORE}/internal/v1/groups/${W}?origin=${encodeURIComponent(ORIGIN)}`, query);
       assert.equal(calls[1].init.method, "GET", query);
+      separate(query);
     }
     calls = [];
     replies = [() => Response.json({ error: "invalid_request", field: "invalid_display_name" }, { status: 400 }), () => Response.json({ group: GROUP })];
-    const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=${W}&via=picker`, form({ csrf_token: CSRF, display_name: "" })), params(ID(9)));
+    const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=${W}&via=picker`, form({ csrf_token: CSRF, display_name: "" }), INBOUND), params(ID(9)));
+    assert.equal(res.status, 303);
     assert.equal(res.headers.get("location"), `/business-profiles/${ID(9)}?error=invalid_display_name&workspace=${W}&via=picker`);
     assert.equal(calls.length, 2);
+    separate("field error");
+  });
+
+  it("makes no Group lookup for a missing or syntax-dropped carrier on either branch, and none after a refusal or unknown outcome", async () => {
+    const W = ID(1);
+    const PROFILE = { business_profile: { id: ID(9), display_name: "A", legal_name: null, description: null, industry: null, website: null } };
+    for (const query of ["", `?workspace=${W}`, `?workspace=x&via=picker`, `?workspace=${W}&via=settings`]) {
+      for (const [answer, body] of [
+        [() => Response.json(PROFILE), form({ csrf_token: CSRF, display_name: "A" })],
+        [() => Response.json({ error: "invalid_request", field: "invalid_display_name" }, { status: 400 }), form({ csrf_token: CSRF, display_name: "" })],
+      ]) {
+        calls = [];
+        replies = [answer];
+        const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update${query}`, body), params(ID(9)));
+        assert.equal(res.status, 303, query);
+        assert.equal(calls.length, 1, query);
+        assert.equal(calls[0].init.method, "PUT", query);
+      }
+    }
+    // A valid carrier still costs no lookup when core refuses the save or its outcome is unknown: the existing pages.
+    for (const [answer, status] of [
+      [() => Response.json({ error: "forbidden" }, { status: 403 }), 403],
+      [() => Response.json({ error: "onboarding_unavailable" }, { status: 503 }), 503],
+    ]) {
+      calls = [];
+      replies = [answer];
+      const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=${W}&via=picker`, form({ csrf_token: CSRF, display_name: "A" })), params(ID(9)));
+      assert.equal(res.status, status);
+      assert.equal(res.headers.get("location"), null);
+      assert.equal(calls.length, 1);
+    }
   });
 });

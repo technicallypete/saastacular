@@ -44,21 +44,26 @@ import { onboardingLocation, onboardingNav, pickerNav, PROFILE_PANE, settingsBac
 // Group's manager) keeps the two forms above. A completed Group shows its Business Profiles as a read list: the attached
 // profile (core's association from the Group read, never a list value) marked Current in place or, when it is not on
 // this page, read by id and pinned once above the rows; each row opens the profile screen with the picker carrier, and a
-// row core marks can_update also offers Edit. Opened from Settings › Workspace (the counted Workspace carrier), every
-// view draws the Settings Back first and keeps the carrier on its paging links and form actions. Nothing here grants
-// anything: core decides every row, every read and every write. Replacing the attached profile is not offered here.
+// row core marks can_update also offers Edit. A completed Workspace's non-manager sees only that core-confirmed attached
+// profile (read by id) with Open: no form, no Edit; the authorized catalog stays /business-profiles. Opened from
+// Settings › Workspace (the counted Workspace carrier), every view drawn after core answers the Group read shows the
+// Settings Back first and keeps the carrier on its paging links and form actions; a refusal or failure before that read
+// never shows it. The first use also offers a non-mutating Skip to the Workspace. Nothing here grants anything: core
+// decides every row, every read and every write. Replacing the attached profile is not offered here.
 export const dynamic = "force-dynamic";
 
 const NAV = [
   { href: "#new-profile", label: "Create new" },
-  { href: "#existing-profile", label: "Select existing" },
+  { href: "#existing-profile", label: "Choose existing" },
 ] as const;
 // G060: the read-only view renders only its #new-profile section (metadata and the notice, no forms), so its Primary
 // navigation offers only that section, under a label that promises no form.
-const READ_ONLY_NAV = [{ href: "#new-profile", label: "Group onboarding" }] as const;
+const READ_ONLY_NAV = [{ href: "#new-profile", label: "Workspace onboarding" }] as const;
 // OS005: a completed Group's manager view renders only its #business-profile section.
 const COMPLETE_NAV = [{ href: "#business-profile", label: "Business Profile" }] as const;
-// OS005: the first use's in-page choice anchors, existing profiles first (both sections stay shown).
+// OS005: the first use's two choices, existing profiles first: native in-page links to the two native forms (both
+// sections stay shown, so each form keeps its native keyboard and submit behavior). The kit segmented presentation of
+// this choice waits on L2's shell contract; these links are its native fallback and keep the same targets.
 const CHOICE_NAV = "Business Profile choice";
 const CHOICES = [
   { href: "#existing-profile", label: "Choose existing" },
@@ -66,9 +71,9 @@ const CHOICES = [
 ] as const;
 
 // OS005: fixed page copy (closed: no request value is ever shown).
-const ALREADY_COMPLETE = "This Group's onboarding is already complete: it has a Business Profile.";
+const ALREADY_COMPLETE = "This Workspace's onboarding is already complete: it has a Business Profile.";
 const PROFILE_UPDATED = "The Business Profile was saved.";
-const CURRENT_UNAVAILABLE = "The Business Profile attached to this Group could not be read just now.";
+const CURRENT_UNAVAILABLE = "The Business Profile attached to this Workspace could not be read just now.";
 const NO_READABLE = "There are no Business Profiles you can read on this page.";
 
 type Row = PickerRow;
@@ -133,21 +138,31 @@ export default async function GroupOnboarding({ params, searchParams }: { params
   const query = await searchParams;
   // OS005: opened from Settings › Workspace the request carries the allowlisted Workspace hint (pane "workspace"). It
   // counts only when the validated hint equals this path Group (identity only; the Group read below decides what this
-  // viewer sees); otherwise it is ignored and never carried. When it counts, the frame draws the Settings Back first for
-  // a signed-in viewer (its normal views and its refusal notices); every href is byte-identical to before without it.
+  // viewer sees); otherwise it is ignored and never carried. When it counts, a view drawn after core answers this
+  // viewer's Group read shows the Settings Back first; the sign-in, unavailable and refusal pages (including core's
+  // refusal of that read) never show it, so an unconfirmed Workspace is never echoed. Every href is byte-identical to
+  // before without it.
   const fromSettings = onboardingNav(query, id);
-  const settingsReturn =
-    fromSettings === undefined ? undefined : (
-      <div className="flex" data-testid="onboarding-settings-back">
-        <TextLink href={settingsBack(fromSettings)}>Back to Settings</TextLink>
-      </div>
-    );
-  const r = await onboardingRequest({ config: runtimeConfig(), area: "groups", kicker: "Group onboarding", nav, settingsReturn });
+  const r = await onboardingRequest({ config: runtimeConfig(), area: "groups", kicker: "Workspace onboarding", nav });
   if (!r.ready) return r.page;
   const g = await getGroup(r.lookup(), r.credential, r.origin, id);
   if (!g.ok) return r.refused(g.error);
   const group = g.value;
   const context: FrameContext = { scope: "group", label: group.name };
+  const settingsReturn =
+    fromSettings === undefined ? null : (
+      <div className="flex" data-testid="onboarding-settings-back">
+        <TextLink href={settingsBack(fromSettings)}>Back to Settings</TextLink>
+      </div>
+    );
+  const view = (children: ReactNode) =>
+    r.frame(
+      <>
+        {settingsReturn}
+        {children}
+      </>,
+      context,
+    );
   const at = (location: string): string => onboardingLocation(location, fromSettings);
   const action = at(`/groups/${group.id}/onboarding/complete`);
   // A row's Open and Edit links open the profile screen with the picker carrier (this path Group and via "picker", plus
@@ -177,17 +192,16 @@ export default async function GroupOnboarding({ params, searchParams }: { params
 
   if (!group.canManage) {
     nav.splice(0, nav.length, ...READ_ONLY_NAV);
-    // OS005 (attached non-manager): the readable rows of the listed page as a read-only list (no radio, no form, no
-    // Create new), each with its Open link. Not attached: unchanged.
+    // OS005 (attached non-manager): only the core-confirmed attached profile (the Group read's association, read by id;
+    // core decides that read) as one read-only row with its Open link: no radio, no form, no Edit, no paging. A refused or
+    // failed read is the unavailable notice. The authorized catalog stays /business-profiles. Not attached: unchanged.
     let readable: ReadRows | undefined;
     if (group.complete) {
-      const page = await listPage();
-      if (!page.ok) return r.refused(page.error);
-      readable = await pickerReadRows(page.value, group.businessProfileId, (pid) => getProfile(r.lookup(), r.credential, r.origin, pid));
+      readable = await pickerReadRows({ profiles: [], next: null }, group.businessProfileId, (pid) => getProfile(r.lookup(), r.credential, r.origin, pid));
     }
-    return r.frame(
+    return view(
       <Section id="new-profile" aria-labelledby="onboarding-title">
-        <Kicker>Group onboarding</Kicker>
+        <Kicker>Workspace onboarding</Kicker>
         <Heading level={1} id="onboarding-title" className="mt-6 [overflow-wrap:anywhere]">
           {group.name}
         </Heading>
@@ -203,10 +217,9 @@ export default async function GroupOnboarding({ params, searchParams }: { params
         </Text>
         {readable === undefined ? null : <ReadList rows={readable} edits={false} links={links} paging={paging} />}
         <div className="mt-10">
-          <TextLink href={`/groups/${group.id}`}>Open the Group</TextLink>
+          <TextLink href={`/groups/${group.id}`}>Open the Workspace</TextLink>
         </div>
       </Section>,
-      context,
     );
   }
 
@@ -215,7 +228,7 @@ export default async function GroupOnboarding({ params, searchParams }: { params
     const page = await listPage();
     if (!page.ok) return r.refused(page.error);
     const rows = await pickerReadRows(page.value, group.businessProfileId, (pid) => getProfile(r.lookup(), r.credential, r.origin, pid));
-    return r.frame(
+    return view(
       <Section id="business-profile" aria-labelledby="onboarding-title">
         <Kicker className="[overflow-wrap:anywhere]">{group.name}</Kicker>
         <Heading level={1} id="onboarding-title" className="mt-6">
@@ -225,10 +238,9 @@ export default async function GroupOnboarding({ params, searchParams }: { params
         <StatusMessage message={ALREADY_COMPLETE} className="mt-10" />
         <ReadList rows={rows} edits links={links} paging={paging} />
         <div className="mt-10">
-          <TextLink href={`/groups/${group.id}`}>Open the Group</TextLink>
+          <TextLink href={`/groups/${group.id}`}>Open the Workspace</TextLink>
         </div>
       </Section>,
-      context,
     );
   }
 
@@ -237,16 +249,21 @@ export default async function GroupOnboarding({ params, searchParams }: { params
   const { profiles, next } = selectableProfiles(page.value);
   const refusal = fieldError(param(query.error));
 
-  return r.frame(
+  return view(
     <>
       <Section id="new-profile" aria-labelledby="onboarding-title">
-        <Kicker>Group onboarding</Kicker>
+        <Kicker>Workspace onboarding</Kicker>
         <Heading level={1} id="onboarding-title" className="mt-6 [overflow-wrap:anywhere]">
           Onboard {group.name}
         </Heading>
         <Text className="mt-10">
-          A Group is onboarded with one Business Profile. Create a new one below, or select one you can already use.
+          A Workspace is onboarded with one Business Profile. Choose one you can already use, or create a new one.
         </Text>
+        {/* OS005: Skip is a plain link to the Workspace page (a GET; nothing is attached or changed, the Workspace stays
+            incomplete and onboarding can be resumed from it). */}
+        <div className="mt-6" data-testid="onboarding-skip">
+          <TextLink href={`/groups/${group.id}`}>Skip</TextLink>
+        </div>
         {saved}
         <nav aria-label={CHOICE_NAV} data-testid="onboarding-choice" className="mt-10 min-w-0">
           <ul className="m-0 flex list-none flex-wrap gap-6 p-0">
@@ -310,7 +327,6 @@ export default async function GroupOnboarding({ params, searchParams }: { params
         {paging(next)}
       </Section>
     </>,
-    context,
   );
 }
 

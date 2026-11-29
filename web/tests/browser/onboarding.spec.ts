@@ -323,6 +323,17 @@ test("[E-ONB-2] a Group owner resumes an incomplete Group and selects an existin
   await expect(page.getByTestId("onboarding-choice").getByRole("link", { name: "Create new" })).toHaveAttribute("href", "#new-profile");
   await expect(existing.getByTestId("profile-rows").getByRole("radio", { name: /Research Labs/ })).toHaveCount(1);
   await expect(page.getByTestId("onboarding-settings-back")).toHaveCount(0);
+  // Skip is a plain link to the Workspace page: following it attaches nothing and the Workspace stays incomplete.
+  await expect(page.getByTestId("onboarding-skip").getByRole("link", { name: "Skip" })).toHaveAttribute("href", `/groups/${id}`);
+  await page.getByTestId("onboarding-skip").getByRole("link", { name: "Skip" }).click();
+  await page.waitForURL((u) => u.pathname === `/groups/${id}` && u.search === "");
+  await expect(page.getByTestId("group-state")).toHaveText("Incomplete");
+  // Opened with a Settings carrier for this Workspace, the confirmed first use shows the Settings Back and keeps the
+  // carrier on both form actions.
+  await page.goto(`/groups/${id}/onboarding?workspace=${id}`);
+  await expect(page.getByTestId("onboarding-settings-back").getByRole("link", { name: "Back to Settings" })).toHaveAttribute("href", `/settings?workspace=${id}&section=workspace`);
+  await expect(existing).toHaveAttribute("action", `/groups/${id}/onboarding/complete?workspace=${id}`);
+  await page.goto(`/groups/${id}/onboarding`);
   await existing.getByRole("radio", { name: /Research Labs/ }).check();
   // G068/G069: the kit radio treatment, label alignment, form value and focus state of the profile picker.
   await expectRadioOptions(page, testInfo, existing.getByRole("group", { name: "My Business Profiles" }), "My Business Profiles", "business_profile_id");
@@ -334,8 +345,10 @@ test("[E-ONB-2] a Group owner resumes an incomplete Group and selects an existin
   await expect(page.getByRole("link", { name: "Edit Business Profile" })).toHaveAttribute("href", `/business-profiles/${RESEARCH_LABS}`);
   // A completed Group's onboarding page shows its state and no forms.
   await page.goto(`/groups/${id}/onboarding`);
-  await expect(page.getByText("This Group's onboarding is already complete: it has a Business Profile.")).toBeVisible();
-  await expect(page.locator("form")).toHaveCount(0);
+  await expect(page.getByText("This Workspace's onboarding is already complete: it has a Business Profile.")).toBeVisible();
+  // Scoped to the picker (the shell's own sign-out form is not the picker's).
+  await expect(page.locator("#business-profile form")).toHaveCount(0);
+  await expect(page.getByTestId("onboarding-skip")).toHaveCount(0);
 });
 
 test("[E-ONB-3] both entry points reach the same shared Business Profile; a member sees it read-only", async ({ page, browser }, testInfo) => {
@@ -428,7 +441,7 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
     "href",
     `/settings?workspace=${RESEARCH}&section=workspace`,
   );
-  await expect(page.locator("form")).toHaveCount(0);
+  await expect(page.locator("#business-profile form")).toHaveCount(0);
   const researchRow = page.getByTestId("profile-read-list").getByTestId("profile-row-read-only").filter({ hasText: "Research Labs" });
   await expect(researchRow).toHaveCount(1);
   await expect(researchRow.getByTestId("profile-row-current")).toHaveText("Current");
@@ -452,6 +465,11 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
     await expect(page.getByTestId("onboarding-profile-updated"), ignored).toHaveCount(0);
     expect(await page.locator("#business-profile").innerHTML(), ignored).not.toMatch(/pane=workspace|status=/);
   }
+  // A signed-in viewer's Settings carrier for a Workspace core does not answer (its path Group, so the hint counts by
+  // syntax) is refused before any view: no Settings Back and no echo of that Workspace.
+  await page.goto(`/groups/${ABSENT}/onboarding?workspace=${ABSENT}`);
+  await expect(page.getByTestId("onboarding-settings-back")).toHaveCount(0);
+  expect(await page.locator("body").innerHTML()).not.toContain(`/settings?workspace=${ABSENT}`);
   await page.goto(profilePath);
 
   // dave, a member of research: the Group page offers View, the profile page is read-only, and a forged update is
@@ -478,11 +496,12 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
   await expect(daveRow.getByRole("link", { name: "Open Research Labs" })).toHaveAttribute("href", `/business-profiles/${RESEARCH_LABS}`);
   await expect(daveRow.getByTestId("profile-read-only")).toHaveText("Read-only");
   await expect(member.page.getByRole("link", { name: /^Open (Design Studio|Operations Partner)$/ })).toHaveCount(0);
-  // OS005 (Plan r4 §4.5): dave on research's picker reads the attached profile, marked Current and Read-only, with an
-  // Open link carrying the picker carrier, no Edit link and no form.
+  // OS005 (Plan r4 §4.5): dave on research's picker reads only the core-confirmed attached profile, marked Current and
+  // Read-only, with an Open link carrying the picker carrier, no Edit link and no form (scoped to the picker section).
   await member.page.goto(`/groups/${RESEARCH}/onboarding`);
   await expect(member.page.getByTestId("onboarding-not-administered")).toBeVisible();
-  await expect(member.page.locator("form")).toHaveCount(0);
+  await expect(member.page.locator("#new-profile form")).toHaveCount(0);
+  await expect(member.page.getByTestId("profile-read-list").getByTestId("profile-row-read-only")).toHaveCount(1);
   const daveRead = member.page.getByTestId("profile-read-list").getByTestId("profile-row-read-only").filter({ hasText: "Research Labs" });
   await expect(daveRead.getByTestId("profile-row-current")).toHaveText("Current");
   await expect(daveRead.getByTestId("profile-read-only")).toHaveText("Read-only");
@@ -618,6 +637,14 @@ test("[E-ONB-5] keyboard-only Group creation and onboarding; axe at 1280 and 320
   await newProfileForm(page).getByRole("button", { name: "Create and attach" }).click();
   await page.waitForURL((u) => u.pathname === `/groups/${second}/onboarding` && u.searchParams.has("error"));
   await audit(page, "onboarding field error");
+  // OS005 (Plan r4 §4.5): the first use's two choices are native links, each reaching its native form's section by keyboard.
+  const choice = page.getByTestId("onboarding-choice");
+  await tabTo(page, choice.getByRole("link", { name: "Choose existing" }), "Choose existing");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#existing-profile$/);
+  await tabTo(page, choice.getByRole("link", { name: "Create new" }), "Create new");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#new-profile$/);
 });
 
 test("[E-ONB-6] a double submit creates one Group; the second answer is the inline authorized conflict", async ({ page, context, browser }, testInfo) => {
@@ -750,7 +777,7 @@ test("[E-ONB-8] Organization staff read an incomplete Group's metadata without o
     await readOnlyIncomplete(page, groupId, name, "frank, override off");
     await page.goto(`/groups/${groupId}/onboarding`);
     // S-NAV for this view: its Primary navigation offers only the section it renders (no absent #existing-profile).
-    await primaryNavReaches(page, [["Group onboarding", "#new-profile"]], "read-only onboarding");
+    await primaryNavReaches(page, [["Workspace onboarding", "#new-profile"]], "read-only onboarding");
     await audit(page, "onboarding not administered");
     // A forged completion with frank's own CSRF token: refused, nothing attached.
     await page.goto(`/groups/new?name=${encodeURIComponent("Token probe")}`);
@@ -795,7 +822,7 @@ test("[E-ONB-8] Organization staff read an incomplete Group's metadata without o
       page,
       [
         ["Create new", "#new-profile"],
-        ["Select existing", "#existing-profile"],
+        ["Choose existing", "#existing-profile"],
       ],
       "manager onboarding",
     );
