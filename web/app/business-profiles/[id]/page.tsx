@@ -1,22 +1,66 @@
+import { ChevronLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 
 import { StatusMessage } from "@/components/account/status-message";
+import { ButtonLink } from "@/components/controls/button-link";
 import { PendingSubmit } from "@/components/controls/pending-submit";
 import { onboardingRequest, param, type SearchParams } from "@/components/onboarding/onboarding-frame";
 import { ProfileFields, VALUE_OF } from "@/components/onboarding/profile-fields";
-import { Section } from "@/components/vestive/layout";
-import { Heading, Kicker, Text, TextLink } from "@/components/vestive/typography";
 import { runtimeConfig } from "@/lib/config";
-import { FIELD_LABELS, fieldError, getProfile, isId, PROFILE_FIELDS } from "@/lib/onboarding-client";
+import { FIELD_LABELS, fieldError, getProfile, isId, PROFILE_FIELDS, type ProfileField } from "@/lib/onboarding-client";
 
 // G018 (Plan r5 §1.5–§1.6): the one shared Business Profile page. Core's can_update display hint chooses the editor or
 // the read-only view; every update is re-decided by core on fresh facts. Saving replaces the whole record and the last
 // save wins, which the page discloses. The page shows the profile only: never its Groups, sibling Groups or people.
 // Unknown and foreign ids are the fixed 404. Server-rendered and never cached.
+// OS005 (Plan r4 §3.3, §4.5): the ported profile composition, presentation only. The page column with an 18px rhythm,
+// the "‹ Business Profiles" back link to the catalog, the 30px title, the toned notice, then for an editor the read view
+// (#profile-summary) with an Edit link and the mounted edit form (#edit-profile) on one card, or for a reader the read-only
+// values. Same reads, form, field names, ids, test ids and save route as before. The Workspace return carrier
+// (workspace=<id>&via=picker) is adopted with the shared Settings helpers in a later lane step.
 export const dynamic = "force-dynamic";
 
+// The ported faces as page-local class strings (source components/settings/draft-face.ts, not imported across lanes).
+// The card fill is the ported panel surface when the shared theme defines it, else the kit card.
+const PAGE = "flex w-full min-w-0 max-w-[832px] flex-col gap-[18px] px-4 pt-4 pb-7 lg:px-14 lg:pt-9 lg:pb-14";
+const TITLE = "m-0 min-w-0 font-sans text-[1.875rem] leading-[1.15] font-bold tracking-[-0.3px] text-foreground [overflow-wrap:anywhere]";
+const CARD = "flex min-w-0 flex-col rounded-[18px] border border-border bg-[var(--app-panel,var(--card))] px-[18px] py-4 text-card-foreground";
+const NOTE = "m-0 text-[0.8125rem] leading-normal text-muted-foreground";
+const PILL = "h-10 rounded-full px-4 text-sm max-lg:h-11";
+const PILL_PRIMARY = "h-10 rounded-full px-[18px] text-sm font-medium max-lg:h-11";
+const BACK =
+  "inline-flex items-center gap-1.5 self-start rounded-sm text-sm text-foreground/85 no-underline hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid";
+// The read-only value box (the field shape: 42px, 12px radius, hairline border, 12px inset, 15px).
+const VALUE_BOX =
+  "m-0 flex rounded-xl border border-input bg-background px-3 font-sans text-[0.9375rem] whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]";
+
+// The drawn order of the read views (Display name, Legal name, Industry, Website, Description). Presentation order only:
+// the posted names, the record contract and its validation order (PROFILE_FIELDS) are unchanged.
+const DISPLAY_ORDER: readonly ProfileField[] = ["display_name", "legal_name", "industry", "website", "description"];
+if (DISPLAY_ORDER.length !== PROFILE_FIELDS.length || PROFILE_FIELDS.some((f) => !DISPLAY_ORDER.includes(f))) {
+  throw new Error("DISPLAY_ORDER must list exactly the PROFILE_FIELDS");
+}
+
+// An editor's page shows ONE panel at a time with no script and no query: the read view (#profile-summary) by default,
+// or the mounted edit form (#edit-profile) when it is the URL target or a refused save is being shown. The header's
+// "Edit" link and the form's "Back to details" link are plain fragment links; the section they name becomes the :target,
+// which shows it and hides the other (CSS :target and :has only, so the no-JS form post, its fields and Back/Forward hash
+// history are unchanged, and the form is never unmounted). Literal class strings per default so Tailwind sees each one.
+const PANELS = {
+  read: {
+    summary: "flex min-w-0 flex-col gap-[18px] outline-none group-has-[#edit-profile:target]/bp:hidden",
+    editor: "hidden min-w-0 flex-col gap-[18px] outline-none target:flex",
+    toggle: "group-has-[#edit-profile:target]/bp:hidden",
+  },
+  edit: {
+    summary: "hidden min-w-0 flex-col gap-[18px] outline-none target:flex",
+    editor: "flex min-w-0 flex-col gap-[18px] outline-none group-has-[#profile-summary:target]/bp:hidden",
+    toggle: "hidden group-has-[#profile-summary:target]/bp:inline-flex",
+  },
+} as const;
+
 const STATUS: Readonly<Record<string, string>> = {
-  updated: "The Business Profile was saved. Every Group that uses it shows these details now.",
+  updated: "The Business Profile was saved. Every Workspace that uses it shows these details now.",
 };
 
 export default async function BusinessProfilePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
@@ -41,49 +85,76 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
       : status !== undefined && Object.hasOwn(STATUS, status)
         ? STATUS[status]
         : undefined;
+  const panels = refusal === undefined ? PANELS.read : PANELS.edit;
+  const values = (testId: string) => (
+    <dl className={`${CARD} m-0 gap-3.5`} data-testid={testId}>
+      {DISPLAY_ORDER.map((name) => {
+        const value = VALUE_OF[name](profile);
+        return (
+          <div key={name} className="grid gap-1.5">
+            <dt className="font-sans text-[0.8125rem] font-medium text-foreground">{FIELD_LABELS[name]}</dt>
+            <dd className={name === "description" ? `${VALUE_BOX} min-h-[84px] items-start py-2.5` : `${VALUE_BOX} min-h-[42px] items-center py-2`}>
+              {value ?? <span className="text-muted-foreground">Not provided</span>}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
 
   return r.frame(
-    <Section id="business-profile" aria-labelledby="business-profile-title">
-      <Kicker>Business Profile</Kicker>
-      <Heading level={1} id="business-profile-title" className="mt-6 [overflow-wrap:anywhere]">
-        {profile.displayName}
-      </Heading>
-      <StatusMessage message={message} className="mt-10" />
+    <section id="business-profile" aria-labelledby="business-profile-title" className={`group/bp ${PAGE}`}>
+      <a href="/business-profiles" data-testid="business-profiles-back-link" className={BACK}>
+        <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
+        Business Profiles
+      </a>
+      <header className="flex min-w-0 items-start justify-between gap-4">
+        <h1 id="business-profile-title" className={TITLE}>
+          {profile.displayName}
+        </h1>
+        {canUpdate ? (
+          <ButtonLink href="#edit-profile" variant="outline" data-testid="profile-edit-toggle" className={`${PILL} shrink-0 ${panels.toggle}`}>
+            Edit
+          </ButtonLink>
+        ) : null}
+      </header>
+      <StatusMessage message={message} />
       {canUpdate ? (
         <>
-          <Text className="mt-10" data-testid="last-save-wins">
-            This profile is shared by every Group that uses it. Saving replaces all of its details; if someone else saves
-            after you loaded this page, the last save is kept.
-          </Text>
-          <form method="post" action={`/business-profiles/${profile.id}/update`} className="mt-12 grid max-w-[48rem] gap-8" data-testid="profile-edit-form">
-            <input type="hidden" name="csrf_token" value={r.csrfToken} />
-            <ProfileFields values={profile} error={refusal} />
-            <div>
-              <PendingSubmit label="Save" pendingLabel="Saving the Business Profile…" />
-            </div>
-          </form>
+          <section id="profile-summary" aria-labelledby="profile-summary-title" tabIndex={-1} className={panels.summary}>
+            <h2 id="profile-summary-title" className="sr-only">
+              Business Profile details
+            </h2>
+            {values("profile-summary")}
+          </section>
+          <section id="edit-profile" aria-labelledby="edit-profile-title" tabIndex={-1} className={panels.editor}>
+            <h2 id="edit-profile-title" className="sr-only">
+              Edit the Business Profile
+            </h2>
+            <p className={NOTE} data-testid="last-save-wins">
+              This profile is shared by every Workspace that uses it: a change is visible in each of them. Saving replaces all
+              of its details; if someone else saves after you loaded this page, the last save is kept.
+            </p>
+            <form method="post" action={`/business-profiles/${profile.id}/update`} className="grid min-w-0 gap-[18px]" data-testid="profile-edit-form">
+              <input type="hidden" name="csrf_token" value={r.csrfToken} />
+              <div className={`${CARD} gap-3.5`}>
+                <ProfileFields values={profile} error={refusal} />
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <PendingSubmit label="Save" pendingLabel="Saving the Business Profile…" className={PILL_PRIMARY} />
+                <ButtonLink href="#profile-summary" variant="outline" data-testid="profile-edit-close" className={PILL}>
+                  Back to details
+                </ButtonLink>
+              </div>
+            </form>
+          </section>
         </>
       ) : (
         <>
-          <Text className="mt-10">You can view this Business Profile. Changing it is not available for your role.</Text>
-          <dl className="mt-12 grid max-w-[48rem] gap-6" data-testid="profile-view">
-            {PROFILE_FIELDS.map((name) => {
-              const value = VALUE_OF[name](profile);
-              return (
-                <div key={name} className="grid gap-1 border-b border-border pb-4">
-                  <dt className="font-sans text-sm font-medium text-foreground/80">{FIELD_LABELS[name]}</dt>
-                  <dd className="m-0 font-sans text-sm whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
-                    {value ?? <span className="text-muted-foreground">Not provided</span>}
-                  </dd>
-                </div>
-              );
-            })}
-          </dl>
+          <p className={NOTE}>You can view this Business Profile. Changing it is not available for your role.</p>
+          {values("profile-view")}
         </>
       )}
-      <div className="mt-12">
-        <TextLink href="/business-profiles">All Business Profiles</TextLink>
-      </div>
-    </Section>,
+    </section>,
   );
 }

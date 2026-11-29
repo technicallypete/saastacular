@@ -339,9 +339,18 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
   await page.goto(`/groups/${RESEARCH}`);
   await page.getByTestId("group-profile").getByRole("link", { name: "Edit Business Profile" }).click();
   await page.waitForURL((u) => u.pathname === `/business-profiles/${RESEARCH_LABS}`);
-  const viaGroup = { heading: await page.getByRole("heading", { level: 1 }).textContent(), name: await page.getByRole("textbox", { name: "Display name" }).inputValue() };
+  // OS005 (Plan r4 §4.5): an editor opens on the read view; the mounted form is shown by the Edit disclosure (#edit-profile).
+  const displayName = (p: Page) => p.locator('#edit-profile input[name="display_name"]');
+  const viaGroup = { heading: await page.getByRole("heading", { level: 1 }).textContent(), name: await displayName(page).inputValue() };
+  await expect(page.getByTestId("profile-summary")).toContainText("Research Labs");
+  await expect(page.getByTestId("profile-edit-form")).toBeHidden();
+  await page.getByTestId("profile-edit-toggle").click();
+  await page.waitForURL((u) => u.pathname === `/business-profiles/${RESEARCH_LABS}` && u.hash === "#edit-profile");
   await expect(page.getByTestId("profile-edit-form")).toBeVisible();
+  await expect(page.getByTestId("profile-summary")).toBeHidden();
+  await expect(page.getByTestId("profile-edit-toggle")).toBeHidden();
   await expect(page.getByTestId("last-save-wins")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Display name" })).toHaveValue(viaGroup.name);
   // From the Business Profiles index: the same record. G060 (r1 C2): the index lists what bob may read — the profile of
   // the Group he owns, editable — and no other Group's or Organization's profile.
   await page.goto("/business-profiles");
@@ -350,7 +359,8 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
   await expect(page.getByRole("link", { name: /^Open (Design Studio|Operations Partner)$/ })).toHaveCount(0);
   await page.getByRole("link", { name: "Open Research Labs" }).click();
   await page.waitForURL((u) => u.pathname === `/business-profiles/${RESEARCH_LABS}`);
-  expect({ heading: await page.getByRole("heading", { level: 1 }).textContent(), name: await page.getByRole("textbox", { name: "Display name" }).inputValue() }).toEqual(viaGroup);
+  expect({ heading: await page.getByRole("heading", { level: 1 }).textContent(), name: await displayName(page).inputValue() }).toEqual(viaGroup);
+  await expect(page.getByTestId("business-profiles-back-link")).toHaveAttribute("href", "/business-profiles");
   expect(viaGroup.name).toBe("Research Labs");
 
   // dave, a member of research: the Group page offers View, the profile page is read-only, and a forged update is
@@ -363,6 +373,7 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
   await member.page.waitForURL((u) => u.pathname === `/business-profiles/${RESEARCH_LABS}`);
   await expect(member.page.getByTestId("profile-view")).toContainText("Research Labs");
   await expect(member.page.getByTestId("profile-edit-form")).toHaveCount(0);
+  await expect(member.page.getByTestId("profile-edit-toggle")).toHaveCount(0);
   await expect(member.page.getByRole("textbox")).toHaveCount(0);
   // dave's own CSRF token from a form page he may use (step 2 of New Group renders it; nothing is submitted there).
   await member.page.goto(`/groups/new?name=${encodeURIComponent("Token probe")}`);
@@ -377,7 +388,8 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
   await expect(daveRow.getByTestId("profile-read-only")).toHaveText("Read-only");
   await expect(member.page.getByRole("link", { name: /^Open (Design Studio|Operations Partner)$/ })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("textbox", { name: "Display name" })).toHaveValue("Research Labs");
+  await expect(displayName(page)).toHaveValue("Research Labs");
+  await expect(page.getByTestId("profile-summary")).toContainText("Research Labs");
 });
 
 test("[E-ONB-4] a plain member creates and onboards its own Group and sees no other Group; CSRF and Group-role-only refusals create nothing", async ({ page, context, browser }, testInfo) => {
@@ -483,7 +495,18 @@ test("[E-ONB-5] keyboard-only Group creation and onboarding; axe at 1280 and 320
   await tabTo(page, page.getByRole("link", { name: "Edit Business Profile" }), "Edit Business Profile");
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => u.pathname.startsWith("/business-profiles/"));
+  await audit(page, "Business Profile");
+  // OS005 (Plan r4 §4.5): the read view's Edit disclosure by keyboard, then its Back to details.
+  await expect(page.getByTestId("profile-edit-toggle")).toHaveAccessibleName("Edit");
+  await tabTo(page, page.getByTestId("profile-edit-toggle"), "Edit");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#edit-profile$/);
+  await expect(page.getByTestId("profile-edit-form")).toBeVisible();
   await audit(page, "Business Profile editor");
+  await tabTo(page, page.getByTestId("profile-edit-close"), "Back to details");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#profile-summary$/);
+  await expect(page.getByTestId("profile-summary")).toBeVisible();
   await page.goto("/business-profiles");
   await audit(page, "Business Profiles");
   // The field-error state.

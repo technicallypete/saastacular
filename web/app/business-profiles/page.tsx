@@ -1,8 +1,5 @@
 import { StatusMessage } from "@/components/account/status-message";
 import { onboardingRequest, param, type SearchParams } from "@/components/onboarding/onboarding-frame";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup } from "@/components/ui/item";
-import { Section } from "@/components/vestive/layout";
-import { Heading, Kicker, Text, TextLink } from "@/components/vestive/typography";
 import { runtimeConfig } from "@/lib/config";
 import { isId, listProfiles, PAGE_SIZE } from "@/lib/onboarding-client";
 
@@ -10,7 +7,20 @@ import { isId, listProfiles, PAGE_SIZE } from "@/lib/onboarding-client";
 // rows than its size while a next page exists). Each opens the one shared profile page. Server-rendered and never cached.
 // G060 (r1 C2): the listing is every profile core lets the viewer read in this host's Organization (metadata); core's
 // can_update hint marks each row editable or read-only, and the shared page re-reads its own hint.
+// OS005 (Plan r4 §3.3, §4.5): the target keeps this catalog (the source turned it into a redirect). It serves members
+// without a selected Workspace and the profile page's list link. Presentation only, in the ported list face: the page
+// column, the 30px title and muted lead, one bordered list of hairline rows (name, muted industry line, the Read-only
+// badge) and the small gold links. Same reads, ids, test ids, accessible names and links as before.
 export const dynamic = "force-dynamic";
+
+// The ported faces as page-local class strings (source components/settings/draft-face.ts, not imported across lanes).
+const PAGE = "flex w-full min-w-0 max-w-[832px] flex-col gap-[18px] px-4 pt-4 pb-7 lg:px-14 lg:pt-9 lg:pb-14";
+const TITLE = "m-0 font-sans text-[1.875rem] leading-[1.15] font-bold tracking-[-0.3px] text-foreground [overflow-wrap:anywhere]";
+const NOTE = "m-0 text-[0.8125rem] leading-normal text-muted-foreground";
+const LIST = "m-0 flex list-none flex-col divide-y divide-border/70 overflow-hidden rounded-[14px] border border-border p-0";
+const ROW = "flex min-h-11 min-w-0 items-start justify-between gap-4 px-[18px] py-3.5";
+const BADGE = "inline-flex h-[22px] shrink-0 items-center rounded-[11px] border border-border bg-transparent px-[9px] text-xs font-semibold whitespace-nowrap text-muted-foreground";
+const LINK = "text-gold underline decoration-gold/45 underline-offset-[3px] hover:decoration-gold";
 
 export default async function BusinessProfiles({ searchParams }: { searchParams: SearchParams }) {
   const r = await onboardingRequest({
@@ -27,47 +37,60 @@ export default async function BusinessProfiles({ searchParams }: { searchParams:
   const first = !isId(after);
 
   return r.frame(
-    <Section id="business-profiles" aria-labelledby="business-profiles-title">
-      <Kicker>Business Profiles</Kicker>
-      <Heading level={1} id="business-profiles-title" className="mt-6">
-        Business Profiles
-      </Heading>
-      <Text className="mt-10">
-        Business Profiles you can read in this Organization. A profile is shared: every Group that uses it shows the same
-        details. Those marked read-only you can view but not change.
-      </Text>
+    <section id="business-profiles" aria-labelledby="business-profiles-title" className={PAGE}>
+      <header className="flex min-w-0 flex-col gap-1.5">
+        <h1 id="business-profiles-title" className={TITLE}>
+          Business Profiles
+        </h1>
+        <p className={NOTE}>
+          Business Profiles you can read in this Organization. A profile is shared: every Workspace that uses it shows the
+          same details. Those marked read-only you can view but not change.
+        </p>
+      </header>
       {profiles.length === 0 ? (
         <StatusMessage
-          message={first && next === null ? "There are no Business Profiles to show yet. Onboarding a Group creates one." : "There are no Business Profiles on this page."}
-          className="mt-12"
+          message={
+            first && next === null ? "There are no Business Profiles to show yet. Onboarding a Workspace creates one." : "There are no Business Profiles on this page."
+          }
         />
       ) : (
-        <ItemGroup className="mt-12" data-testid="profile-list">
+        <ul className={LIST} data-testid="profile-list">
           {profiles.map((p) => (
-            <Item key={p.id} variant="outline" role="listitem">
-              {/* Layout only: names and industries wrap instead of the kit's line clamps. */}
-              <ItemContent className="min-w-0">
-                <Heading level={2} className="[overflow-wrap:anywhere]">
-                  {p.displayName}
-                </Heading>
-                {p.industry === null ? null : (
-                  <ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">{p.industry}</ItemDescription>
-                )}
-                {p.canUpdate ? null : <ItemDescription data-testid="profile-read-only">Read-only</ItemDescription>}
-              </ItemContent>
-              <ItemActions>
-                <TextLink href={`/business-profiles/${p.id}`} aria-label={`Open ${p.displayName}`}>
-                  Open
-                </TextLink>
-              </ItemActions>
-            </Item>
+            <li key={p.id} className={ROW}>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  <h2 className="m-0 min-w-0 font-sans text-[0.9375rem] leading-snug font-semibold text-foreground [overflow-wrap:anywhere]">
+                    {p.displayName}
+                  </h2>
+                  {p.canUpdate ? null : (
+                    <span className={BADGE} data-testid="profile-read-only">
+                      Read-only
+                    </span>
+                  )}
+                </span>
+                {p.industry === null ? null : <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{p.industry}</span>}
+              </div>
+              <a href={`/business-profiles/${p.id}`} aria-label={`Open ${p.displayName}`} className={`shrink-0 text-sm leading-snug ${LINK}`}>
+                Open
+              </a>
+            </li>
           ))}
-        </ItemGroup>
+        </ul>
       )}
-      <div className="mt-10 flex flex-wrap gap-8">
-        {first ? null : <TextLink href="/business-profiles">First page</TextLink>}
-        {next === null ? null : <TextLink href={`/business-profiles?after=${next}`}>Next page</TextLink>}
-      </div>
-    </Section>,
+      {first && next === null ? null : (
+        <div className="flex flex-wrap gap-6 text-xs">
+          {first ? null : (
+            <a href="/business-profiles" className={LINK}>
+              First page
+            </a>
+          )}
+          {next === null ? null : (
+            <a href={`/business-profiles?after=${next}`} className={LINK}>
+              Next page
+            </a>
+          )}
+        </div>
+      )}
+    </section>,
   );
 }
