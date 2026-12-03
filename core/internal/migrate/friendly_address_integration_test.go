@@ -118,11 +118,11 @@ func TestFriendlyAddressCatalog(t *testing.T) {
 		}
 		if got := one(t, `SELECT format('%s|%s|%s|%s|%s', p.proowner = $1::regrole, p.prosecdef, p.provolatile, p.proconfig::text,
   pg_get_function_result(p.oid)) FROM pg_proc p WHERE p.oid = 'app.friendly_address_target(text)'::regprocedure`, ar); got !=
-			`true|true|s|{"search_path=pg_catalog, pg_temp"}|TABLE(platform_label text)` {
+			`t|t|s|{"search_path=pg_catalog, pg_temp"}|TABLE(platform_label text)` {
 			t.Errorf("reader definition %s", got)
 		}
 		if got := one(t, `SELECT format('%s|%s|%s', p.proowner = $1::regrole, p.prosecdef, p.proconfig::text) FROM pg_proc p
- WHERE p.oid = 'audit.capture_organization_friendly_address()'::regprocedure`, o); got != `true|false|{"search_path=pg_catalog, pg_temp"}` {
+ WHERE p.oid = 'audit.capture_organization_friendly_address()'::regprocedure`, o); got != `t|f|{"search_path=pg_catalog, pg_temp"}` {
 			t.Errorf("capture definition %s", got)
 		}
 	})
@@ -146,8 +146,8 @@ func TestFriendlyAddressCatalog(t *testing.T) {
 		}
 		if got := one(t, `SELECT format('%s|%s|%s', format_type(a.atttypid, a.atttypmod), a.attnotnull, pg_get_expr(d.adbin, d.adrelid))
   FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
- WHERE a.attrelid = 'app.organizations'::regclass AND a.attname = 'friendly_address'`); got != "boolean|true|false" {
-			t.Errorf("friendly_address column %q, want boolean|true|false", got)
+ WHERE a.attrelid = 'app.organizations'::regclass AND a.attname = 'friendly_address'`); got != "boolean|t|false" {
+			t.Errorf("friendly_address column %q, want boolean|t|false", got)
 		}
 	})
 }
@@ -162,7 +162,8 @@ func TestFriendlyAddressMigration(t *testing.T) {
 	own := rlsOwnerConn(t, cfg)
 	r := runnerFor(t, cfg, subsetFS(t, 25))
 	pw := cfg.Database + "_provision_writer"
-	pattern := "'" + hostname.GeneratedLabelPattern + "'"
+	ar := cfg.Database + "_auth_reader"
+	pattern :="'" + hostname.GeneratedLabelPattern + "'"
 
 	val := func(t *testing.T, sql string, args ...any) string {
 		t.Helper()
@@ -352,9 +353,9 @@ VALUES ($1, $2, $3, $4, $5, 'fau-sid', now() + interval '25 minutes')`, fauSignu
 				t.Errorf("provision with label %q: SQLSTATE %q outcome %q, want %q %q", c.label, state, outcome, c.state, c.outcome)
 			}
 			if c.state == "" {
-				if _, err := tx.Exec(ctx, `RESET ROLE`); err != nil {
-					t.Fatal(err)
-				}
+				// Read back as the auth reader (SELECT on slug, platform_label and friendly_address), as the 00021 test
+				// does: RESET ROLE would return to the migrator login, which has no USAGE on schema app.
+				plbSetRole(t, tx, ar)
 				var got string
 				if err := tx.QueryRow(ctx, `SELECT format('%s|%s', platform_label, friendly_address::text) FROM app.organizations WHERE slug = 'fau-new'`).Scan(&got); err != nil ||
 					got != c.label+"|false" {
