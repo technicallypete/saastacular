@@ -1442,12 +1442,15 @@ test("[E-DOM-9] isolation: a member gets the fixed 404 and cannot set; A's short
     expect(asMember.status).toBe(404);
     expect(asMember.text).not.toContain(FRIENDLY_C_HOST);
     // The member's 404 stays in place (no redirect to the canonical or friendly address) and shows no setting controls.
-    await page.goto(`${ORIGIN_C}${DOMAINS_PAGE}`);
-    expect(new URL(page.url()).origin).toBe(ORIGIN_C);
-    expect(pathOf(page.url())).toBe(DOMAINS_PAGE);
+    // A separate page, as statusAt: the 404 document's own resource error is expected and is not the S-ERRORS page's.
+    const refusedPage = await context.newPage();
+    await refusedPage.goto(`${ORIGIN_C}${DOMAINS_PAGE}`);
+    expect(new URL(refusedPage.url()).origin).toBe(ORIGIN_C);
+    expect(pathOf(refusedPage.url())).toBe(DOMAINS_PAGE);
     for (const id of ["domains-generated", "domains-friendly", "domains-save"]) {
-      await expect(page.getByTestId(id), id).toHaveCount(0);
+      await expect(refusedPage.getByTestId(id), id).toHaveCount(0);
     }
+    await refusedPage.close();
     const refused = await setAddressC(context, "generated");
     expect(refused.status).toBe(403);
     expect(refused.text).toContain("Only an owner or admin of this workspace can change its addresses.");
