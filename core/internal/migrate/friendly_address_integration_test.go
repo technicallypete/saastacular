@@ -163,7 +163,7 @@ func TestFriendlyAddressMigration(t *testing.T) {
 	r := runnerFor(t, cfg, subsetFS(t, 25))
 	pw := cfg.Database + "_provision_writer"
 	ar := cfg.Database + "_auth_reader"
-	pattern :="'" + hostname.GeneratedLabelPattern + "'"
+	pattern := "'" + hostname.GeneratedLabelPattern + "'"
 
 	val := func(t *testing.T, sql string, args ...any) string {
 		t.Helper()
