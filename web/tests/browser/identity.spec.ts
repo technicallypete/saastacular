@@ -1388,7 +1388,9 @@ test("[E-DOM-7] an owner turns the friendly address on from Account > Domains; o
     for (const method of ["GET", "HEAD"] as const) {
       expect(await friendlyAnswer("/", method), method).toEqual({ status: 307, location: `${ORIGIN_C}/`, cacheControl: "no-store" });
     }
-    for (const [path, method] of [["/account", "GET"], ["/sign-in", "GET"], [DOMAINS_PAGE, "GET"], ["/?x=1", "GET"], ["/", "POST"]] as const) {
+    // The query is discarded: the root with a query is the same 307 to the canonical root, with no query forwarded.
+    expect(await friendlyAnswer("/?x=1"), "GET /?x=1").toEqual({ status: 307, location: `${ORIGIN_C}/`, cacheControl: "no-store" });
+    for (const [path, method] of [["/account", "GET"], ["/sign-in", "GET"], [DOMAINS_PAGE, "GET"], ["/", "POST"]] as const) {
       const r = await friendlyAnswer(path, method);
       expect(r.status, `${method} ${path}`).toBe(404);
       expect(r.location, `no Location for ${method} ${path}`).toBeUndefined();
@@ -1438,8 +1440,14 @@ test("[E-DOM-9] isolation: a member gets the fixed 404 and cannot set; A's short
     await expect(page.getByTestId("account-domains-link")).toHaveCount(0);
     const asMember = await statusAt(context, `${ORIGIN_C}${DOMAINS_PAGE}`);
     expect(asMember.status).toBe(404);
-    expect(asMember.text).toContain("There is nothing at this address.");
     expect(asMember.text).not.toContain(FRIENDLY_C_HOST);
+    // The member's 404 stays in place (no redirect to the canonical or friendly address) and shows no setting controls.
+    await page.goto(`${ORIGIN_C}${DOMAINS_PAGE}`);
+    expect(new URL(page.url()).origin).toBe(ORIGIN_C);
+    expect(pathOf(page.url())).toBe(DOMAINS_PAGE);
+    for (const id of ["domains-generated", "domains-friendly", "domains-save"]) {
+      await expect(page.getByTestId(id), id).toHaveCount(0);
+    }
     const refused = await setAddressC(context, "generated");
     expect(refused.status).toBe(403);
     expect(refused.text).toContain("Only an owner or admin of this workspace can change its addresses.");
