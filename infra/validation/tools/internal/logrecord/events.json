@@ -648,8 +648,12 @@
               "then": { "properties": { "capability": { "const": "organization.read" } } }
             },
             {
-              "if": { "properties": { "operation": { "enum": ["organization.set_policy", "enrollment.policy.update"] } } },
+              "if": { "properties": { "operation": { "const": "enrollment.policy.update" } } },
               "then": { "properties": { "capability": { "const": "organization.manage_policy" } } }
+            },
+            {
+              "if": { "properties": { "operation": { "const": "organization.set_policy" } } },
+              "then": { "properties": { "capability": { "enum": ["organization.manage_policy", "organization.manage_domains"] } } }
             },
             {
               "if": { "properties": { "operation": { "const": "group.get" } } },

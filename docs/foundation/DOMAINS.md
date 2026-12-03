@@ -17,6 +17,7 @@ literals, userinfo, paths, non-ASCII and `xn--` labels refused, no IDNA in v0). 
 | `B`, `www.B` | public entry | web serves the platform landing on `/` (on `B` per `PLATFORM_ROOT_PAGE`, and `B` is a platform host while the default-tenant alias is active, below); `B` alone also serves the root signup surface and its own `/auth/callback`; everything else is the fixed 404 (`/api/health`, `/api/ready` exempt) |
 | `A`, `<reserved>.B`, the CNAME target | reserved | 404 (A serves only the callback relay, its fixed `/sign-in` page, the product mark and favicon files, and a GET or HEAD of exactly the four font files that page loads: `/fonts/geist/geist-wght.ttf`, `/fonts/oswald/oswald-wght.ttf` and `/fonts/barlow-condensed/barlow-condensed-400.ttf` and `-600.ttf`; `/fonts/` is no prefix exemption there) |
 | `<label>.B` | platform host of the Organization whose generated `platform_label` is that label (the friendly slug never routes) | routes while the label is set |
+| `<slug>.B` | an Organization's friendly address (OS008), only while its owner or admin turned it on and the slug is eligible ([below](#friendly-organization-address-os008)) | never routes; `hosts/resolve` answers `friendly` with the generated origin to redirect to, otherwise the fixed 404 |
 | anything else | custom host | routes only while its live domain row is routing-ready (below) |
 
 Apart from the optional exact-root alias (below), there is no default tenant: an unknown, removed, suspended or not-yet-ready host is the fixed 404 page (core
@@ -218,7 +219,8 @@ core before any statement, because the SQL CHECK holds the static floor only. A 
 one bound of four draws per create, shared by the reserved, slug-equal and taken redraws; exhaustion is `503 signup_unavailable` with nothing retained. `app.hostname_state`
 resolves the label directly to the Organization UUID with one unique-index probe, as before. The friendly slug is
 metadata: `<slug>.B` routes nowhere (the fixed 404, no redirect, nothing disclosed about the label), and there is no
-alias, directory or lookup from slug to label. Rows that existed before version 21 received a random 40-character hex
+alias, directory or lookup from slug to label, unless the Organization itself turns on its friendly address (OS008,
+below), which redirects and still never routes. Rows that existed before version 21 received a random 40-character hex
 label (160 bits) in the migration.
 
 `organizations.slug` stays optional, unique and checked against the same grammar and reserved floor; slug availability
@@ -242,6 +244,55 @@ the new Organization's generated `<label>.B` (not `<slug>.B`) routes from that c
 mapping behind the shared wildcard DNS, ingress and certificate (edge inputs below), so creation adds no per-tenant DNS
 or CNAME record and waits for no propagation. The continuation targets the stored label origin; an identical repeat
 returns the stored origin, never one recomputed from the slug.
+
+### Friendly Organization address (OS008)
+
+Ported from Beginify G123. **Setting.** `app.organizations.friendly_address` (migration 00025, `boolean NOT NULL
+DEFAULT false`; every existing Organization off) lets an Organization's short name `<slug>.B` redirect to its generated
+address `<label>.B`. The flag selects a redirect only: it never routes, issues a session, grants anything or names an
+Organization. `GET /internal/v1/organization/friendly-address?origin=` (session; `organization.read`, every current
+member) reads it and `POST /internal/v1/organization/friendly-address` with exactly `{origin, csrf_token, enabled}`
+(owner or admin; `organization.manage_domains`, the capability of the slug write, decided again by
+`organizations_update` and the slug guard, which since 00025 lets an admin change this one column as well as the slug)
+sets it. The body never names an Organization: the origin's current Organization is the subject. Both answer exactly
+`{generated_host, friendly_host, enabled, routable, friendly_origin}` (no-store): hosts are `host[:port]` under the
+active configuration, `friendly_host` is null without a slug, `generated_host` null without a label, and
+`friendly_origin` non-null only when `enabled && routable`. Writing the stored value again changes no row and writes no
+audit row. Every ineligible enable is the one generic `409 friendly_address_unavailable`, naming no cause,
+Organization or label, with nothing stored; disable is always allowed. Other refusals follow the domain routes
+(`415`, `400 invalid_request`, `400 ambiguous_parameter`, `403 origin_rejected`, `401 unauthenticated`,
+`403 csrf_failed`, `403 forbidden`), with nothing stored and no audit row. Each effective change writes one
+`organization.policy_changed` audit row with the reason `friendly_address_enabled` or `friendly_address_disabled` from
+the database trigger ([AUDIT.md](AUDIT.md)); the access decision is logged as
+`organization.get_policy`/`organization.set_policy`, and the toggle writes no `domain.request` record.
+
+**Eligibility.** A slug is eligible only when the Organization has both a slug and a label, `<slug>.B` classifies as a
+platform host under the active configuration (not `B`, `www`, `A`, the CNAME target's first label, the reserved floor
+or `PLATFORM_RESERVED_LABELS`), the slug is **not** in the generated-label shape G (`hostname.GeneratedLabelPattern`:
+a generated-looking slug is never a shortcut), and no Organization holds that exact name as its `platform_label` (this
+also covers the 26-character base32 and 40-character hex labels issued before G, which keep routing to their holders).
+Enable re-checks eligibility inside the guarded transaction with the Organization row locked; the database reader
+re-checks it at every lookup, so a flag left on for a name that later becomes ineligible (a slug rename, a
+configuration change) redirects nowhere while it stays stored (`routable: false`). A slug change moves the redirect
+with the slug; clearing the slug leaves the flag stored and unroutable.
+
+**Resolve answer and security.** `hosts/resolve` consults the friendly address only for a platform name that routes
+nowhere (never for a routing label, the root alias or a custom host). It runs the auth-reader-owned `SECURITY DEFINER`
+reader `app.friendly_address_target(text)` (EXECUTE for the runtime only; [DATABASE-ISOLATION.md](DATABASE-ISOLATION.md)),
+which returns the `platform_label` of the Organization whose exact slug it is, only while the flag is on, the label is
+set, the slug is outside G and no Organization holds that name as its label. A row answers exactly
+`{"kind": "friendly", "canonical_origin": "https://<label>.B[:PLATFORM_HOST_PORT]"}`, built from the stored label and
+the configuration only (never the request's query, `Host` or `Origin`) and carrying no `organization_id`; no row is the
+fixed 404 (`unknown_host`) and a reader failure is 503. The friendly host is never a session origin: the session
+resolver does not route it, so a login or session request there is refused (`origin_rejected`), and members sign in at
+the generated address.
+
+**Namespace invariants.** The two namespaces never meet. I1: since 00025 the provision writer's insert policy
+`organizations_provision_insert` admits only labels in G, so root signup can never issue a label outside G (the
+provisioning body is unchanged); I2: the reader never redirects a name in G or a name held as a label. Any future
+generator change, migration, seed or writer that issues a `platform_label` must keep issuing labels in G (or change
+both invariants together under review). Fixed synthetic test labels such as the overlay's `org-a` are owner/migration
+writes outside the provision writer and are covered by the exact held-label check.
 
 ## Browser sign-in on tenant hosts
 
@@ -290,12 +341,14 @@ and nothing stale can route a host to another Organization (DOM-9). Recheck rest
 them: DNS and certificates may have changed since the backup. Migration 00011's down refuses while any domain row,
 slug, tenant-host login transaction or domain audit event exists. Migration 00021's down (development and test only)
 refuses while a live or re-mintable signup continuation references a platform label ([MIGRATIONS.md](MIGRATIONS.md));
-after it the slug routes again.
+after it the slug routes again. Migration 00025's down refuses while an audit row with a friendly address reason exists;
+the flag itself restores with the database and is re-checked at every lookup.
 
 ## Records and logs
 
 Audit (trigger-owned, [AUDIT.md](AUDIT.md)): `domain.claimed`, `domain.state_changed` (reason = new state),
-`domain.checked` (reason = outcome, including the withdrawal outcomes) and `organization.slug_changed`; denied
+`domain.checked` (reason = outcome, including the withdrawal outcomes), `organization.slug_changed` and the friendly
+address's `organization.policy_changed` (reasons `friendly_address_enabled`, `friendly_address_disabled`); denied
 operations write `access.denied` with the `domain.*` and `organization.set_slug` operations. Logs: `domain.request`
 (operation, closed outcome and reason) and `auth.relay` (outcome, closed reason). Hostnames appear in logs only as the
 first 12 hex characters of their SHA-256; challenge values, `state`, `code` and cookies never. That tag is
@@ -332,9 +385,11 @@ the root's `/` follows the two root host lines at the end of that block (section
 | B-DOMAINS-CATALOG (`TestDomainsCatalog`) | the version-11 and version-12 catalogs, readers, policies, guard and down refusals, and the legacy-session transition to version 12 (CT-DOM-12) |
 | B-DOMAINS-IT (`TestDomains` DOM-1..12) | lifecycle, guard edges, races, generation fencing, withdrawal retry, audit rows, restore/configuration mismatch and the `E-DOM-F` footprint; DOM-11 (a slug change keeps the label, its routing and sessions) and DOM-12 (the label routes to the exact UUID; slug, unknown, reserved and suffix-confusion hosts route nowhere) |
 | B-PLATFORM-ADDRESS-CATALOG (`TestPlatformLabelsCatalog`, `TestPlatformLabelsMigration`) | the version-21 label column, CHECKs, index, the two column grants, the writer-only policy, the three definer bodies under their real roles, and the 00021 down refusal for live or re-mintable signup state |
+| B-PLATFORM-ADDRESS-CATALOG (`friendly-address-catalog`: `TestFriendlyAddressCatalog` CT-FA-1..3, `TestFriendlyAddressMigration` A1-SHAPE, A1-READER, A1-POLICY, A1-LADDER) | the exact version-25 delta: the column, grants, capture, reader and slug guard bodies, the I1 provision-insert policy, the SQL shape matching the Go vectors, and the 00025 down refusal |
+| B-DOMAINS-IT (`friendly-address-it`: `TestFriendlyAddress` FA-*; `friendly-address-http`: `TestFriendlyAddressHTTP`, `TestFriendlyAddressNamespaceRace`) | the friendly address through the guarded facade (roles, eligibility, audit, decision records) and the routes (wire contract, isolation, CSRF, refusals); the generated-label and friendly namespaces never meet in either order or concurrently through the production writers |
 | B-UNIT-CORE (hostname, domains, relay) | normalization, classification, transition table, DNS proof, TLS adapters, relay refusals |
 | B-IDENTITY-IT (`TestCustomDomainRelay` and the callback suites) | relay consumption, `host_changed`/`organization_not_member`, removal during the provider exchange |
-| B-IDENTITY-E2E (`domain-platform`, `domain-custom`) | E-DOM-1..6 through the TLS edge: platform and custom sign-in, relay hops, unknown and removed hosts, the public entry (E-DOM-4: root and `www` landing, one Sign Up to the root `/signup`, no redirect hop); E-DOM-6: the friendly slug's host is the fixed 404 with no Location |
+| B-IDENTITY-E2E (`domain-platform`, `domain-custom`) | E-DOM-1..6 through the TLS edge: platform and custom sign-in, relay hops, unknown and removed hosts, the public entry (E-DOM-4: root and `www` landing, one Sign Up to the root `/signup`, no redirect hop); E-DOM-6: the friendly slug's host is the fixed 404 with no Location; OS008 E-DOM-7..10: the friendly address turned on and off, its isolation and the address to share |
 | B-IDENTITY-E2E (`signup-light`, `signup-dark`) | E-SUP-1..6: root and `www` landing, fresh and existing identity into a new tenant host, field errors, the automatic continuation with its captured-secret, recovery and no-re-mint-on-GET cases, first use without onboarding |
 
 Limits: no live DNS, real certificate, WorkOS wildcard or production edge evidence exists locally; those are the

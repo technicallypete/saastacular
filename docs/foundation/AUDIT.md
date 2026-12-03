@@ -30,7 +30,7 @@ producer.
 |---|---|---|---|---|
 | T1 | `organization.created` | trigger: organizations INSERT | success | organization · Organization |
 | T2 | `organization.renamed` | trigger: UPDATE OF name (changed) | success | organization · Organization |
-| T3 | `organization.policy_changed` | trigger: UPDATE OF the flag (changed); UPDATE OF `group_management_override` (changed; the owner's guarded write) | success · `group_admin_profile_edit_enabled`, `group_admin_profile_edit_disabled`, `group_management_override_enabled`, `group_management_override_disabled` | organization · Organization |
+| T3 | `organization.policy_changed` | trigger: UPDATE OF the flag (changed); UPDATE OF `group_management_override` (changed; the owner's guarded write); UPDATE OF `friendly_address` (changed; the owner's or admin's guarded write, OS008) | success · `group_admin_profile_edit_enabled`, `group_admin_profile_edit_disabled`, `group_management_override_enabled`, `group_management_override_disabled`, `friendly_address_enabled`, `friendly_address_disabled` | organization · Organization |
 | T4 | `group.created` | trigger: groups INSERT | success | group · Organization, Group |
 | T5 | `group.renamed` | trigger: UPDATE OF name (changed) | success | group · Organization, Group |
 | T6 | `group.slug_changed` | trigger: UPDATE OF slug (changed) | success | group · Organization, Group |
@@ -102,6 +102,17 @@ and `signup.abandon`, and `label.definition.list`, `label.definition.create`, `l
 `label.definition.delete`, `label.assignment.list`, `label.assign` and `label.unassign`, and `profile.get`,
 `profile.update`, `profile.avatar.get`, `profile.avatar.set` and `profile.avatar.remove`, and
 `profile.groups.list` and `profile.group_label.update`.
+
+**Friendly Organization address ([DOMAINS.md](DOMAINS.md#friendly-organization-address-os008)).** Migration 00025
+adds no action, operation or resource type (still 47 trigger and 7 core actions, 54 in all; 87 operations; 14 resource
+types). It redeclares only `events_reason_valid`, adding the two reasons `friendly_address_enabled` and
+`friendly_address_disabled` (85 → 87) on T3 `organization.policy_changed`, captured by the trigger
+`audit_capture_friendly_address` (`AFTER UPDATE OF friendly_address ON app.organizations`, changed rows only) through
+the owner-owned invoker function `audit.capture_organization_friendly_address`. The replaced `audit.events_attribute`
+admits the two reasons only on that action, in its existing trigger-owned T3 shape (success, Organization resource and
+scope, no Group, subject or role). One event per effective change; an
+identical write records nothing, and an audit fault rolls the write back. Never the slug or the label. The down
+migration refuses while any audit row with either reason is recorded.
 
 **Group member profiles ([TENANCY.md](TENANCY.md#group-member-profiles)).** Migration 00024 adds one
 trigger-owned action, T47 `group_member_profile.updated` (47 trigger and 7 core actions, 54 in all, in the SQL catalog

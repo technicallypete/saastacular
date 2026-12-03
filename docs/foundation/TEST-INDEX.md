@@ -66,7 +66,7 @@ surface. The selection rule is implemented by `ci_controls_required()` in
 | `unit` | Root `platform:check` block across services, without a stack. | [`suite_unit`](../../infra/validation/run.sh#L404); [`README.md`](../../README.md#quick-start) |
 | `unit-web`, `unit-core`, `unit-intel` | One service’s README check block plus `secret-scan`, without a stack. | [`suite_unit_web`, `suite_unit_core`, `suite_unit_intel`](../../infra/validation/run.sh#L442) |
 | `root` | Root Compose configuration, ports, network boundaries, HTTP/health behavior, browser matrix, error output, build context, tenancy, and documented start/check/stop commands. | [`suite_root`](../../infra/validation/run.sh#L1876); [`WEB-SHELL.md`](WEB-SHELL.md); `web/tests/browser/` |
-| `migrations` | Migration CLI/catalog/environment and PostgreSQL integration boundaries for tenancy, identity, profiles, policies, RLS, objects, audit, retention/recovery, MCP, domains, branding, onboarding, membership, enrollment, signup, isolation, labels, and platform address. | [`suite_migrations`](../../infra/validation/run.sh#L2936); [`RECOVERY.md`](RECOVERY.md); [`MCP.md`](MCP.md); [`IDENTITY.md`](IDENTITY.md) |
+| `migrations` | Migration CLI/catalog/environment and PostgreSQL integration boundaries for tenancy, identity, profiles, policies, RLS, objects, audit, retention/recovery, MCP, domains, branding, onboarding, membership, enrollment, signup, isolation, labels, platform address, and the friendly address shortcut. | [`suite_migrations`](../../infra/validation/run.sh#L2936); [`RECOVERY.md`](RECOVERY.md); [`MCP.md`](MCP.md); [`IDENTITY.md`](IDENTITY.md) |
 | `ops` | Observability, outage and persistence behavior; identity emulator, browser, privacy, probes and configuration; MCP browser coverage; secret rotation. | [`suite_ops`](../../infra/validation/run.sh#L5446); [`IDENTITY.md`](IDENTITY.md#evidence-layers); `web/tests/browser/identity.spec.ts` |
 | `rename` | Renamed Compose project, port overrides, source hash, browser behavior, and database rename. | [`suite_rename`](../../infra/validation/run.sh#L5447) |
 | `off` | Optional intelligence service disabled, including observability, browser, and toggle behavior. | [`suite_off`](../../infra/validation/run.sh#L5448) |
@@ -85,5 +85,14 @@ surface. The selection rule is implemented by `ci_controls_required()` in
   enrollment, signup, and labels projects.
 - `B-IDENTITY-PRIVACY` also belongs to `ops`; it checks catalogued identity
   logs and identity-related stored values with the existing scanners.
+- `B-DOMAINS-IT` and `B-PLATFORM-ADDRESS-CATALOG` belong to `migrations`. The
+  friendly address shortcut ([`DOMAINS.md`](DOMAINS.md)) adds three Go
+  invocations under them, each on its own fresh database copy:
+  `friendly-address-it` (`TestFriendlyAddress`, 5 children) and
+  `friendly-address-http` (`TestFriendlyAddressHTTP`, 10, and
+  `TestFriendlyAddressNamespaceRace`, 5) under `B-DOMAINS-IT`, and
+  `friendly-address-catalog` (`TestFriendlyAddressCatalog`, 3, and
+  `TestFriendlyAddressMigration`, 4) under `B-PLATFORM-ADDRESS-CATALOG`. Each
+  check records once; a failure names the failing child.
 - `B-CI-CONTROLS` belongs to `ci-controls`; it qualifies the validation harness,
   not the application's feature behavior.
