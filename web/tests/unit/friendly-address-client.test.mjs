@@ -385,6 +385,17 @@ describe("Domains page, form and Account presentation (OS008)", () => {
     assert.deepEqual(imports(address), ["@/components/ui/button", "lucide-react", "react"]);
   });
 
+  it("renders the Copy control only once interactive, keeping its keyboard label and its announcement (Codex e827f373)", () => {
+    assert.match(address, /useSyncExternalStore\(\s*subscribeNever,\s*\(\) => true,\s*\(\) => false,\s*\)/);
+    assert.match(address, /\{hydrated \? \(\s*<Button[\s\S]*?data-testid="account-workspace-address-copy"[\s\S]*?<\/Button>\s*\) : null\}/);
+    // The selectable address and the status region render in the server HTML, outside the hydrated branch.
+    const branch = address.slice(address.indexOf("{hydrated ? ("), address.indexOf(") : null}"));
+    assert.doesNotMatch(branch, /account-workspace-address-value|account-workspace-address-status/);
+    assert.match(address, /<span className="sr-only"> workspace address<\/span>/);
+    assert.match(address, /role="status" aria-live="polite"/);
+    assert.match(address, /copied: "Address copied\."/);
+  });
+
   it("places the Domains link directly after branding and the Workspace address row in the Session list", () => {
     const branding = sections.indexOf('data-testid="account-branding-link"');
     const domains = sections.indexOf('data-testid="account-domains-link"');

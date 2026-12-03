@@ -123,6 +123,12 @@ test("[S-ACCOUNT-MCP-UNAVAILABLE] My Account with MCP unavailable: Session, Prof
     await expect(page.getByTestId("account-workspace-address-copy")).toBeVisible();
     await expect(page.locator("#session dl dt", { hasText: "Workspace address" })).toHaveCount(1);
     await expect(page.getByTestId("account-domains-link")).toHaveCount(0);
+    // Codex e827f373: without script the server HTML carries the selectable address and the status region, but no Copy
+    // control (it renders only once the page is interactive).
+    const served = await (await request.get(ACCOUNT_FIXTURE_URL)).text();
+    expect(served).toContain('data-testid="account-workspace-address-value"');
+    expect(served).toContain('data-testid="account-workspace-address-status"');
+    expect(served).not.toContain('data-testid="account-workspace-address-copy"');
     // The three sign-out forms, each with its hidden CSRF token.
     await expect(page.locator("#sign-out form")).toHaveCount(3);
     await expect(page.locator('#sign-out form input[type="hidden"][name="csrf_token"]')).toHaveCount(3);
