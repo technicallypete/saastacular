@@ -109,6 +109,46 @@ func TestGenerateLabel(t *testing.T) {
 	}
 }
 
+// TestGeneratedLabelsMatchIssuedShape (OS008 I1): the generator draws only labels in hostname's shape G (the shape the
+// 00025 provisioning policy requires), including the digit extremes; labelIssuable refuses a grammar-valid label outside
+// G (the legacy base32 and backfill forms, a three-word label) and follows the shared vectors.
+func TestGeneratedLabelsMatchIssuedShape(t *testing.T) {
+	if generatedShape.String() != hostname.GeneratedLabelPattern {
+		t.Fatalf("local shape %q differs from hostname.GeneratedLabelPattern %q", generatedShape, hostname.GeneratedLabelPattern)
+	}
+	for _, b := range [][]byte{{0, 0, 0, 0, 0, 0}, {63, 63, 0, 0, 0x27, 0x0f}, block(0xff), {22, 23, 0, 0, 0x0a, 0x53}} {
+		if l := labelOf(t, b); !hostname.GeneratedLabelShape(l) {
+			t.Errorf("GenerateLabel(%x) = %q, outside G", b, l)
+		}
+	}
+	if l := labelOf(t, []byte{63, 63, 0, 0, 0x27, 0x0f}); l != "witty-willow-9999" {
+		t.Errorf("digit maximum drew %q, want witty-willow-9999", l)
+	}
+	for i := 0; i < 2000; i++ {
+		l, err := GenerateLabel(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !hostname.GeneratedLabelShape(l) {
+			t.Fatalf("draw %d: %q is outside G", i, l)
+		}
+	}
+	s := NewService(Config{Hostname: hostname.Config{BaseDomain: "localhost", Port: "543"}})
+	for _, l := range []string{legacyLabel, "0123456789abcdef0123456789abcdef01234567", "blue-sky-media-2024", "acme"} {
+		if !hostname.SlugGrammar(l) {
+			t.Fatalf("%q is outside the slug grammar; the case would not isolate G", l)
+		}
+		if s.labelIssuable(l) {
+			t.Errorf("labelIssuable(%q) = true, want false (outside G)", l)
+		}
+	}
+	for _, v := range hostname.GeneratedLabelShapeVectors {
+		if got := s.labelIssuable(v.Label); got != v.InShape {
+			t.Errorf("labelIssuable(%q) = %v, want %v", v.Label, got, v.InShape)
+		}
+	}
+}
+
 // TestLabelWordLists: each list holds exactly labelWords distinct, non-empty, lowercase [a-z] words of 3-10 letters (so
 // every label is DNS-safe and well inside 63 characters), the lists share no word, and no word is a reserved host label.
 // Every word pair forms an issuable label under a plain configuration.

@@ -7,6 +7,32 @@ import (
 	"testing"
 )
 
+// TestGeneratedLabelShape (OS008 S6): the shared vectors pin G exactly, including the two label forms issued before the
+// rule (outside G) and the near misses (a word with a digit, three or five digits, a third word, a trailing newline).
+// Every in-shape vector is also in the slug grammar, and the pattern text is the one migration 00025 pins.
+func TestGeneratedLabelShape(t *testing.T) {
+	if GeneratedLabelPattern != `^[a-z]+-[a-z]+-[0-9]{4}$` {
+		t.Fatalf("GeneratedLabelPattern = %q", GeneratedLabelPattern)
+	}
+	in, out := 0, 0
+	for _, v := range GeneratedLabelShapeVectors {
+		if got := GeneratedLabelShape(v.Label); got != v.InShape {
+			t.Errorf("GeneratedLabelShape(%q) = %v, want %v", v.Label, got, v.InShape)
+		}
+		if v.InShape {
+			in++
+			if !SlugGrammar(v.Label) {
+				t.Errorf("in-shape vector %q is outside the slug grammar", v.Label)
+			}
+		} else {
+			out++
+		}
+	}
+	if in == 0 || out == 0 {
+		t.Fatalf("vectors: %d in shape, %d outside; both sides must be covered", in, out)
+	}
+}
+
 func TestHostnameNormalize(t *testing.T) {
 	long := strings.Repeat("a", 63)
 	// 3×63 + 59 + 1 bytes of labels and 4 dots: exactly 253 bytes.

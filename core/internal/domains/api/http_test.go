@@ -42,6 +42,9 @@ func (r fakeRow) Scan(dest ...any) error {
 		return pgx.ErrNoRows
 	}
 	*dest[0].(**string) = r.org
+	if len(dest) == 1 { // OS008: the address shortcut reader's one column (the generated label)
+		return nil
+	}
 	*dest[1].(*bool) = r.routing
 	*dest[2].(*bool) = r.issuance
 	return nil
@@ -51,6 +54,12 @@ func (f *fakeStore) QueryRow(_ context.Context, _ string, args ...any) pgx.Row {
 	f.calls++
 	if f.err != nil {
 		return fakeRow{err: f.err}
+	}
+	if len(args) == 1 { // OS008: app.friendly_address_target(name), keyed "friendly|<name>"
+		if r, ok := f.rows["friendly|"+args[0].(string)]; ok {
+			return r
+		}
+		return fakeRow{none: true}
 	}
 	if r, ok := f.rows[args[0].(string)+"|"+args[1].(string)]; ok {
 		return r
@@ -68,7 +77,78 @@ const (
 
 func testHandler(store *fakeStore) *Handler {
 	d := config.Domains{BaseDomain: "localhost", CNAMETarget: "edge.localhost", HostPort: "543", AuthHost: "auth.localhost"}
-	return &Handler{cfg: Config{Resolver: domains.NewResolver(store, d.Hostnames()), Domains: d}}
+	return &Handler{cfg: Config{Resolver: domains.NewResolver(store, d.Hostnames()), Domains: d}, friendly: store}
+}
+
+// TestResolveFriendly (OS008 Plan r3 §4.1, §6): a platform name that routes nowhere answers friendly only when the
+// reader returns the Organization's generated label, with exactly {kind, canonical_origin} built from that label and
+// this configuration (no organization_id, nothing from the request); default off (no reader row) stays unknown_host; a
+// routing label is answered as platform without consulting the reader; reserved, nested, malformed and custom names
+// never reach the reader; a reader failure is 503, never a clean unknown host.
+func TestResolveFriendly(t *testing.T) {
+	store := &fakeStore{rows: map[string]fakeRow{
+		"platform|brave-otter-2024": {org: strp(orgA), routing: true},
+		"friendly|acme":             {org: strp("brave-otter-2024")},
+		"custom|acme.test":          {org: strp(orgC), routing: false},
+		"friendly|acme.test":        {org: strp("brave-otter-2024")},
+		"friendly|edge":             {org: strp("brave-otter-2024")},
+		"friendly|brave-otter-2024": {org: strp("brave-otter-2024")},
+	}}
+	same := func(out, want map[string]any) bool {
+		if len(out) != len(want) {
+			return false
+		}
+		for k, v := range want {
+			if out[k] != v {
+				return false
+			}
+		}
+		return true
+	}
+	h := testHandler(store)
+	for _, c := range []struct {
+		origin string
+		code   int
+		want   map[string]any
+		calls  int
+	}{
+		{"https://acme.localhost:543", 200, map[string]any{"kind": "friendly", "canonical_origin": "https://brave-otter-2024.localhost:543"}, 2},
+		{"https://delta.localhost:543", 404, map[string]any{"error": "unknown_host"}, 2},
+		{"https://brave-otter-2024.localhost:543", 200, map[string]any{"kind": "platform", "organization_id": orgA}, 1},
+		{"https://auth.localhost:543", 200, map[string]any{"kind": "auth"}, 0},
+		{"https://edge.localhost:543", 200, map[string]any{"kind": "reserved"}, 0},
+		{"https://a.acme.localhost:543", 404, map[string]any{"error": "unknown_host"}, 0},
+		{"https://acme.test:543", 404, map[string]any{"error": "unknown_host"}, 1},
+		{"https://acme.localhost:543/?next=https://evil.test", 404, map[string]any{"error": "unknown_host"}, 0},
+	} {
+		store.calls = 0
+		code, hd, out := get(t, h.Resolve, "/internal/v1/hosts/resolve?origin="+url.QueryEscape(c.origin))
+		if code != c.code || !same(out, c.want) || store.calls != c.calls {
+			t.Errorf("%s: %d %v (%d statements), want %d %v (%d)", c.origin, code, out, store.calls, c.code, c.want, c.calls)
+		}
+		if hd.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: Cache-Control %q", c.origin, hd.Get("Cache-Control"))
+		}
+	}
+	// The pinned exact root never consults the reader (it routes as the default tenant's alias).
+	ph := testHandler(store)
+	ph.cfg.Resolver.WithDefaultTenant(orgDT)
+	store.calls = 0
+	if code, _, out := get(t, ph.Resolve, "/internal/v1/hosts/resolve?origin=https://localhost:543"); code != 200 ||
+		out["kind"] != "platform" || out["root_alias"] != true || store.calls != 0 {
+		t.Errorf("pinned root: %d %v (%d statements)", code, out, store.calls)
+	}
+	store.err = errors.New("store down")
+	if code, _, out := get(t, h.Resolve, "/internal/v1/hosts/resolve?origin=https://acme.localhost:543"); code != 503 ||
+		out["error"] != "domains_unavailable" {
+		t.Errorf("store failure: %d %v, want 503 domains_unavailable", code, out)
+	}
+	// A failure of the reader alone (the resolver statement answered no row) is also 503.
+	rstore := &fakeStore{rows: map[string]fakeRow{"friendly|acme": {err: errors.New("reader down")}}}
+	if code, _, out := get(t, testHandler(rstore).Resolve, "/internal/v1/hosts/resolve?origin=https://acme.localhost:543"); code != 503 ||
+		out["error"] != "domains_unavailable" || rstore.calls != 2 {
+		t.Errorf("reader failure: %d %v (%d statements), want 503 domains_unavailable after 2", code, out, rstore.calls)
+	}
 }
 
 func get(t *testing.T, h http.HandlerFunc, target string) (int, http.Header, map[string]any) {
@@ -156,7 +236,7 @@ func TestResolveRoute(t *testing.T) {
 		{"https://org-a.localhost:543", 200, map[string]any{"kind": "platform", "organization_id": orgA}, 1},
 		{"https://auth.localhost:543", 200, map[string]any{"kind": "auth"}, 0},
 		{"https://edge.localhost:543", 200, map[string]any{"kind": "reserved"}, 0},
-		{"https://nobody.localhost:543", 404, map[string]any{"error": "unknown_host"}, 1},
+		{"https://nobody.localhost:543", 404, map[string]any{"error": "unknown_host"}, 2}, // OS008: + the shortcut reader
 		{"https://unknown.example:543", 404, map[string]any{"error": "unknown_host"}, 1},
 		{"https://a.b.localhost:543", 404, map[string]any{"error": "unknown_host"}, 0},
 		{"https://LOCALHOST:543", 404, map[string]any{"error": "unknown_host"}, 0},
@@ -243,7 +323,7 @@ func TestResolveRoute(t *testing.T) {
 			check("https://portal.acme.test:543", 200, map[string]any{"kind": "custom", "organization_id": orgC,
 				"callback_origin": "https://auth.localhost:543"}, 1)
 			check("https://auth.localhost:543", 200, map[string]any{"kind": "auth"}, 0)
-			check("https://nobody.localhost:543", 404, map[string]any{"error": "unknown_host"}, 1)
+			check("https://nobody.localhost:543", 404, map[string]any{"error": "unknown_host"}, 2) // OS008: + the shortcut reader
 			check("https://localhost:543/signup", 404, map[string]any{"error": "unknown_host"}, 0)
 			// A store outage never touches the root or www (no statement either way); a tenant host stays 503.
 			mstore.err = errors.New("store down")
@@ -335,13 +415,20 @@ func TestRefusalMapping(t *testing.T) {
 	if got := failure(errors.New("other")); got != "domains_unavailable" {
 		t.Errorf("a non-access error -> %s", got)
 	}
+	// OS008: the address shortcut's ineligible enable is its own generic conflict (409), never slug_taken.
+	if got := failure(&access.Error{Code: access.CodeConflict, Field: "friendly_address_unavailable"}); got != "friendly_address_unavailable" {
+		t.Errorf("conflict/friendly_address_unavailable -> %s", got)
+	}
+	if status["friendly_address_unavailable"] != http.StatusConflict {
+		t.Errorf("friendly_address_unavailable: status %d, want 409", status["friendly_address_unavailable"])
+	}
 	for code, st := range status {
 		if st < 400 || st > 503 {
 			t.Errorf("%s: status %d", code, st)
 		}
 	}
-	if len(status) != 18 {
-		t.Errorf("%d refusal codes, want 18", len(status))
+	if len(status) != 19 { // OS008: + friendly_address_unavailable
+		t.Errorf("%d refusal codes, want 19", len(status))
 	}
 }
 

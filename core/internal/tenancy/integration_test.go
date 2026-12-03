@@ -159,6 +159,16 @@ func setup(t *testing.T) *env {
 	if startVersion != topVersion && startVersion != "5" {
 		t.Fatalf("TENANCY-SETUP: starting version %s is neither the embedded top version %s nor 5", startVersion, topVersion)
 	}
+	if strings.HasSuffix(out.String(), "current_version\t25\n") {
+		// OS008: 00025's down refuses while audit.events holds an address shortcut reason (friendly_address_enabled or
+		// friendly_address_disabled): the audit history is purged through the attested superuser, then 25 steps down to 24
+		// (the flag column goes with the down).
+		purgeAuditHistory(t, cfg)
+		out.Reset()
+		if err := full.Down(ctx, &out); err != nil || !strings.HasSuffix(out.String(), "current_version\t24\n") {
+			t.Fatalf("migrate down to 24: %v %q", err, out.String())
+		}
+	}
 	if strings.HasSuffix(out.String(), "current_version\t24\n") {
 		// G075: 00024's down refuses while any Group member profile row exists or audit.events holds a Group member profile
 		// action, operation, reason or resource: the disposable label rows and the audit history are purged through the

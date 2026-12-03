@@ -75,10 +75,12 @@ func (s *Service) labelReader() io.Reader {
 	return rand.Reader
 }
 
-// labelIssuable reports whether a drawn label may be issued under the active configuration: the slug grammar and not a
-// reserved first label (the floor, PLATFORM_RESERVED_LABELS and the first label of the CNAME target and auth host under
-// the platform domain), the predicate Classify uses, so an issued label is never answered as a reserved host. The SQL
-// CHECK holds only the static floor; configuration-specific values are enforced here.
+// labelIssuable reports whether a drawn label may be issued under the active configuration: the slug grammar, the
+// generated-label shape G (OS008 I1: migration 00025's provisioning insert policy refuses any other new label, so a
+// short name outside G can never equal a new label) and not a reserved first label (the floor, PLATFORM_RESERVED_LABELS
+// and the first label of the CNAME target and auth host under the platform domain), the predicate Classify uses, so an
+// issued label is never answered as a reserved host. The SQL CHECK holds only the static floor; configuration-specific
+// values are enforced here.
 func (s *Service) labelIssuable(label string) bool {
-	return hostname.SlugGrammar(label) && !hostname.IsReservedLabel(label, s.cfg.Hostname)
+	return hostname.SlugGrammar(label) && hostname.GeneratedLabelShape(label) && !hostname.IsReservedLabel(label, s.cfg.Hostname)
 }

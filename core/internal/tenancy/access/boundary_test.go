@@ -25,7 +25,9 @@ import (
 // profile.go, the guarded account profile name and read operations, and profile_avatar.go, the guarded account avatar
 // operations; G075 adds group_profile.go, the guarded Group member card read and label write). Sorted, as the comparison
 // is against the sorted names.
-var accessFiles = []string{"access.go", "audit.go", "authority.go", "branding.go", "context.go", "domains.go", "enrollment.go", "errors.go", "facade.go", "group_profile.go", "invitations.go", "labels.go", "labels_targets.go",
+var accessFiles = []string{"access.go", "audit.go", "authority.go", "branding.go", "context.go", "domains.go", "enrollment.go", "errors.go", "facade.go",
+	"friendly_address.go", // OS008: the address shortcut read and the guarded owner/admin toggle
+	"group_profile.go", "invitations.go", "labels.go", "labels_targets.go",
 	"log.go", "mcp.go", "membership.go", "objects.go", "objects_io.go", "objects_policy.go", "onboarding.go", "ownership.go", "policy.go",
 	"profile.go", "profile_avatar.go", "retirement.go", "tx.go"}
 
@@ -72,7 +74,9 @@ var (
 		"type BrandingLogo", "type BrandingUpdate", "type BrandingView", "type BusinessContext", "type BusinessProfileID",
 		"type BusinessProfileSummary", "type Candidate", "type CandidatePage", "type Capability", "type Code",
 		"type ConnectionContext", "type DeleteOutcome", "type DeleteResult", "type DomainClaim", "type DomainView",
-		"type EnrollmentAdmission", "type EnrollmentPublic", "type EnrollmentRequestPage", "type EnrollmentRequestView", "type EnrollmentStatus", "type Error", "type Facts", "type GroupAuthorityView", "type GroupID",
+		"type EnrollmentAdmission", "type EnrollmentPublic", "type EnrollmentRequestPage", "type EnrollmentRequestView", "type EnrollmentStatus", "type Error", "type Facts",
+		"type FriendlyAddressView", // OS008 (Plan r3 §4.1): the address shortcut state of the active Organization
+		"type GroupAuthorityView", "type GroupID",
 		// G075 (Plan r2 §3.4): the Group member card and the card list.
 		"type GroupMemberCard", "type GroupMemberCards",
 		"type GroupOnboarding", "type GroupPage", "type Invitation",
@@ -98,7 +102,9 @@ var (
 		"Service.ConsumeOrganizationInvitation", "Service.CreateGroup", "Service.CreateLabelDefinition", "Service.CreateMCPConnection",
 		"Service.DecideEnrollmentRequest", "Service.DeleteBrandingUpload", "Service.DeleteLabelDefinition", "Service.DeleteObject", "Service.DemoteOwner",
 		"Service.EnrollmentStatus", "Service.GetAccountAvatar", "Service.GetAccountProfile", "Service.GetBranding",
-		"Service.GetBusinessProfile", "Service.GetBusinessProfileView", "Service.GetConnectionContext", "Service.GetEnrollmentPolicy", "Service.GetGroup",
+		"Service.GetBusinessProfile", "Service.GetBusinessProfileView", "Service.GetConnectionContext", "Service.GetEnrollmentPolicy",
+		"Service.GetFriendlyAddress", // OS008: the member read of the address shortcut state
+		"Service.GetGroup",
 		"Service.GetGroupAuthority", "Service.GetGroupOnboarding", "Service.GetInvitation", "Service.GetObject", "Service.GetOrganization",
 		"Service.GetOrganizationPolicy", "Service.GetOwnAccountProfile", "Service.IssueInvitation", "Service.LeaveScope", "Service.ListBusinessProfiles",
 		"Service.ListDomains", "Service.ListEnrollmentRequests", "Service.ListGroupMemberCards", "Service.ListGroups", "Service.ListInvitationCandidates", "Service.ListInvitations",
@@ -109,7 +115,9 @@ var (
 		"Service.RecordWithdrawal", "Service.RemoveAccountAvatar", "Service.RemoveBrandingLogo", "Service.RemoveDomain", "Service.RemoveMember",
 		"Service.RenameGroup", "Service.RenameMCPConnection", "Service.RequestEnrollment", "Service.ResetBranding", "Service.Resolve", "Service.RetireUser", "Service.RetirementEligibility",
 		"Service.RetryWithdrawal", "Service.RevokeEnrollmentApproval", "Service.RevokeInvitation", "Service.RotateChallenge", "Service.SelectConnectionGroup",
-		"Service.SelfMembership", "Service.SetAccountAvatar", "Service.SetBrandingLogo", "Service.SetGroupManagementOverride", "Service.SetGroupMemberLabel", "Service.SetOrganizationPolicy",
+		"Service.SelfMembership", "Service.SetAccountAvatar", "Service.SetBrandingLogo",
+		"Service.SetFriendlyAddress", // OS008: the owner/admin address shortcut toggle
+		"Service.SetGroupManagementOverride", "Service.SetGroupMemberLabel", "Service.SetOrganizationPolicy",
 		"Service.SetOrganizationSlug", "Service.SignedGetURL", "Service.SuggestGroupSlug", "Service.TransferOwnership", "Service.UnassignLabel",
 		"Service.UpdateAccountProfileName", "Service.UpdateBranding", "Service.UpdateBusinessProfile", "Service.UpdateEnrollmentPolicy", "Service.UpdateLabelDefinition", "SignedURL.GoString", "SignedURL.LogValue",
 		"SignedURL.String", "SignedURL.URL", "TenantContext.Group", "TenantContext.Organization", "TenantContext.Subject",
@@ -698,9 +706,31 @@ func TestRLSBoundary(t *testing.T) {
 					strings.Count(code, "CREATE FUNCTION app.group_member_profiles_guard()") == 1 &&
 					strings.Count(code, "CREATE OR REPLACE FUNCTION audit.events_attribute()") == 2 &&
 					len(regexp.MustCompile(`(?i)\bCREATE\s+(OR\s+REPLACE\s+)?FUNCTION\s+app\.`).FindAllString(code, -1)) == 2
+				// OS008: 00025 declares exactly one DEFINER body (Plan r3 §3): the auth reader's app.friendly_address_target(text),
+				// created by its owner through the session's SET chain (the 00022 pattern), EXECUTE for the runtime only and
+				// dropped by down. Its other functions are invokers: the trigger-only capture
+				// audit.capture_organization_friendly_address() (PUBLIC revoked, no grant), the slug guard replaced on up and
+				// restored on down, and audit.events_attribute() patched in place; it alters or re-owns no function.
+				os008Friendly := e.Name() == "00025_friendly_address.sql" && strings.Count(code, "SECURITY DEFINER") == 1 &&
+					strings.Count(code, "CREATE FUNCTION app.friendly_address_target(p_slug text)\n  RETURNS TABLE (platform_label text)\n"+
+						"  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$") == 1 &&
+					strings.Count(code, "CREATE FUNCTION audit.capture_organization_friendly_address() RETURNS trigger\n"+
+						"  LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$") == 1 &&
+					strings.Count(code, "CREATE OR REPLACE FUNCTION app.organizations_slug_guard()") == 2 &&
+					strings.Count(code, "CREATE OR REPLACE FUNCTION audit.events_attribute()") == 2 &&
+					len(regexp.MustCompile(`(?i)\bCREATE\s+(OR\s+REPLACE\s+)?FUNCTION\b`).FindAllString(code, -1)) == 6 &&
+					len(regexp.MustCompile(`(?i)\bCREATE\s+FUNCTION\b[^$]*SECURITY\s+DEFINER`).FindAllString(code, -1)) == 1 &&
+					strings.Count(code, "REVOKE ALL ON FUNCTION app.friendly_address_target(text) FROM PUBLIC;") == 1 &&
+					strings.Count(code, "REVOKE ALL ON FUNCTION audit.capture_organization_friendly_address() FROM PUBLIC;") == 1 &&
+					len(regexp.MustCompile(`(?is)\bGRANT\s+EXECUTE\b`).FindAllString(code, -1)) == 1 &&
+					strings.Count(code, "EXECUTE format('GRANT EXECUTE ON FUNCTION app.friendly_address_target(text) TO %I', rt);") == 1 &&
+					len(regexp.MustCompile(`(?i)\bDROP\s+FUNCTION\b`).FindAllString(code, -1)) == 2 &&
+					strings.Count(code, "DROP FUNCTION app.friendly_address_target(text);") == 1 &&
+					strings.Count(code, "DROP FUNCTION audit.capture_organization_friendly_address();") == 1 &&
+					!regexp.MustCompile(`(?i)\bALTER\s+FUNCTION\b|\bOWNER\s+TO\b`).MatchString(code)
 				if e.Name() != "00006_row_level_security.sql" && !replacedE1 && !g016Readers && !g016Binding && !g017Branding && !g018Eligible &&
 					!g019Membership && !g058Enrollment && !g060Authority && !g062Signup && !g057Platform && !g071DefaultTenant && !g074Profiles &&
-					!g075GroupProfiles {
+					!g075GroupProfiles && !os008Friendly {
 					t.Errorf("%s declares a SECURITY DEFINER function", e.Name())
 				}
 				found = true
