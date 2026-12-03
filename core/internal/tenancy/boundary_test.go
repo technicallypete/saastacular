@@ -355,6 +355,7 @@ var fixturePrimitives = map[string]bool{
 // fixtureCallerFiles is the recorded call-site inventory of the fixture-only primitives (paths relative to the core
 // module root): test files only. A production caller, or an unrecorded test caller, fails TestTenancyFixturePrimitives.
 var fixtureCallerFiles = []string{
+	"internal/domains/api/friendly_address_integration_test.go", // OS008 TestFriendlyAddressHTTP/NamespaceRace: two-Organization fixtures
 	"internal/mcp/env_integration_test.go",
 	"internal/mcp/mcp_integration_test.go",
 	"internal/migrate/business_profile_integration_test.go",

@@ -290,3 +290,52 @@ func (q *Queries) HostnameProven(ctx context.Context, db DBTX, hostname string) 
 	err := db.QueryRow(ctx, hostnameProven, hostname).Scan(&proven)
 	return proven, err
 }
+
+// OS008 Organization address shortcut (Plan r3 §4.1). getFriendlyAddress reads the active Organization's slug, generated
+// label and stored flag under its row-level security (runtime has table SELECT); setFriendlyAddress is the idempotent
+// write: the same value matches no row, so it changes nothing and fires neither the slug guard's change path nor the
+// audit capture (00025: one organization.policy_changed per effective change, written by the database).
+const getFriendlyAddress = `SELECT slug, platform_label, friendly_address FROM app.organizations WHERE id = $1::text::uuid`
+
+type GetFriendlyAddressRow struct {
+	Slug          *string
+	PlatformLabel *string
+	Enabled       bool
+}
+
+func (q *Queries) GetFriendlyAddress(ctx context.Context, db DBTX, id string) (GetFriendlyAddressRow, error) {
+	var r GetFriendlyAddressRow
+	err := db.QueryRow(ctx, getFriendlyAddress, id).Scan(&r.Slug, &r.PlatformLabel, &r.Enabled)
+	return r, err
+}
+
+const setFriendlyAddress = `UPDATE app.organizations SET friendly_address = $1::boolean
+WHERE id = $2::text::uuid AND friendly_address IS DISTINCT FROM $1::boolean`
+
+type SetFriendlyAddressParams struct {
+	Enabled bool
+	ID      string
+}
+
+// SetFriendlyAddress reports whether the row changed (false: the stored value already equals Enabled).
+func (q *Queries) SetFriendlyAddress(ctx context.Context, db DBTX, arg SetFriendlyAddressParams) (bool, error) {
+	tag, err := db.Exec(ctx, setFriendlyAddress, arg.Enabled, arg.ID)
+	return tag.RowsAffected() == 1, err
+}
+
+// platformLabelHeld (OS008 exact check for labels issued before the generated-label shape): whether any Organization
+// holds the name as its platform_label, through the auth reader's app.hostname_state (runtime already executes it). It
+// names no Organization to the caller.
+const platformLabelHeld = `SELECT count(*) > 0 FROM app.hostname_state('platform', $1::text) WHERE organization_id IS NOT NULL`
+
+func (q *Queries) PlatformLabelHeld(ctx context.Context, db DBTX, name string) (bool, error) {
+	var held bool
+	err := db.QueryRow(ctx, platformLabelHeld, name).Scan(&held)
+	return held, err
+}
+
+// FriendlyAddressTarget is the resolve-time reader statement (OS008 I2): the generated label a short name redirects to,
+// or no row. app.friendly_address_target (00025, auth-reader-owned definer; runtime EXECUTE only) applies the stored
+// flag, the generated-label shape and the exact label check itself, so a flag that is on for an ineligible name never
+// answers.
+const FriendlyAddressTarget = `SELECT platform_label FROM app.friendly_address_target($1::text)`

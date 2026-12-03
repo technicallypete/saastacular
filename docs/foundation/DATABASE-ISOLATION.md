@@ -179,6 +179,7 @@ parsers; R is `rls_org_role()`; MGR means R is `org_owner` or `org_admin`; GR(g)
 | `app.signup_provision_organization(bytea, text, text, text, bytea, bytea, text, timestamptz)` (version 18; 8 arguments with the platform label from version 21; VOLATILE) | provision writer | runtime, owner | the creation, identical-retry re-mint (with the stored target origin) or refusal outcome (`slug_taken`, `label_taken`) for the context user's own signup credential (IDENTITY shape only) |
 | `app.signup_slug_taken(text)` (version 21) | auth reader | runtime, owner | whether an Organization holds that exact slug (slug availability; never routing) |
 | `app.organization_id_by_slug(text)` (version 22) | auth reader | runtime, owner | the id of the Organization holding that exact slug (`C` collation), or NULL; called once per process at startup for `DEFAULT_TENANT_SLUG`, never from an HTTP route |
+| `app.friendly_address_target(text)` (version 25) | auth reader | runtime only | ≤ 1 `platform_label` of the Organization whose exact slug is the name, only while its friendly address is on, the label is set, the name is outside the generated-label shape and no Organization holds the name as its label; never an Organization id |
 | `app.signup_challenge_issue(bytea, text, uuid, bytea, bytea, timestamptz)` (version 18, VOLATILE) | provision writer | runtime, owner | consumes a continuation reference for an exact origin and Organization and stores the challenge and nonce digests (LOGIN shape only) |
 | `app.signup_challenge_complete(bytea, bytea, text, uuid, timestamptz)` (version 18, VOLATILE) | provision writer | runtime, owner | completes a generation whose challenge and proof digests belong to the same row (LOGIN shape only) |
 
@@ -608,3 +609,22 @@ only) refuses while the table holds a row or a group member profile audit action
 recorded, then restores the exact version-23 attribution body and catalog constraints. `TestRLSIsolation` (RLS-GMP)
 proves the card matrix, the two writer paths, the forged-binding guard refusals and the overflow bound as the runtime
 login.
+
+### Friendly Organization address (migration 00025)
+
+Migration 00025 (OS008, ported from Beginify G123; [DOMAINS.md](DOMAINS.md#friendly-organization-address-os008)) adds
+the column `app.organizations.friendly_address` (no relation; still 97) with exactly two column grants: runtime
+`UPDATE (friendly_address)`, written under the existing `organizations_update` policies (owner or admin), and auth
+reader `SELECT (friendly_address)`; the table ACL is otherwise unchanged. The only new SECURITY DEFINER body is the
+reader `app.friendly_address_target(text)` (readers table above), owned by `<db>_auth_reader`, STABLE,
+`search_path = pg_catalog, pg_temp`, PUBLIC EXECUTE revoked and EXECUTE to runtime only; it returns a label, never an
+Organization id, and is called only for a platform name that routes nowhere. The audit capture
+`audit.capture_organization_friendly_address` is an owner-owned SECURITY INVOKER function (no definer in schema `audit`)
+that appends under the runtime's own column INSERT and the `events_insert` policy, and the replaced owner-owned
+SECURITY INVOKER `app.organizations_slug_guard` lets an admin context change exactly `slug` and `friendly_address`. I1:
+`organizations_provision_insert` also requires `platform_label` in the generated-label shape, so the provision writer
+can never issue a label outside it. No new role, table, BYPASSRLS or DELETE grant. Reader inventories: policy
+reader 12, claim writer 7, auth reader **11**, provision writer 3. The down (development and test only) refuses while a
+friendly address audit reason is recorded. `TestFriendlyAddressCatalog` and `TestFriendlyAddressMigration`
+(B-PLATFORM-ADDRESS-CATALOG) pin the grants, owners, definer flags and bodies and prove the reader and I1 under the
+real roles.

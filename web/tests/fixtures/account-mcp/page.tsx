@@ -43,6 +43,10 @@ const PROFILE: OwnProfile = {
   version: 0,
 };
 
+// The fixture's own origin. OS008 (Plan r3 §4.2, §5.3): it is also the Workspace address row's value, the page's
+// own-origin fallback (no core read here), so the row renders in the fixture without core.
+const ORIGIN = "http://127.0.0.1:3001";
+
 export default async function AccountFixture() {
   const { productName, platformBaseDomain } = runtimeConfig();
   const ctx = deriveContext(await headers());
@@ -53,8 +57,9 @@ export default async function AccountFixture() {
         notice={undefined}
         soleOwned={undefined}
         manages={false}
-        mcp={{ ctx, credential: "fixture", origin: "http://127.0.0.1:3001", cursor: undefined, status: undefined }}
+        mcp={{ ctx, credential: "fixture", origin: ORIGIN, cursor: undefined, status: undefined }}
         profile={{ result: { ok: true, value: PROFILE }, status: undefined }}
+        workspaceAddress={ORIGIN}
       />
     </AppShell>
   );

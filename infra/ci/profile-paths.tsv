@@ -126,6 +126,11 @@ foundation	dir	core/internal/profile/
 foundation	dir	web/app/profiles/
 foundation	dir	web/app/api/profiles/
 foundation	dir	intelligence/src/security/
+# OS008: the Organization Domains page and route (the friendly address setting) and the domains components (the Account
+# Workspace address is under web/components/account/, its client under web/lib/). Their covering checks are
+# B-DOMAINS-IT in the migrations suite and identity:browser (E-DOM-7..10 in domain-platform), full only.
+foundation	dir	web/app/organization/domains/
+foundation	dir	web/components/domains/
 # First paint and tokens:
 foundation	file	web/app/globals.css
 foundation	file	web/app/layout.tsx

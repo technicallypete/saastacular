@@ -199,6 +199,9 @@ func TestClassifyAccepts(t *testing.T) {
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"access.decision","service":"core","operation":"enrollment.requests.revoke","capability":"organization.manage_members","outcome":"deny","reason":"write_conflict"}`, "access.decision"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"access.decision","service":"core","operation":"enrollment.requests.decide","capability":"organization.manage_members","outcome":"deny","reason":"role_not_permitted"}`, "access.decision"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"info","event":"access.decision","service":"core","operation":"organization.set_policy","capability":"organization.manage_policy","outcome":"allow","reason":"allowed"}`, "access.decision"},
+		// OS008 (Beginify G123): the friendly address sets the policy under the domains capability.
+		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"info","event":"access.decision","service":"core","operation":"organization.set_policy","capability":"organization.manage_domains","outcome":"allow","reason":"allowed"}`, "access.decision"},
+		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"access.decision","service":"core","operation":"organization.set_policy","capability":"organization.manage_domains","outcome":"deny","reason":"role_not_permitted"}`, "access.decision"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"access.decision","service":"core","operation":"group.rename","capability":"group.update","outcome":"deny","reason":"role_not_permitted"}`, "access.decision"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"access.decision","service":"core","operation":"business_profile.update","capability":"business_profile.profile.update","outcome":"deny","reason":"edit_policy_disabled","request_id":"req-12345678","trace_id":"` + traceA + `"}`, "access.decision"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"error","event":"access.decision","service":"core","operation":"business_profile.update","capability":"business_profile.profile.update","outcome":"failed","reason":"commit_outcome_unknown"}`, "access.decision"},
@@ -241,6 +244,9 @@ func TestClassifyAccepts(t *testing.T) {
 		{"core", line(t, completion("core", map[string]any{"route": "/internal/v1/domains/remove", "method": "POST"})), CompletionEvent},
 		{"core", line(t, completion("core", map[string]any{"route": "/internal/v1/domains/retry-withdrawal", "method": "POST"})), CompletionEvent},
 		{"core", line(t, completion("core", map[string]any{"route": "/internal/v1/organization/slug", "method": "POST", "status": 409})), CompletionEvent},
+		// OS008 (Beginify G123): the friendly-address route, GET and POST on one core path.
+		{"core", line(t, completion("core", map[string]any{"route": "/internal/v1/organization/friendly-address"})), CompletionEvent},
+		{"core", line(t, completion("core", map[string]any{"route": "/internal/v1/organization/friendly-address", "method": "POST", "status": 409})), CompletionEvent},
 		// G017 Plan r2 §5.3: exactly the six registered branding route paths (GET/POST share /branding and /branding/logo).
 		{"core", line(t, completion("core", map[string]any{"route": "/internal/v1/branding/public"})), CompletionEvent},
 		{"core", line(t, completion("core", map[string]any{"route": "/internal/v1/branding/logo", "status": 404})), CompletionEvent},
@@ -599,6 +605,10 @@ func TestClassifyRejects(t *testing.T) {
 		// their own capability.
 		{"not_ready on another operation", "core", `{` + envelope + `,"level":"warn","event":"access.decision","operation":"organization.set_policy","capability":"organization.manage_policy","outcome":"deny","reason":"enrollment_not_ready"}`, ClassEventKeys},
 		{"not_ready as failed", "core", `{` + envelope + `,"level":"error","event":"access.decision","operation":"enrollment.policy.update","capability":"organization.manage_policy","outcome":"failed","reason":"enrollment_not_ready"}`, ClassEventKeys},
+		// OS008 (Beginify G123): the domains capability is accepted for organization.set_policy only (the friendly
+		// address); the enrollment policy update and every other capability stay refused.
+		{"enrollment policy update with the domains capability", "core", `{` + envelope + `,"level":"info","event":"access.decision","operation":"enrollment.policy.update","capability":"organization.manage_domains","outcome":"allow","reason":"allowed"}`, ClassEventKeys},
+		{"set_policy with the members capability", "core", `{` + envelope + `,"level":"info","event":"access.decision","operation":"organization.set_policy","capability":"organization.manage_members","outcome":"allow","reason":"allowed"}`, ClassEventKeys},
 		{"policy update with the read capability", "core", `{` + envelope + `,"level":"info","event":"access.decision","operation":"enrollment.policy.update","capability":"organization.read","outcome":"allow","reason":"allowed"}`, ClassEventKeys},
 		{"policy read without capability", "core", `{` + envelope + `,"level":"info","event":"access.decision","operation":"enrollment.policy.get","outcome":"allow","reason":"allowed"}`, ClassEventKeys},
 		// G058: the enrollment callback logs its one enrollment_status outcome, never an admission status.
@@ -663,6 +673,11 @@ func TestClassifyRejects(t *testing.T) {
 		// G060 (scope amendment 02): the Group-authority route is a core route only.
 		{"group authority on web", "web", line(t, completion("web", map[string]any{"route": "/internal/v1/organization/group-authority", "core_probe": nil})), ClassCompletion},
 		{"group authority on intelligence", "intelligence", line(t, completion("intelligence", map[string]any{"route": "/internal/v1/organization/group-authority", "method": "POST"})), ClassCompletion},
+		// OS008 (Beginify G123): the friendly-address route stays exact: core only, no trailing slash or other segment.
+		{"friendly-address route on web", "web", line(t, completion("web", map[string]any{"route": "/internal/v1/organization/friendly-address", "core_probe": nil})), ClassCompletion},
+		{"friendly-address route on intelligence", "intelligence", line(t, completion("intelligence", map[string]any{"route": "/internal/v1/organization/friendly-address"})), ClassCompletion},
+		{"friendly-address route with a trailing slash", "core", line(t, completion("core", map[string]any{"route": "/internal/v1/organization/friendly-address/"})), ClassCompletion},
+		{"friendly-address route with another segment", "core", line(t, completion("core", map[string]any{"route": "/internal/v1/organization/friendly-address/{id}"})), ClassCompletion},
 		// G074: only the five exact profile routes, on core; never a prefix, a concrete id, a query or another service.
 		{"profile route prefix", "core", line(t, completion("core", map[string]any{"route": "/internal/v1/profiles"})), ClassCompletion},
 		{"profile route with a concrete id", "core", line(t, completion("core", map[string]any{"route": "/internal/v1/profiles/0f16e000-0000-4000-8000-0000000000a1"})), ClassCompletion},

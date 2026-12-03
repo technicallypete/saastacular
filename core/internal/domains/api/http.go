@@ -19,10 +19,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"core/internal/config"
 	"core/internal/domains"
+	"core/internal/domains/db"
 	"core/internal/hostname"
 	"core/internal/identity"
 	"core/internal/tenancy/access"
@@ -40,6 +42,10 @@ const (
 	RouteRemove          = "POST /internal/v1/domains/remove"
 	RouteRetryWithdrawal = "POST /internal/v1/domains/retry-withdrawal"
 	RouteSetSlug         = "POST /internal/v1/organization/slug"
+	// OS008 (Plan r3 §4.1): the Organization address shortcut read (organization.read) and toggle
+	// (organization.manage_domains).
+	RouteGetFriendly = "GET /internal/v1/organization/friendly-address"
+	RouteSetFriendly = "POST /internal/v1/organization/friendly-address"
 )
 
 const maxBody = 4 << 10
@@ -60,6 +66,8 @@ type Handler struct {
 	cfg Config
 	acc *access.Service
 	log *slog.Logger
+	// friendly runs the OS008 resolve-time address shortcut reader (db.FriendlyAddressTarget): the pool in production.
+	friendly domains.Querier
 }
 
 // New returns a handler. Its access facade is its own (like the MCP handler's).
@@ -71,7 +79,7 @@ func New(cfg Config) (*Handler, error) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Handler{cfg: cfg, acc: access.NewService(cfg.Pool, cfg.Identity, log), log: log}, nil
+	return &Handler{cfg: cfg, acc: access.NewService(cfg.Pool, cfg.Identity, log), log: log, friendly: cfg.Pool}, nil
 }
 
 // Register mounts every route on mux.
@@ -86,6 +94,10 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc(RouteRemove, h.mutation("remove", h.remove))
 	mux.HandleFunc(RouteRetryWithdrawal, h.mutation("retry_withdrawal", h.retry))
 	mux.HandleFunc(RouteSetSlug, h.mutation("set_slug", h.setSlug))
+	mux.HandleFunc(RouteGetFriendly, h.GetFriendly)
+	// OS008: the toggle writes no domain.request record (the closed operation enum has no member for it); its facade
+	// call logs access.decision organization.set_policy.
+	mux.HandleFunc(RouteSetFriendly, h.mutation("", h.setFriendly))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -117,13 +129,15 @@ const (
 	errStateInvalid    = "domain_state_invalid"
 	errRetryExhausted  = "domain_retry_exhausted"
 	errUnavailable     = "domains_unavailable"
+	// OS008: the one generic refusal of an ineligible address shortcut enable.
+	errFriendlyUnavailable = "friendly_address_unavailable"
 )
 
 var status = map[string]int{
 	errInvalidRequest: 400, errAmbiguous: 400, errUnsupported: 415, errOriginRejected: 403, errUnauthenticated: 401,
 	errCSRF: 403, errNotAvailable: 403, errForbidden: 403, errNotFound: 404, errUnknownHost: 404, errHostInvalid: 400,
 	errHostReserved: 400, errHostTaken: 409, errSlugReserved: 400, errSlugTaken: 409, errStateInvalid: 409,
-	errRetryExhausted: 409, errUnavailable: 503,
+	errRetryExhausted: 409, errUnavailable: 503, errFriendlyUnavailable: 409,
 }
 
 // recorder observes one answer for the domain.request event.
@@ -211,6 +225,23 @@ func (h *Handler) Resolve(w http.ResponseWriter, r *http.Request) {
 			out["kind"] = "auth"
 		}
 	case hostname.KindPlatform, hostname.KindCustom:
+		if !res.Routing && res.Kind == hostname.KindPlatform && !res.RootAlias {
+			// OS008 (Plan r3 §3, §4.1): a platform name that routes nowhere may be an Organization's active address
+			// shortcut. The answer is exactly {kind: friendly, canonical_origin}: the Organization's generated origin built
+			// from the stored label and this configuration only (never the request's query, Host or Origin), and no
+			// organization_id.
+			label, err := h.friendlyTarget(r.Context(), hostname.Classify(res.Host, h.cfg.Resolver.Config()).Slug)
+			switch {
+			case err != nil:
+				h.fail(w, errUnavailable)
+				return
+			case label == "":
+				h.fail(w, errUnknownHost)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"kind": "friendly", "canonical_origin": h.generated(label).Origin()})
+			return
+		}
 		if !res.Routing {
 			h.fail(w, errUnknownHost)
 			return
@@ -227,6 +258,31 @@ func (h *Handler) Resolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// friendlyTarget runs the address shortcut reader for one platform name: the generated label it redirects to, or "" for
+// no row (flag off, an ineligible name, an unknown name). A store failure is an error (503), never a clean unknown host.
+func (h *Handler) friendlyTarget(ctx context.Context, slug string) (string, error) {
+	if slug == "" || h.friendly == nil {
+		return "", nil
+	}
+	var label *string
+	err := h.friendly.QueryRow(ctx, db.FriendlyAddressTarget, slug).Scan(&label)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", nil
+	case err != nil:
+		return "", err
+	case label == nil:
+		return "", nil
+	}
+	return *label, nil
+}
+
+// generated is the platform host of a label under this configuration: <label>.<PLATFORM_BASE_DOMAIN>[:port].
+func (h *Handler) generated(label string) hostname.Host {
+	c := h.cfg.Resolver.Config()
+	return hostname.Host{Name: label + "." + c.BaseDomain, Port: c.Port}
 }
 
 // TLSAsk is the E1 on-demand TLS permission (Caddy's "ask"): GET /internal/v1/domains/tls-ask?domain=<hostname>. 200
@@ -350,6 +406,9 @@ func failure(err error) string {
 	case access.CodeHostTaken:
 		return errHostTaken
 	case access.CodeConflict:
+		if ae.Field == errFriendlyUnavailable {
+			return errFriendlyUnavailable
+		}
 		return errSlugTaken
 	case access.CodeDomainStateInvalid:
 		return errStateInvalid
@@ -425,6 +484,7 @@ type body struct {
 	ID        string `json:"id"`
 	Hostname  string `json:"hostname"`
 	Slug      string `json:"slug"`
+	Enabled   *bool  `json:"enabled"` // OS008: the address shortcut toggle only
 }
 
 // mutation decodes the body, authenticates with CSRF, resolves the context and runs act; it writes one domain.request.
@@ -432,7 +492,11 @@ func (h *Handler) mutation(op string, act func(w *recorder, s scope, in body) st
 	return func(w http.ResponseWriter, r *http.Request) {
 		rec := &recorder{ResponseWriter: w}
 		host := ""
-		defer func() { h.event(r.Context(), op, rec, host) }()
+		defer func() {
+			if op != "" { // OS008: the address shortcut toggle has no domain.request operation (its access.decision is logged)
+				h.event(r.Context(), op, rec, host)
+			}
+		}()
 		mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || mt != "application/json" {
 			h.fail(rec, errUnsupported)
@@ -564,5 +628,65 @@ func (h *Handler) setSlug(w *recorder, s scope, in body) string {
 		v = slug
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"slug": v})
+	return ""
+}
+
+// friendlyJSON is the OS008 answer of both address shortcut routes, exactly {generated_host, friendly_host, enabled,
+// routable, friendly_origin}: hosts are host[:port] under this configuration; friendly_host is null without a slug;
+// generated_host is null without a label; friendly_origin is non-null only when enabled && routable.
+func (h *Handler) friendlyJSON(v access.FriendlyAddressView) map[string]any {
+	out := map[string]any{"generated_host": nil, "friendly_host": nil, "enabled": v.Enabled, "routable": v.Routable,
+		"friendly_origin": nil}
+	if v.Label != "" {
+		out["generated_host"] = h.generated(v.Label).HostPort()
+	}
+	if v.Slug != "" {
+		f := h.generated(v.Slug)
+		out["friendly_host"] = f.HostPort()
+		if v.Enabled && v.Routable {
+			out["friendly_origin"] = f.Origin()
+		}
+	}
+	return out
+}
+
+// GetFriendly is GET /internal/v1/organization/friendly-address?origin= (session; organization.read): the active
+// Organization's address shortcut state for the Settings page. It writes no domain.request record (closed operation
+// enum; the facade's access.decision records organization.get_policy).
+func (h *Handler) GetFriendly(w http.ResponseWriter, r *http.Request) {
+	rec := &recorder{ResponseWriter: w}
+	q := r.URL.Query()["origin"]
+	if len(q) != 1 {
+		h.fail(rec, errAmbiguous)
+		return
+	}
+	s, ok := h.begin(rec, r, q[0], "", false)
+	if !ok {
+		return
+	}
+	defer s.end()
+	v, err := h.acc.GetFriendlyAddress(s.ctx, s.tc, h.cfg.Resolver.Config())
+	if err != nil {
+		h.fail(rec, failure(err))
+		return
+	}
+	writeJSON(rec, http.StatusOK, h.friendlyJSON(v))
+}
+
+// setFriendly is POST /internal/v1/organization/friendly-address with the body exactly {origin, csrf_token, enabled}
+// (session, CSRF; organization.manage_domains). The body names no Organization: begin binds it to the one the origin
+// resolves to now. An ineligible enable is 409 friendly_address_unavailable; the same value again is 200 with the
+// committed state and no audit row.
+func (h *Handler) setFriendly(w *recorder, s scope, in body) string {
+	if in.Enabled == nil || in.ID != "" || in.Hostname != "" || in.Slug != "" {
+		h.fail(w, errInvalidRequest)
+		return ""
+	}
+	v, err := h.acc.SetFriendlyAddress(s.ctx, s.tc, h.cfg.Resolver.Config(), *in.Enabled)
+	if err != nil {
+		h.fail(w, failure(err))
+		return ""
+	}
+	writeJSON(w, http.StatusOK, h.friendlyJSON(v))
 	return ""
 }

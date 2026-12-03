@@ -6,6 +6,7 @@
 // replaced by a recorder, so nothing leaves the process. Run by `npm run test:unit` in the web check image with
 // networking disabled. A resolve hook scoped to the module maps its extensionless sibling imports to the .ts sources.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
@@ -431,6 +432,87 @@ describe("G071 root presentation", () => {
     assert.equal(await r.text(), "");
     // Each answer is its own response (no shared, already-consumed object).
     assert.notEqual(host.rootSignupRedirect(ROOT_ORIGIN), r);
+  });
+});
+
+// OS008 (Plan r3 §4.2, S4, S5; ports G123): an Organization's friendly address answers {kind: "friendly",
+// canonical_origin} and nothing else; the gate redirects only a GET or HEAD of exactly / there, to <canonical_origin>/
+// with no-store, no body and no cookie.
+describe("OS008 friendly address", () => {
+  const GENERATED = "https://maple-otter-0420.example.test:543";
+  it("reads exactly {kind, canonical_origin} with an exact https origin", () => {
+    assert.deepEqual(host.readResolution(200, { kind: "friendly", canonical_origin: GENERATED }), { ok: true, value: { kind: "friendly", canonicalOrigin: GENERATED } });
+    assert.deepEqual(host.readResolution(200, { kind: "friendly", canonical_origin: "https://maple-otter-0420.example.test" }), {
+      ok: true,
+      value: { kind: "friendly", canonicalOrigin: "https://maple-otter-0420.example.test" },
+    });
+  });
+  it("a missing or malformed canonical_origin, an extra member or the member on another kind is malformed", () => {
+    for (const body of [
+      { kind: "friendly" },
+      { kind: "friendly", canonical_origin: "" },
+      { kind: "friendly", canonical_origin: "http://maple-otter-0420.example.test" },
+      { kind: "friendly", canonical_origin: `${GENERATED}/` },
+      { kind: "friendly", canonical_origin: `${GENERATED}/sign-in` },
+      { kind: "friendly", canonical_origin: `${GENERATED}?next=/x` },
+      { kind: "friendly", canonical_origin: "https://user@maple-otter-0420.example.test" },
+      { kind: "friendly", canonical_origin: "https://Maple-otter-0420.example.test" },
+      { kind: "friendly", canonical_origin: "//maple-otter-0420.example.test" },
+      { kind: "friendly", canonical_origin: 1 },
+      { kind: "friendly", canonical_origin: null },
+      { kind: "friendly", canonical_origin: GENERATED, organization_id: ORG },
+      { kind: "friendly", canonical_origin: GENERATED, location: GENERATED },
+      { kind: "friendly", canonical_origin: GENERATED, root_alias: true },
+      { kind: "friendly", organization_id: ORG },
+      { kind: "Friendly", canonical_origin: GENERATED },
+      { kind: "platform", organization_id: ORG, canonical_origin: GENERATED },
+      { kind: "public_entry", signup_origin: GENERATED, root_page: "landing", canonical_origin: GENERATED },
+      { kind: "reserved", canonical_origin: GENERATED },
+    ]) {
+      assert.deepEqual(host.readResolution(200, body), { ok: false, error: "malformed" }, JSON.stringify(body));
+    }
+    assert.deepEqual(host.readResolution(404, { kind: "friendly", canonical_origin: GENERATED }), { ok: false, error: "malformed" });
+  });
+  it("resolve reads the friendly answer through the same outbound request", async () => {
+    reply = () => Response.json({ kind: "friendly", canonical_origin: GENERATED });
+    assert.deepEqual(await host.resolveHost(CTX, "https://alpha-agency.example.test:543"), { ok: true, value: { kind: "friendly", canonicalOrigin: GENERATED } });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, `${CORE}/internal/v1/hosts/resolve?origin=${encodeURIComponent("https://alpha-agency.example.test:543")}`);
+    assert.equal(calls[0].init.headers.Authorization, undefined);
+  });
+  it("redirects only a GET or HEAD of exactly /, a request query included", () => {
+    for (const method of ["GET", "HEAD"]) assert.equal(host.friendlyRedirects(method, "/"), true, method);
+    for (const url of ["https://alpha-agency.example.test:543/?next=https://evil.test", "https://alpha-agency.example.test:543/?return=/x&state=y"]) {
+      const pathname = new URL(url).pathname;
+      assert.equal(host.friendlyRedirects("GET", pathname), true, url);
+      assert.equal(host.friendlyRedirect(GENERATED).headers.get("location"), `${GENERATED}/`, url);
+    }
+    for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", "get"]) assert.equal(host.friendlyRedirects(method, "/"), false, method);
+    for (const p of ["/sign-in", "/account", "/signup", "/signup/continue", "/join", "/api/account", "/api/health", "//", "/index", "/organization/domains", ""]) {
+      assert.equal(host.friendlyRedirects("GET", p), false, p);
+      assert.equal(host.friendlyRedirects("HEAD", p), false, `HEAD ${p}`);
+    }
+  });
+  it("the redirect is a 307 to <canonical_origin>/ with no-store, no body and no cookie", async () => {
+    const r = host.friendlyRedirect(GENERATED);
+    assert.equal(r.status, 307);
+    assert.equal(r.headers.get("location"), `${GENERATED}/`);
+    assert.equal(host.friendlyRedirect("https://maple-otter-0420.example.test").headers.get("location"), "https://maple-otter-0420.example.test/");
+    assert.equal(r.headers.get("cache-control"), "no-store");
+    assert.equal(r.headers.get("set-cookie"), null);
+    assert.deepEqual([...r.headers.keys()].sort(), ["cache-control", "location"]);
+    assert.equal(r.body, null);
+    assert.equal(await r.text(), "");
+  });
+  it("the gate answers the friendly kind with the redirect or the fixed 404, and the auth callback refuses it", () => {
+    // The proxy's friendly case (source pin: the module needs Next.js at run time).
+    const proxy = readFileSync(new URL("../../proxy.ts", import.meta.url), "utf8");
+    assert.match(proxy, /case "friendly":\s*return friendlyRedirects\(request\.method, pathname\) \? friendlyRedirect\(host\.value\.canonicalOrigin\) : notFound\(api\);/);
+    // /auth/callback is not edited: after resolveHost only platform and custom continue to core, so a friendly host is
+    // answered /sign-in?status=failed with the join cookie cleared and nothing forwarded.
+    const callback = readFileSync(new URL("../../app/auth/callback/route.ts", import.meta.url), "utf8");
+    assert.match(callback, /if \(host\.value\.kind !== "platform" && host\.value\.kind !== "custom"\) return clearedJoin\(seeOther\("\/sign-in\?status=failed"\), request, profile\);/);
+    assert.doesNotMatch(callback, /"friendly"/);
   });
 });
 

@@ -41,7 +41,7 @@ func TestEveryMigrationIsVersionedAndReversible(t *testing.T) {
 	}
 }
 
-// The migration set is exactly 00001-00024 (G075 adds 00024_group_member_profiles.sql; G074 adds 00023_account_profiles.sql; G071 adds 00022_default_tenant.sql; G057 adds 00021_platform_labels.sql; G020 adds 00020_labels.sql; G063 adds 00019_mcp_connection_names.sql; G062 adds 00018_platform_signup.sql; G060 adds 00017_group_authority.sql; G008 adds 00006_row_level_security.sql, G009 00007_stored_objects.sql, G011
+// The migration set is exactly 00001-00025 (OS008 adds 00025_friendly_address.sql; G075 adds 00024_group_member_profiles.sql; G074 adds 00023_account_profiles.sql; G071 adds 00022_default_tenant.sql; G057 adds 00021_platform_labels.sql; G020 adds 00020_labels.sql; G063 adds 00019_mcp_connection_names.sql; G062 adds 00018_platform_signup.sql; G060 adds 00017_group_authority.sql; G008 adds 00006_row_level_security.sql, G009 00007_stored_objects.sql, G011
 // 00008_audit_events.sql, G013 00009_retention_maintenance.sql, G014 00010_mcp_connections.sql, G016
 // 00011_organization_domains.sql and its security amendment 00012_session_binding_and_claim_exclusivity.sql, G017
 // 00013_organization_branding.sql, G018 00014_group_onboarding.sql, G019 00015_membership_invitations.sql, G058 00016_organization_enrollment.sql after the
@@ -53,7 +53,7 @@ func TestMigrationSet(t *testing.T) {
 		"00010_mcp_connections.sql,00011_organization_domains.sql,00012_session_binding_and_claim_exclusivity.sql," +
 		"00013_organization_branding.sql,00014_group_onboarding.sql,00015_membership_invitations.sql,00016_organization_enrollment.sql," +
 		"00017_group_authority.sql,00018_platform_signup.sql,00019_mcp_connection_names.sql,00020_labels.sql,00021_platform_labels.sql," +
-		"00022_default_tenant.sql,00023_account_profiles.sql,00024_group_member_profiles.sql"
+		"00022_default_tenant.sql,00023_account_profiles.sql,00024_group_member_profiles.sql,00025_friendly_address.sql"
 	if got := strings.Join(files(t), ","); got != want {
 		t.Fatalf("migrations = %s, want %s", got, want)
 	}
@@ -895,5 +895,118 @@ func TestGroupMemberProfilesMigrationShape(t *testing.T) {
 	}
 	if body(rawDown, attrMarker, "END $$;") != attr23 || body(rawDown, catMarker, "'account_profile'));")+"'account_profile'));" != cat23 {
 		t.Error("down does not restore the exact 00023 attribution body or catalog constraints")
+	}
+}
+
+// The friendly address migration (OS008) adds one NOT NULL DEFAULT false flag on app.organizations, widens the slug guard
+// to the slug and the flag, adds one owner-owned SECURITY INVOKER capture with its change-only trigger, narrows the
+// provisioning insert policy to the generated-label shape G (I1), and adds the one SECURITY DEFINER of the migration: the
+// auth-reader reader app.friendly_address_target, which refuses names in G (I2) and names held as a platform label, with
+// EXECUTE for the runtime only. No table, index, view, sequence, type, extension, schema, role or policy is created; no
+// DELETE, TRUNCATE, REFERENCES, TRIGGER or ALL grant; no LEAKPROOF, BYPASSRLS, FOR ALL, RESTRICTIVE, NO FORCE, DISABLE
+// TRIGGER or exception block. The attribution is the 00024 body plus the two reasons. The down section refuses under NO
+// FORCE while friendly address history exists, restores FORCE before any shape change, then restores the exact 00024
+// attribution and the 00011 guard and drops the reader, the capture, its trigger and the column.
+func TestFriendlyAddressMigrationShape(t *testing.T) {
+	read := func(name string) string {
+		t.Helper()
+		b, err := fs.ReadFile(FS, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	src := read("00025_friendly_address.sql")
+	if strings.Count(src, "-- +goose Up") != 1 || strings.Count(src, "-- +goose Down") != 1 {
+		t.Fatal("00025 needs exactly one up and one down section")
+	}
+	rawUp, rawDown, _ := strings.Cut(src, "-- +goose Down")
+	strip := regexp.MustCompile(`--[^\n]*`)
+	up, down := strip.ReplaceAllString(rawUp, " "), strip.ReplaceAllString(rawDown, " ")
+	for _, re := range []string{
+		`(?i)\b(CREATE|DROP)\s+(TABLE|VIEW|SEQUENCE|TYPE|EXTENSION|SCHEMA|ROLE|INDEX|POLICY)\b`,
+		`(?i)\bINSERT\s+INTO\s+app\.|\bUPDATE\s+app\.|\bDELETE\s+FROM\b|\bTRUNCATE\b`,
+		`(?i)\bLEAKPROOF\b|\bBYPASSRLS\b|\bFOR\s+ALL\b|\bAS\s+RESTRICTIVE\b|\bNO\s+FORCE\b|DISABLE\s+TRIGGER|EXCEPTION\s+WHEN`,
+		`(?i)\bGRANT\b[^;']*\b(DELETE|TRUNCATE|REFERENCES|TRIGGER|ALL)\b`, `(?i)\bGRANT\b[^;]*_retention`,
+	} {
+		if m := regexp.MustCompile(re).FindString(up); m != "" {
+			t.Errorf("00025 up contains %q", m)
+		}
+	}
+	var created []string
+	for _, m := range regexp.MustCompile(`(?i)\bCREATE\s+(OR\s+REPLACE\s+)?(FUNCTION|TRIGGER)\s+([a-z_]+\.)?([a-z_]+)`).FindAllStringSubmatch(up, -1) {
+		created = append(created, m[2]+":"+m[3]+m[4])
+	}
+	if strings.Join(created, ",") != "FUNCTION:app.organizations_slug_guard,FUNCTION:audit.capture_organization_friendly_address,"+
+		"TRIGGER:audit_capture_friendly_address,FUNCTION:app.friendly_address_target,FUNCTION:audit.events_attribute" {
+		t.Errorf("created or replaced objects = %v", created)
+	}
+	if !strings.Contains(up, "ALTER TABLE app.organizations ADD COLUMN friendly_address boolean NOT NULL DEFAULT false;") {
+		t.Error("the flag is not the NOT NULL DEFAULT false column")
+	}
+	if strings.Count(up, "ARRAY['slug', 'friendly_address']") != 2 {
+		t.Error("the slug guard does not exempt exactly the slug and the friendly address on both sides")
+	}
+	// The capture: identifiers only, one insert, the reason from the new state, only on an effective change.
+	if strings.Count(up, "INSERT INTO audit.events") != 1 ||
+		!strings.Contains(up, "VALUES ('organization.policy_changed', 'success',\n"+
+			"            CASE WHEN NEW.friendly_address THEN 'friendly_address_enabled' ELSE 'friendly_address_disabled' END,\n"+
+			"            NEW.id, 'organization', NEW.id);") ||
+		!strings.Contains(up, "AFTER UPDATE OF friendly_address ON app.organizations FOR EACH ROW\n"+
+			"  WHEN (OLD.friendly_address IS DISTINCT FROM NEW.friendly_address)") {
+		t.Error("the capture is not the change-only, identifiers-only policy_changed row")
+	}
+	const shapeG = "'^[a-z]+-[a-z]+-[0-9]{4}$'"
+	if !strings.Contains(up, "AND platform_label ~ "+shapeG+");") {
+		t.Error("the provisioning insert policy does not require a label in the generated shape (I1)")
+	}
+	// The reader: the migration's one definer, refusing G and any name held as a platform label, runtime EXECUTE only.
+	i := strings.Index(up, "CREATE FUNCTION app.friendly_address_target(")
+	if i < 0 {
+		t.Fatal("the reader is missing")
+	}
+	reader := up[i : i+strings.Index(up[i:], "END $$")]
+	if strings.Count(up, "SECURITY DEFINER") != 1 || !strings.Contains(reader, "STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$") ||
+		!strings.Contains(reader, "IF p_slug IS NULL OR p_slug ~ "+shapeG+" THEN") ||
+		!strings.Contains(reader, "NOT EXISTS (SELECT 1 FROM app.organizations h WHERE h.platform_label = (p_slug COLLATE \"C\"))") ||
+		!strings.Contains(reader, "o.friendly_address AND o.platform_label IS NOT NULL") {
+		t.Error("the reader is not the single G-refusing, label-shadow-refusing definer body")
+	}
+	if n := len(regexp.MustCompile(`GRANT EXECUTE ON FUNCTION`).FindAllString(up, -1)); n != 1 ||
+		!strings.Contains(up, "GRANT EXECUTE ON FUNCTION app.friendly_address_target(text) TO %I', rt);") {
+		t.Error("the reader's EXECUTE is not granted to the runtime alone")
+	}
+	body := func(src, marker, end string) string {
+		t.Helper()
+		i := strings.Index(src, marker)
+		if i < 0 {
+			t.Fatalf("%q not found", marker)
+		}
+		return src[i : i+strings.Index(src[i:], end)]
+	}
+	prevUp, _, _ := strings.Cut(read("00024_group_member_profiles.sql"), "-- +goose Down")
+	const attrMarker = "audit.events_attribute() RETURNS trigger"
+	const reasons24 = "'group_management_override_enabled', 'group_management_override_disabled')"
+	attr24 := body(prevUp, attrMarker, "END $$;")
+	wantAttr := strings.Replace(attr24, reasons24,
+		"'group_management_override_enabled', 'group_management_override_disabled', 'friendly_address_enabled', 'friendly_address_disabled')", 1)
+	if got := body(rawUp, attrMarker, "END $$;"); wantAttr == attr24 || got != wantAttr {
+		t.Error("the version-25 attribution body is not the 00024 body plus exactly the two friendly address reasons")
+	}
+	for _, d := range []string{
+		"ALTER TABLE audit.events NO FORCE ROW LEVEL SECURITY;", "refusing to roll back 00025:", "ALTER TABLE audit.events FORCE ROW LEVEL SECURITY;",
+		"DROP FUNCTION app.friendly_address_target(text);", "DROP TRIGGER audit_capture_friendly_address ON app.organizations;",
+		"DROP FUNCTION audit.capture_organization_friendly_address();", "ALTER TABLE app.organizations DROP COLUMN friendly_address;",
+		"(to_jsonb(NEW) - 'slug') IS DISTINCT FROM (to_jsonb(OLD) - 'slug')",
+	} {
+		if !strings.Contains(down, d) {
+			t.Errorf("down lacks %q", d)
+		}
+	}
+	if i, j := strings.Index(down, "ALTER TABLE audit.events FORCE ROW LEVEL SECURITY;"), strings.Index(down, "DROP FUNCTION"); i < 0 || j < i {
+		t.Error("down changes shapes before its refusal restores FORCE")
+	}
+	if strings.Contains(down, shapeG) || body(rawDown, attrMarker, "END $$;") != attr24 {
+		t.Error("down does not restore the 00021 provisioning policy and the exact 00024 attribution body")
 	}
 }

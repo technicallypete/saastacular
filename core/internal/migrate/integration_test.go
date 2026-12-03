@@ -237,6 +237,16 @@ var groupProfileDrops = []string{
 	"DROP FUNCTION IF EXISTS audit.capture_group_member_profiles()",
 }
 
+// friendlyAddressDrops remove the owner-side objects of 00025_friendly_address.sql (OS008): the capture trigger on
+// app.organizations and its function. The column, the widened provisioning policy and the replaced slug guard go with
+// the table and the existing drops; the widened reason constraint and events_attribute go with audit.events and
+// auditDrops; rlsReset drops the auth reader's address shortcut reader.
+var friendlyAddressDrops = []string{
+	"DO $$ BEGIN IF to_regclass('app.organizations') IS NOT NULL THEN " +
+		"DROP TRIGGER IF EXISTS audit_capture_friendly_address ON app.organizations; END IF; END $$",
+	"DROP FUNCTION IF EXISTS audit.capture_organization_friendly_address()",
+}
+
 // signupDrops remove the owner-side objects of 00018_platform_signup.sql (G062): the signup table (its policies, keys,
 // index and grants go with it; it references users and organizations) and the provision writer's audit USAGE. The
 // login_transactions columns and constraints, the provision-writer policies on organizations, role_bindings, users and
@@ -299,8 +309,9 @@ func reset(t *testing.T, cfg Config) {
 	// G062: the 00018 signup table goes first (it references organizations and users). G020: the 00020 label tables and
 	// functions go before it (the tables reference organizations and groups). G074: the 00023 profile tables and functions
 	// go first (the tables reference users). G075: the 00024 Group member profile table and functions go before them (the
-	// table references role_bindings, organizations, groups and users).
-	stmts0 := slices.Concat(groupProfileDrops, profileDrops, labelDrops, signupDrops(cfg), enrollmentDrops, membershipDrops(cfg),
+	// table references role_bindings, organizations, groups and users). OS008: the 00025 capture trigger and function go
+	// first (the trigger sits on app.organizations).
+	stmts0 := slices.Concat(friendlyAddressDrops, groupProfileDrops, profileDrops, labelDrops, signupDrops(cfg), enrollmentDrops, membershipDrops(cfg),
 		[]string{"ALTER TABLE IF EXISTS app.sessions DROP CONSTRAINT IF EXISTS sessions_organization_fkey"},
 		brandingDrops, domainDrops, mcpDrops, auditDrops(cfg), storedObjectDrops, retentionDrops)
 	for _, stmt := range stmts0 {
@@ -373,6 +384,8 @@ func rlsReset(t *testing.T, cfg Config, r *Runner) {
 		"DROP FUNCTION IF EXISTS app.rls_profile_eligible(uuid) CASCADE",
 		"DROP FUNCTION IF EXISTS app.rls_group_role(uuid) CASCADE", "DROP FUNCTION IF EXISTS app.rls_org_role() CASCADE",
 		"SET LOCAL ROLE " + ar,
+		// OS008: the 00025 address shortcut reader (no object depends on it).
+		"DROP FUNCTION IF EXISTS app.friendly_address_target(text)",
 		// G058: the 00016 enrollment bootstrap resolver (no object depends on it).
 		"DROP FUNCTION IF EXISTS app.auth_resolve_enrollment(bytea, timestamptz)",
 		// G062: the 00018 signup bootstrap resolver (no object depends on it).
@@ -916,6 +929,14 @@ func metadataThroughVersion24(t *testing.T, cfg Config, r *Runner) {
 	metadataThroughVersion(t, cfg, r, "24")
 }
 
+// metadataThroughVersion25 is the version-25 form (OS008): the version-24 objects (97 relations; the flag is a column)
+// plus, in schema app, the auth reader's address shortcut reader and, in schema audit, the address shortcut capture (the
+// slug guard and events_attribute are replaced in place). The 00025 postconditions name the rest.
+func metadataThroughVersion25(t *testing.T, cfg Config, r *Runner) {
+	t.Helper()
+	metadataThroughVersion(t, cfg, r, "25")
+}
+
 func metadataThroughVersion(t *testing.T, cfg Config, r *Runner, version string) {
 	t.Helper()
 	o, pr, ar, cw := cfg.OwnerRole(), cfg.Database+"_policy_reader", cfg.Database+"_auth_reader", cfg.Database+"_claim_writer"
@@ -924,29 +945,34 @@ func metadataThroughVersion(t *testing.T, cfg Config, r *Runner, version string)
 		enrollmentRelations)
 	guard, signupReader, signupBodies, labelBodies, tenantReader := "", "", "", "", ""
 	profileGuards, profileReader, profileVisible := "", "", ""
-	groupGuard, groupCards := "", ""
+	groupGuard, groupCards, friendlyReader := "", "", ""
 	if version == "17" || version == "18" || version == "19" || version == "20" || version == "21" || version == "22" || version == "23" ||
-		version == "24" {
+		version == "24" || version == "25" {
 		guard = ",organizations_group_override_guard:" + o
 	}
-	if version == "18" || version == "19" || version == "20" || version == "21" || version == "22" || version == "23" || version == "24" {
+	if version == "18" || version == "19" || version == "20" || version == "21" || version == "22" || version == "23" || version == "24" ||
+		version == "25" {
 		extra = append(extra, signupRelations...)
 		signupReader = ",auth_resolve_signup:" + ar
 		signupBodies = ",signup_challenge_complete:" + pw + ",signup_challenge_issue:" + pw + ",signup_provision_organization:" + pw
 	}
-	if version == "20" || version == "21" || version == "22" || version == "23" || version == "24" {
+	if version == "20" || version == "21" || version == "22" || version == "23" || version == "24" || version == "25" {
 		extra = append(extra, labelRelations...)
 		labelBodies = ",label_assignments_keys_immutable:" + o + ",label_definitions_bound:" + o + ",label_definitions_keys_immutable:" + o
 	}
-	if version == "21" || version == "22" || version == "23" || version == "24" {
+	if version == "21" || version == "22" || version == "23" || version == "24" || version == "25" {
 		extra = append(extra, platformLabelRelations...)
 		signupBodies += ",signup_slug_taken:" + ar
 	}
-	if version == "22" || version == "23" || version == "24" {
+	if version == "22" || version == "23" || version == "24" || version == "25" {
 		// G071: no relation; the auth reader's default-tenant reader (byte order: after organization_domains_guard).
 		tenantReader = ",organization_id_by_slug:" + ar
 	}
-	if version == "23" || version == "24" {
+	if version == "25" {
+		// OS008: no relation; the auth reader's address shortcut reader (byte order: after enrollment_restrict_on_departure).
+		friendlyReader = ",friendly_address_target:" + ar
+	}
+	if version == "23" || version == "24" || version == "25" {
 		// G074: the profile relations, the two guards (before auth_logout_ref) and the policy reader's projection (before
 		// rls_dependent_group_bindings) and predicate (after rls_profile_eligible).
 		extra = append(extra, profileRelations...)
@@ -954,7 +980,7 @@ func metadataThroughVersion(t *testing.T, cfg Config, r *Runner, version string)
 		profileReader = ",rls_account_profile:" + pr
 		profileVisible = ",rls_profile_visible:" + pr
 	}
-	if version == "24" {
+	if version == "24" || version == "25" {
 		// G075: the Group member profile relations, the owner-owned guard (after group_business_profiles_keys_immutable) and
 		// the policy reader's card projection (after rls_group_invitation_candidates).
 		extra = append(extra, groupProfileRelations...)
@@ -966,7 +992,7 @@ func metadataThroughVersion(t *testing.T, cfg Config, r *Runner, version string)
 		",ctx_login_binding:"+o+",ctx_org:"+o+",ctx_user:"+o+",enrollment_admit:"+cw+",enrollment_history_backfill:"+o+
 		",enrollment_lock_organization:"+cw+",enrollment_readiness_set:"+o+",enrollment_request:"+cw+
 		",enrollment_requests_immutable:"+o+",enrollment_restrict_on_decision:"+o+
-		",enrollment_restrict_on_departure:"+o+",group_business_profiles_keys_immutable:"+o+groupGuard+",groups_bootstrap_owner:"+o+
+		",enrollment_restrict_on_departure:"+o+friendlyReader+",group_business_profiles_keys_immutable:"+o+groupGuard+",groups_bootstrap_owner:"+o+
 		",groups_keys_immutable:"+o+",hostname_state:"+ar+",invitation_claim_group:"+cw+",invitation_claim_organization:"+cw+
 		",invitations_bound:"+o+",invitations_keys_immutable:"+o+",is_organization_member:"+ar+labelBodies+",mcp_connections_guard:"+o+
 		",organization_branding_guard:"+o+",organization_domains_guard:"+o+tenantReader+",organizations_enrollment_guard:"+o+guard+
@@ -981,14 +1007,17 @@ func metadataThroughVersion(t *testing.T, cfg Config, r *Runner, version string)
 	fns := append(slices.Clone(auditFunctions), "capture_invitations", "capture_mcp_connections", "capture_organization_branding",
 		"capture_organization_domains", "capture_enrollment_restrictions", "capture_organization_enrollment",
 		"capture_enrollment_requests")
-	if version == "20" || version == "21" || version == "22" || version == "23" || version == "24" {
+	if version == "20" || version == "21" || version == "22" || version == "23" || version == "24" || version == "25" {
 		fns = append(fns, "capture_label_assignments", "capture_label_definitions")
 	}
-	if version == "23" || version == "24" {
+	if version == "23" || version == "24" || version == "25" {
 		fns = append(fns, "capture_account_profiles") // G074
 	}
-	if version == "24" {
+	if version == "24" || version == "25" {
 		fns = append(fns, "capture_group_member_profiles") // G075
+	}
+	if version == "25" {
+		fns = append(fns, "capture_organization_friendly_address") // OS008
 	}
 	slices.Sort(fns)
 	auditObjects(t, r, "i:events_pkey,i:events_tenant_time_idx,r:events|"+strings.Join(fns, ","))
@@ -1135,7 +1164,8 @@ func TestMigrationLifecycle(t *testing.T) {
 			"applied\t00015_membership_invitations.sql\napplied\t00016_organization_enrollment.sql\n"+
 			"applied\t00017_group_authority.sql\napplied\t00018_platform_signup.sql\napplied\t00019_mcp_connection_names.sql\n"+
 			"applied\t00020_labels.sql\napplied\t00021_platform_labels.sql\napplied\t00022_default_tenant.sql\n"+
-			"applied\t00023_account_profiles.sql\napplied\t00024_group_member_profiles.sql\ncurrent_version\t24\n" {
+			"applied\t00023_account_profiles.sql\napplied\t00024_group_member_profiles.sql\napplied\t00025_friendly_address.sql\n"+
+			"current_version\t25\n" {
 			t.Fatalf("up: %q", out)
 		}
 		// Versions 5 and 6 add no relation: the same 35 objects as version 4 (the G007 policy flag is a column; G008's
@@ -1174,7 +1204,10 @@ func TestMigrationLifecycle(t *testing.T) {
 		// Version 24 (G075) adds the Group member profile table, its key and one-per-membership key (97), the owner-owned
 		// guard, the policy reader's card projection and the Group member profile capture; events_attribute is replaced in
 		// place.
-		metadataThroughVersion24(t, cfg, normal)
+		// Version 25 (OS008) adds no relation (97): one column with its two column grants, the auth reader's address
+		// shortcut reader, the owner-owned capture and its trigger; the slug guard, the provisioning policy check, the
+		// reason catalog and events_attribute are replaced in place.
+		metadataThroughVersion25(t, cfg, normal)
 		groupAuthorityAtVersion17(t, normal)
 		assertP(t, cfg, normal, rt)
 		s1 = snapshot(t, normal)
@@ -1218,7 +1251,7 @@ FROM pg_roles r WHERE r.rolname = current_user`, cfg.OwnerRole(), cfg.MigratorRo
 
 	t.Run("07 synthetic down restores the reviewed state", func(t *testing.T) {
 		out := run(t, "down", func(ctx context.Context, b *bytes.Buffer) error { return combined.Down(ctx, b) })
-		if out != "rolled_back\t90000001_synthetic_ddl_probe.sql\ncurrent_version\t24\n" {
+		if out != "rolled_back\t90000001_synthetic_ddl_probe.sql\ncurrent_version\t25\n" {
 			t.Fatalf("synthetic down: %q", out)
 		}
 		if got := snapshot(t, normal); got != s1 {
@@ -1229,7 +1262,7 @@ FROM pg_roles r WHERE r.rolname = current_user`, cfg.OwnerRole(), cfg.MigratorRo
 
 	t.Run("08 reapply", func(t *testing.T) {
 		out := run(t, "reapply", func(ctx context.Context, b *bytes.Buffer) error { return normal.Reapply(ctx, b) })
-		if out != "rolled_back\t00024_group_member_profiles.sql\napplied\t00024_group_member_profiles.sql\ncurrent_version\t24\n" {
+		if out != "rolled_back\t00025_friendly_address.sql\napplied\t00025_friendly_address.sql\ncurrent_version\t25\n" {
 			t.Fatalf("reapply: %q", out)
 		}
 		if got := snapshot(t, normal); got != s1 {
@@ -1240,6 +1273,14 @@ FROM pg_roles r WHERE r.rolname = current_user`, cfg.OwnerRole(), cfg.MigratorRo
 
 	t.Run("09 down to zero keeps only metadata; up restores", func(t *testing.T) {
 		out := run(t, "down", func(ctx context.Context, b *bytes.Buffer) error { return normal.Down(ctx, b) })
+		if out != "rolled_back\t00025_friendly_address.sql\ncurrent_version\t24\n" {
+			t.Fatalf("down from 25: %q", out)
+		}
+		metadataThroughVersion24(t, cfg, normal)
+		groupAuthorityAtVersion17(t, normal)
+		assertP(t, cfg, normal, rt)
+
+		out = run(t, "down", func(ctx context.Context, b *bytes.Buffer) error { return normal.Down(ctx, b) })
 		if out != "rolled_back\t00024_group_member_profiles.sql\ncurrent_version\t23\n" {
 			t.Fatalf("down from 24: %q", out)
 		}
@@ -1409,7 +1450,8 @@ FROM pg_roles r WHERE r.rolname = current_user`, cfg.OwnerRole(), cfg.MigratorRo
 			"applied\t00015_membership_invitations.sql\napplied\t00016_organization_enrollment.sql\n"+
 			"applied\t00017_group_authority.sql\napplied\t00018_platform_signup.sql\napplied\t00019_mcp_connection_names.sql\n"+
 			"applied\t00020_labels.sql\napplied\t00021_platform_labels.sql\napplied\t00022_default_tenant.sql\n"+
-			"applied\t00023_account_profiles.sql\napplied\t00024_group_member_profiles.sql\ncurrent_version\t24\n" {
+			"applied\t00023_account_profiles.sql\napplied\t00024_group_member_profiles.sql\napplied\t00025_friendly_address.sql\n"+
+			"current_version\t25\n" {
 			t.Fatalf("up again: %q", out)
 		}
 		if got := snapshot(t, normal); got != s1 {

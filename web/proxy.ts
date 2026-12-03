@@ -1,6 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { authAssetAllows, isGateExempt, isSignupPath, lookupContext, productAssetAllows, publicEntryAllows, resolveHost, rootRedirects, rootSignupRedirect, tenantAllowsSignup } from "@/lib/host";
+import {
+  authAssetAllows,
+  friendlyRedirect,
+  friendlyRedirects,
+  isGateExempt,
+  isSignupPath,
+  lookupContext,
+  productAssetAllows,
+  publicEntryAllows,
+  resolveHost,
+  rootRedirects,
+  rootSignupRedirect,
+  tenantAllowsSignup,
+} from "@/lib/host";
 import { deriveContext } from "@/lib/request-context";
 import { cookieProfile, jsonResponse, ownOrigin, statusPage } from "@/lib/session";
 
@@ -30,6 +43,11 @@ import { cookieProfile, jsonResponse, ownOrigin, statusPage } from "@/lib/sessio
 // product mark /brand/mark.png or the favicon /icon.png also passes (lib/host.ts productAssetAllows); unknown and reserved
 // hosts, other methods and every other path keep their existing answers. On the auth host, a GET or HEAD of exactly the four
 // font files its /sign-in page loads also passes (lib/host.ts authAssetAllows); /fonts/ is no prefix exemption there.
+//
+// OS008 (Plan r3 §4.2, S5; ports G123): on an Organization's friendly address (core's friendly answer) a GET or HEAD of
+// exactly / answers 307 with Location <canonical_origin>/ (core's generated origin, never the request's URL) and
+// Cache-Control: no-store; no cookie, no body. Every other path and method there is the fixed 404 (JSON under /api/*).
+// The exempt paths above never reach this case and see an unknown host from their own routes.
 
 export async function proxy(request: NextRequest): Promise<Response> {
   const pathname = request.nextUrl.pathname;
@@ -62,6 +80,8 @@ export async function proxy(request: NextRequest): Promise<Response> {
       if (rootRedirects(request.method, pathname, root, host.value.rootPage)) return rootSignupRedirect(host.value.signupOrigin);
       return publicEntryAllows(pathname, root) || productAssetAllows(request.method, pathname) ? NextResponse.next() : notFound(api);
     }
+    case "friendly":
+      return friendlyRedirects(request.method, pathname) ? friendlyRedirect(host.value.canonicalOrigin) : notFound(api);
     default:
       return notFound(api);
   }

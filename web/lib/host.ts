@@ -41,7 +41,12 @@ export type HostResolution =
   // configured platform root origin (www canonicalizes to it). There is no redirect location any more. G071 (Plan r4
   // S16, S17): rootPage is core's effective root presentation (the answer's root_page member); only the exact root
   // applies it, www ignores it.
-  | { kind: "public_entry"; signupOrigin: string; rootPage: RootPage };
+  | { kind: "public_entry"; signupOrigin: string; rootPage: RootPage }
+  // OS008 (Plan r3 §4, S4; ports G123): an Organization's friendly address <slug>.<platform domain> while its owner or
+  // admin turned it on and the short name is eligible. It never routes: canonicalOrigin is core's generated origin
+  // https://<label>.<platform domain>[:port], built from the stored label and core's configuration only, and the gate's
+  // one use of it is the redirect of a GET or HEAD of exactly /.
+  | { kind: "friendly"; canonicalOrigin: string };
 // G071 (Plan r4 S15, S16): the multi-tenant root presentation core selected at startup (PLATFORM_ROOT_PAGE, effective
 // value): a temporary redirect of the exact root / to /signup, or the existing landing.
 export type RootPage = "signup_redirect" | "landing";
@@ -91,7 +96,7 @@ export function readResolution(status: number, body: unknown): HostResult {
   }
   if (status === 503) return { ok: false, error: "unavailable" };
   if (status !== 200 || !isObject(body)) return { ok: false, error: "malformed" };
-  const { kind, organization_id: org, callback_origin: cb, signup_origin: so, root_alias: alias, root_page: page } = body;
+  const { kind, organization_id: org, callback_origin: cb, signup_origin: so, root_alias: alias, root_page: page, canonical_origin: co } = body;
   const keys = Object.keys(body).length;
   switch (kind) {
     case "platform":
@@ -111,6 +116,11 @@ export function readResolution(status: number, body: unknown): HostResult {
     case "public_entry":
       if (isHttpsOrigin(so) && isRootPage(page) && keys === 3) return { ok: true, value: { kind, signupOrigin: so, rootPage: page } };
       break;
+    // OS008 (Plan r3 §4.2): exactly {kind, canonical_origin} with an exact https origin; any other member (an
+    // organization_id included) or another origin shape is malformed.
+    case "friendly":
+      if (isHttpsOrigin(co) && keys === 2) return { ok: true, value: { kind, canonicalOrigin: co } };
+      break;
   }
   return { ok: false, error: "malformed" };
 }
@@ -129,6 +139,20 @@ export function rootRedirects(method: string, pathname: string, root: boolean, r
 // the pinned Next.js (16.4.1) rejects a relative one with ERR_INVALID_URL (a 500).
 export function rootSignupRedirect(signupOrigin: string): Response {
   return new Response(null, { status: 307, headers: { Location: new URL("/signup", signupOrigin).toString(), "Cache-Control": "no-store" } });
+}
+
+// OS008 (Plan r3 §4.2, S5): whether the gate answers a request on a friendly host with the redirect to the generated
+// address. Only a GET or HEAD of exactly / redirects; every other path and every other method is the fixed 404 (JSON
+// under /api/*). The query is never part of the decision.
+export function friendlyRedirects(method: string, pathname: string): boolean {
+  return pathname === "/" && (method === "GET" || method === "HEAD");
+}
+
+// The friendly redirect itself: 307 with Location <canonical_origin>/ (core's own answer, never the request's Host,
+// Origin, URL or any return parameter; the query is neither read nor forwarded) and Cache-Control: no-store; no body and
+// no cookie, so no session is established on the friendly host. Absolute for the same proxy-adapter reason as above.
+export function friendlyRedirect(canonicalOrigin: string): Response {
+  return new Response(null, { status: 307, headers: { Location: new URL("/", canonicalOrigin).toString(), "Cache-Control": "no-store" } });
 }
 
 // G062 (Plan r5 §1.1, §4.4): the paths the gate passes on a public entry host. The root origin (the request's own origin
