@@ -117,6 +117,12 @@ test("[S-ACCOUNT-MCP-UNAVAILABLE] My Account with MCP unavailable: Session, Prof
     await expect(page.getByRole("heading", { level: 1, name: "Your account" })).toBeVisible();
     await expect(page.getByTestId("display-name")).toHaveText("Fixture Account Holder");
     await expect(page.getByTestId("mfa-status")).toHaveText("Not verified by this application");
+    // OS008 (Plan r3 §5.3): the Workspace address row in the Session list, the fixture's own origin (no core read), with
+    // its Copy button; the fixture manages nothing, so no Domains link.
+    await expect(page.getByTestId("account-workspace-address-value")).toHaveText("127.0.0.1:3001");
+    await expect(page.getByTestId("account-workspace-address-copy")).toBeVisible();
+    await expect(page.locator("#session dl dt", { hasText: "Workspace address" })).toHaveCount(1);
+    await expect(page.getByTestId("account-domains-link")).toHaveCount(0);
     // The three sign-out forms, each with its hidden CSRF token.
     await expect(page.locator("#sign-out form")).toHaveCount(3);
     await expect(page.locator('#sign-out form input[type="hidden"][name="csrf_token"]')).toHaveCount(3);

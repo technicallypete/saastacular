@@ -2,6 +2,7 @@ import { ConnectionManager } from "@/components/account/connection-manager";
 import { ProfileSection } from "@/components/account/profile-section";
 import { RULED_GRID_REFLOW } from "@/components/account/ruled-grid-reflow";
 import { StatusMessage } from "@/components/account/status-message";
+import { WorkspaceAddress } from "@/components/account/workspace-address";
 import { ButtonLink } from "@/components/controls/button-link";
 import { PendingSubmit } from "@/components/controls/pending-submit";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -39,9 +40,12 @@ export type AccountSectionsProps = {
   // G074: the own-profile read (or the fixture's scripted answer) and the raw profile_status parameter (validated by the
   // section, never reflected).
   profile: { result: ProfileResult<OwnProfile>; status: Param };
+  // OS008 (Plan r3 §5.3): the workspace's shareable origin on a tenant host (core's friendly origin while it redirects,
+  // otherwise this request's own origin), or undefined where there is no tenant (no row).
+  workspaceAddress?: string;
 };
 
-export function AccountSections({ value, notice, soleOwned, manages, mcp, profile }: AccountSectionsProps) {
+export function AccountSections({ value, notice, soleOwned, manages, mcp, profile, workspaceAddress }: AccountSectionsProps) {
   return (
     <>
       <Section id="session" aria-labelledby="account-title">
@@ -73,6 +77,14 @@ export function AccountSections({ value, notice, soleOwned, manages, mcp, profil
               {when(value.expiresAt)}
             </dd>
           </div>
+          {workspaceAddress === undefined ? null : (
+            <div>
+              <dt className="text-muted-foreground">Workspace address</dt>
+              <dd className="m-0">
+                <WorkspaceAddress origin={workspaceAddress} />
+              </dd>
+            </div>
+          )}
         </dl>
         {soleOwned === undefined ? null : (
           <Alert className="mt-10" data-testid="retirement-notice">
@@ -85,6 +97,11 @@ export function AccountSections({ value, notice, soleOwned, manages, mcp, profil
           <div className="mt-10 flex flex-wrap gap-6">
             <ButtonLink href="/organization/branding" data-testid="account-branding-link" variant="outline">
               Manage workspace branding
+            </ButtonLink>
+            {/* OS008 (Plan r3 §5.2): the workspace's generated and friendly addresses, directly after branding; the
+                Domains page itself serves only an Organization owner or admin (anyone else gets the fixed 404). */}
+            <ButtonLink href="/organization/domains" data-testid="account-domains-link" variant="outline">
+              Domains
             </ButtonLink>
             {/* G060 (Plan r0 §1.6): the Group-administration setting has the same audience as the branding view
                 (an Organization owner or admin); its own page decides what each sees. */}

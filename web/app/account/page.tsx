@@ -9,6 +9,7 @@ import { Section } from "@/components/vestive/layout";
 import { Heading, Kicker } from "@/components/vestive/typography";
 import { getBranding } from "@/lib/branding";
 import { runtimeConfig } from "@/lib/config";
+import { organizationFriendlyAddress, workspaceAddress } from "@/lib/friendly-address-client";
 import { lookupContext } from "@/lib/host";
 import { session } from "@/lib/identity-client";
 import { retirementEligibility } from "@/lib/membership-client";
@@ -74,6 +75,11 @@ export default async function Account({ searchParams }: { searchParams: SearchPa
   const soleOwned = eligibility?.ok === true && eligibility.value.count > 0 ? eligibility.value : undefined;
   // G074: the own profile (a lookup request ID, as above); a failed read is reduced inside the Profile section.
   const ownProfile = result.ok ? await getOwnProfile(lookupContext(req.ctx), credential, origin) : undefined;
+  // OS008 (Plan r3 §5.3): the Workspace address row, on a tenant host for every signed-in member: core's friendly origin
+  // while it redirects (organization.read, a lookup request ID as above), otherwise this request's own origin; any
+  // refusal or unknown outcome fails closed to the own origin.
+  const address =
+    req.tenant !== undefined && result.ok ? workspaceAddress(await organizationFriendlyAddress(lookupContext(req.ctx), credential, origin), origin) : undefined;
   const params = await searchParams;
   const status = params.status;
   const notice = typeof status === "string" && Object.hasOwn(STATUS, status) ? STATUS[status] : undefined;
@@ -90,6 +96,7 @@ export default async function Account({ searchParams }: { searchParams: SearchPa
           manages={manages}
           mcp={{ ctx: lookupContext(req.ctx), credential, origin, cursor: params.mcp_cursor, status: params.mcp_status }}
           profile={{ result: ownProfile ?? { ok: false, error: "unavailable" }, status: params.profile_status }}
+          workspaceAddress={address}
         />
       ) : (
         <Section id="session" aria-labelledby="account-title">

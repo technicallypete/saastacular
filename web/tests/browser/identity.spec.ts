@@ -1332,6 +1332,162 @@ test("[E-DOM-6] a friendly slug's host routes nowhere: the fixed 404 in place, n
   expect(resolved.organization_id).toMatch(UUID);
 });
 
+// --- OS008 Organization address shortcut (Plan r3 §6.2 E-DOM-7..10) ------------------------------------------------------
+// Organization C is the one opt-in fixture (binding §2): carol owns it, frank administers it, alice is a member; bob is a
+// member of A only. A's short host stays off throughout (E-DOM-6). Each scenario that turns C's friendly address on
+// restores it to off in its own cleanup, through the same web route an owner uses.
+
+const FRIENDLY_C_HOST = "charlie-agency.localhost:543";
+const FRIENDLY_C = `https://${FRIENDLY_C_HOST}`;
+const DOMAINS_PAGE = "/organization/domains";
+const DOMAINS_ACTION = "/organization/domains/action";
+const FRIENDLY_ON = "Friendly address is on. Visitors to it are taken to your generated address.";
+const GENERATED_ON = "Generated address is on. The friendly address no longer redirects.";
+
+// web's own answer for a path on C's friendly host (the gate runs before any page).
+async function friendlyAnswer(path: string, method: "GET" | "HEAD" | "POST" = "GET"): Promise<{ status: number; location: string | undefined; cacheControl: string | undefined }> {
+  const d = await driver();
+  const r = await d.fetch(`${WEB_DIRECT}${path}`, { method, headers: { Host: FRIENDLY_C_HOST }, maxRedirects: 0 });
+  return { status: r.status(), location: r.headers()["location"], cacheControl: r.headers()["cache-control"] };
+}
+
+// The native (no-script) set as the signed-in viewer of context on C: the CSRF token of its own /account, then the form
+// post; a stored choice is the 303 back to the Domains page (an opaque redirect to fetch).
+async function setAddressC(context: BrowserContext, address: "generated" | "friendly"): Promise<Posted> {
+  const p = await context.newPage();
+  await p.goto(`${ORIGIN_C}/account`);
+  const csrf = await csrfOf(p);
+  await p.close();
+  return browserPost(context, DOMAINS_ACTION, `csrf_token=${encodeURIComponent(csrf)}&address=${address}`, FORM, ORIGIN_C);
+}
+
+test("[E-DOM-7] an owner turns the friendly address on from Account > Domains; only GET or HEAD of / redirects, 307 to the generated address @domain-platform", async ({ page, context }) => {
+  tracking.allowed.add(ORIGIN_C);
+  tracking.allowed.add(FRIENDLY_C);
+  expect((await friendlyAnswer("/")).status, "off before the scenario").toBe(404);
+  await signIn(page, CAROL, ORIGIN_C);
+  try {
+    await page.goto(`${ORIGIN_C}/account`);
+    await page.getByTestId("account-domains-link").click();
+    await page.waitForURL((u) => u.origin === ORIGIN_C && u.pathname === DOMAINS_PAGE);
+    await expect(page.getByTestId("domains-explanation")).toHaveText(
+      "Your generated address is harder to guess. A friendly address uses your workspace's short name and takes visitors to your generated address.",
+    );
+    await expect(page.getByTestId("domains-generated-host")).toHaveText("org-c.localhost:543");
+    await expect(page.getByTestId("domains-friendly-host")).toHaveText(FRIENDLY_C_HOST);
+    await expect(page.getByTestId("domains-generated")).toBeChecked();
+    await expect(page.getByTestId("domains-friendly")).toBeEnabled();
+    await page.getByTestId("domains-friendly").check();
+    await page.getByTestId("domains-save").click();
+    // With script: the closed JSON answer in the status region, the same URL, then the page re-reads core.
+    await expect(page.getByTestId("domains-status")).toHaveText(FRIENDLY_ON);
+    expect(pathOf(page.url())).toBe(DOMAINS_PAGE);
+    await expect(page.getByTestId("domains-friendly")).toBeChecked();
+    // The friendly root is a no-store 307 to the generated origin's root; nothing else on the friendly host answers.
+    await expect.poll(async () => (await friendlyAnswer("/")).status).toBe(307);
+    for (const method of ["GET", "HEAD"] as const) {
+      expect(await friendlyAnswer("/", method), method).toEqual({ status: 307, location: `${ORIGIN_C}/`, cacheControl: "no-store" });
+    }
+    for (const [path, method] of [["/account", "GET"], ["/sign-in", "GET"], [DOMAINS_PAGE, "GET"], ["/?x=1", "GET"], ["/", "POST"]] as const) {
+      const r = await friendlyAnswer(path, method);
+      expect(r.status, `${method} ${path}`).toBe(404);
+      expect(r.location, `no Location for ${method} ${path}`).toBeUndefined();
+    }
+    // A browser visit to the friendly root lands on the generated address.
+    const visit = await context.newPage();
+    await visit.goto(`${FRIENDLY_C}/`);
+    expect(new URL(visit.url()).origin).toBe(ORIGIN_C);
+    await visit.close();
+  } finally {
+    expect((await setAddressC(context, "generated")).redirected, "cleanup: C back to off").toBe(true);
+  }
+});
+
+test("[E-DOM-8] an admin turns the friendly address off; the friendly root is the fixed 404 again @domain-platform", async ({ page, context }) => {
+  tracking.allowed.add(ORIGIN_C);
+  await signIn(page, FRANK, ORIGIN_C);
+  try {
+    // Without script: the native post is a 303 to the Domains page naming the stored choice.
+    expect((await setAddressC(context, "friendly")).redirected).toBe(true);
+    await page.goto(`${ORIGIN_C}${DOMAINS_PAGE}?status=friendly`);
+    await expect(page.locator("#domains")).toContainText(FRIENDLY_ON);
+    await expect(page.getByTestId("domains-friendly")).toBeChecked();
+    await expect.poll(async () => (await friendlyAnswer("/")).status).toBe(307);
+    await page.getByTestId("domains-generated").check();
+    await page.getByTestId("domains-save").click();
+    await expect(page.getByTestId("domains-status")).toHaveText(GENERATED_ON);
+    await expect(page.getByTestId("domains-generated")).toBeChecked();
+    await expect.poll(async () => (await friendlyAnswer("/")).status).toBe(404);
+    const r = await friendlyAnswer("/");
+    expect(r.location).toBeUndefined();
+    expect(r.cacheControl).toBe("no-store");
+  } finally {
+    expect((await setAddressC(context, "generated")).redirected, "cleanup: C stays off").toBe(true);
+  }
+});
+
+test("[E-DOM-9] isolation: a member gets the fixed 404 and cannot set; A's short host stays off while C's is on; bob on org-a has no Domains @domain-platform", async ({ page, context, browser }, testInfo) => {
+  tracking.allowed.add(ORIGIN_C);
+  const owner = await open(browser, testInfo);
+  await signIn(owner.page, CAROL, ORIGIN_C);
+  expect((await setAddressC(owner.context, "friendly")).redirected).toBe(true);
+  try {
+    // alice is a member of C: no Domains link, the page is the fixed 404, and core refuses her set.
+    await signIn(page, ALICE, ORIGIN_C);
+    await page.goto(`${ORIGIN_C}/account`);
+    await expect(page.getByTestId("account-domains-link")).toHaveCount(0);
+    const asMember = await statusAt(context, `${ORIGIN_C}${DOMAINS_PAGE}`);
+    expect(asMember.status).toBe(404);
+    expect(asMember.text).toContain("There is nothing at this address.");
+    expect(asMember.text).not.toContain(FRIENDLY_C_HOST);
+    const refused = await setAddressC(context, "generated");
+    expect(refused.status).toBe(403);
+    expect(refused.text).toContain("Only an owner or admin of this workspace can change its addresses.");
+    await expect.poll(async () => (await friendlyAnswer("/")).status, "C stays on").toBe(307);
+    // A's and B's short hosts route nowhere while C's is on.
+    const d = await driver();
+    for (const host of ["alpha-agency.localhost:543", "bravo-agency.localhost:543"]) {
+      const r = await d.get(`${WEB_DIRECT}/`, { headers: { Host: host }, maxRedirects: 0 });
+      expect(r.status(), host).toBe(404);
+      expect(r.headers()["location"], host).toBeUndefined();
+    }
+    // bob is a member of A only: no Domains on org-a, and C's page is not his.
+    const other = await open(browser, testInfo);
+    await signIn(other.page, BOB, ORIGIN_A);
+    await other.page.goto(`${ORIGIN_A}/account`);
+    await expect(other.page.getByTestId("account-domains-link")).toHaveCount(0);
+    expect((await statusAt(other.context, `${ORIGIN_A}${DOMAINS_PAGE}`)).status).toBe(404);
+  } finally {
+    expect((await setAddressC(owner.context, "generated")).redirected, "cleanup: C back to off").toBe(true);
+  }
+});
+
+test("[E-DOM-10] Account shows the address to share: the friendly host while on, the generated host while off; Copy writes the full origin @domain-platform", async ({ page, context, browser }, testInfo) => {
+  tracking.allowed.add(ORIGIN_C);
+  await signIn(page, CAROL, ORIGIN_C);
+  const member = await open(browser, testInfo);
+  await signIn(member.page, ALICE, ORIGIN_C);
+  const shown = async (p: Page) => {
+    await p.goto(`${ORIGIN_C}/account`);
+    return p.getByTestId("account-workspace-address-value");
+  };
+  await expect(await shown(page)).toHaveText("org-c.localhost:543");
+  await expect(await shown(member.page)).toHaveText("org-c.localhost:543");
+  expect((await setAddressC(context, "friendly")).redirected).toBe(true);
+  try {
+    await expect(await shown(page)).toHaveText(FRIENDLY_C_HOST);
+    await expect(await shown(member.page)).toHaveText(FRIENDLY_C_HOST);
+    await member.context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: ORIGIN_C });
+    await member.page.getByTestId("account-workspace-address-copy").click();
+    await expect(member.page.getByTestId("account-workspace-address-status")).toHaveText("Address copied.");
+    expect(await member.page.evaluate(() => navigator.clipboard.readText())).toBe(FRIENDLY_C);
+  } finally {
+    expect((await setAddressC(context, "generated")).redirected, "cleanup: C back to off").toBe(true);
+  }
+  await expect(await shown(page)).toHaveText("org-c.localhost:543");
+  await expect(await shown(member.page)).toHaveText("org-c.localhost:543");
+});
+
 // --- G017 Organization branding (Plan r2 §6.2 E-BRD-1..6) -------------------------------------------------------------
 // The overlay seed (infra/identity/mcp-seed.sql) brands Organization A (label with markup characters, a complete palette,
 // no logo) and makes carol its owner; Organizations B and C stay unbranded. G069 (Plan S7, §2.5): a tenant page carries
