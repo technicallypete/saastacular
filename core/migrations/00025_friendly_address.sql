@@ -49,6 +49,7 @@ DECLARE
   r record;
   n bigint;
   actual text;
+  sp text;
 BEGIN
   IF current_user::text IS DISTINCT FROM
      (SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname = 'app') THEN
@@ -107,9 +108,13 @@ BEGIN
                   AND (prosecdef OR proowner <> ow)) THEN
     RAISE EXCEPTION 'version-24 precondition: the slug guard or the attribution body differs';
   END IF;
-  -- The 00021 provisioning insert policy, exactly.
+  -- The 00021 provisioning insert policy, exactly. pg_get_expr qualifies names by the search_path, so the policy is
+  -- deparsed under pg_catalog, pg_temp (every app name qualified, whatever the migrating role's search_path is).
+  sp := current_setting('search_path');
+  PERFORM set_config('search_path', 'pg_catalog, pg_temp', true);
   SELECT p.polcmd::text || ':' || (p.polroles = ARRAY[pw::oid])::text || ':' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '-')
     INTO actual FROM pg_policy p WHERE p.polrelid = 'app.organizations'::regclass AND p.polname = 'organizations_provision_insert';
+  PERFORM set_config('search_path', sp, true);
   IF actual IS DISTINCT FROM 'a:true:((pg_trigger_depth() = 0) AND (app.ctx_user() IS NOT NULL) AND (app.ctx_org() IS NULL) '
                           || 'AND (slug IS NOT NULL) AND (platform_label IS NOT NULL))' THEN
     RAISE EXCEPTION 'version-24 precondition: the provisioning insert policy is %', actual;
@@ -514,6 +519,7 @@ DECLARE
   cw regrole := (db || '_claim_writer')::regrole;
   pw regrole := (db || '_provision_writer')::regrole;
   actual text;
+  sp text;
   n bigint;
   r record;
 BEGIN
@@ -590,9 +596,12 @@ BEGIN
                           || 'organizations_slug_guard' THEN
     RAISE EXCEPTION '00025 postcondition: the app.organizations triggers are %', actual;
   END IF;
-  -- I1.
+  -- I1, deparsed under a fixed search_path (see the precondition).
+  sp := current_setting('search_path');
+  PERFORM set_config('search_path', 'pg_catalog, pg_temp', true);
   SELECT p.polcmd::text || ':' || (p.polroles = ARRAY[pw::oid])::text || ':' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '-')
     INTO actual FROM pg_policy p WHERE p.polrelid = 'app.organizations'::regclass AND p.polname = 'organizations_provision_insert';
+  PERFORM set_config('search_path', sp, true);
   IF actual IS DISTINCT FROM 'a:true:((pg_trigger_depth() = 0) AND (app.ctx_user() IS NOT NULL) AND (app.ctx_org() IS NULL) '
                           || 'AND (slug IS NOT NULL) AND (platform_label IS NOT NULL) '
                           || 'AND (platform_label ~ ''^[a-z]+-[a-z]+-[0-9]{4}$''::text))' THEN
@@ -979,6 +988,7 @@ DECLARE
   ar regrole := (db || '_auth_reader')::regrole;
   pw regrole := (db || '_provision_writer')::regrole;
   actual text;
+  sp text;
   r record;
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'app.organizations'::regclass AND attname = 'friendly_address'
@@ -992,8 +1002,11 @@ BEGIN
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'audit.events_attribute()'::regprocedure) IS DISTINCT FROM '95e69e5708a6d2ce36be3ae24c9a8744' THEN
     RAISE EXCEPTION '00025 down postcondition: the slug guard or the attribution body differs from version 24';
   END IF;
+  sp := current_setting('search_path');
+  PERFORM set_config('search_path', 'pg_catalog, pg_temp', true);
   SELECT p.polcmd::text || ':' || (p.polroles = ARRAY[pw::oid])::text || ':' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '-')
     INTO actual FROM pg_policy p WHERE p.polrelid = 'app.organizations'::regclass AND p.polname = 'organizations_provision_insert';
+  PERFORM set_config('search_path', sp, true);
   IF actual IS DISTINCT FROM 'a:true:((pg_trigger_depth() = 0) AND (app.ctx_user() IS NOT NULL) AND (app.ctx_org() IS NULL) '
                           || 'AND (slug IS NOT NULL) AND (platform_label IS NOT NULL))' THEN
     RAISE EXCEPTION '00025 down postcondition: the provisioning insert policy is %', actual;
