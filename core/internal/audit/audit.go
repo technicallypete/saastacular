@@ -227,6 +227,9 @@ const (
 	// G060 organization.policy_changed: the Group-management override was enabled or disabled (00017).
 	ReasonOverrideEnabled  Reason = "group_management_override_enabled"
 	ReasonOverrideDisabled Reason = "group_management_override_disabled"
+	// OS008: the Organization address shortcut toggle (organization.policy_changed, trigger-written by 00025's capture)
+	ReasonFriendlyAddressEnabled  Reason = "friendly_address_enabled"
+	ReasonFriendlyAddressDisabled Reason = "friendly_address_disabled"
 	// G062 (00018, Plan r5 §3.6): the auth.sign_in successes of the root signup callback (T1) and of the pinned tenant
 	// callback, the two signup sign-in denials, and the access.denied signup refusals (host_changed is reused).
 	ReasonSignupAuthenticated   Reason = "signup_authenticated"
@@ -270,6 +273,7 @@ var Reasons = []Reason{
 	ReasonRecipientProofUnavailable, ReasonRecipientIneligible, ReasonSessionInvalid,
 	ReasonOperatorVerifiedAbsent, ReasonOperatorBackfilled, ReasonHistoryUnresolved,
 	ReasonOverrideEnabled, ReasonOverrideDisabled,
+	ReasonFriendlyAddressEnabled, ReasonFriendlyAddressDisabled,
 	ReasonSignupAuthenticated, ReasonTenantCreated, ReasonSignupOriginRejected, ReasonSignupUserMismatch,
 	ReasonSignupInvalid, ReasonIntentUsed, ReasonSlugTaken, ReasonContinuationInvalid, ReasonSignupContextMismatch,
 	ReasonLabelRenamed, ReasonLabelVisibilityChanged,

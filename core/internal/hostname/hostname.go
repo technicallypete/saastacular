@@ -6,6 +6,7 @@ package hostname
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -221,3 +222,40 @@ func slugGrammar(s string) bool {
 
 // SlugGrammar is the exported form of the slug grammar check.
 func SlugGrammar(s string) bool { return slugGrammar(s) }
+
+// GeneratedLabelPattern is the generated-label shape G of the Organization address shortcut (OS008 S6): the form
+// signup.GenerateLabel draws, <adjective>-<noun>-<dddd>. Migration 00025 pins the same text in the provisioning insert
+// policy (I1: every newly provisioned label is in G) and in app.friendly_address_target (I2: a short name in G is never a
+// shortcut), so a short name and a generated label can never collide. Labels issued before the rule (26 lowercase
+// base32 characters, the 00021 backfill of 40 hex characters) are outside G and are checked exactly instead.
+const GeneratedLabelPattern = `^[a-z]+-[a-z]+-[0-9]{4}$`
+
+var generatedLabel = regexp.MustCompile(GeneratedLabelPattern)
+
+// GeneratedLabelShape reports whether s is in the generated-label shape G.
+func GeneratedLabelShape(s string) bool { return generatedLabel.MatchString(s) }
+
+// GeneratedLabelShapeVectors is the shared truth table of G: the hostname, signup and database tests read the same rows.
+var GeneratedLabelShapeVectors = []struct {
+	Label   string
+	InShape bool
+}{
+	{"gusty-flowerpot-2643", true},
+	{"amber-acorn-0000", true},
+	{"witty-willow-9999", true},
+	{"a-b-0000", true},
+	{"acme-2024", false},
+	{"blue-sky-media-2024", false},
+	{"blue-sky-202", false},
+	{"blue-sky-20245", false},
+	{"blue2-sky-2024", false},
+	{"gusty--flowerpot-2643", false},
+	{"-sky-2024", false},
+	{"Gusty-flowerpot-2643", false},
+	{"gusty-flowerpot-2643\n", false},
+	{"gusty-flowerpot-2643.localhost", false},
+	{"", false},
+	{"alpha-agency", false},
+	{"abcdefghijklmnopqrstuv2345", false},               // a label issued before G057's amendment: 26 base32 characters
+	{"0123456789abcdef0123456789abcdef01234567", false}, // the 00021 backfill form: 40 hex characters
+}

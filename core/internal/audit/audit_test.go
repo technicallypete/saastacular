@@ -117,6 +117,10 @@ func TestCatalogParity(t *testing.T) {
 	// attribution body (the action is trigger-owned); its up section is read first, so the lists below are the version-24
 	// ones.
 	mig24 := readFile(t, "../../migrations/00024_group_member_profiles.sql")
+	// 00025 (OS008) replaces only the reason constraint (+ friendly_address_enabled/disabled) and the attribution body
+	// (the two reasons are trigger-owned organization.policy_changed rows); its up section is read first, so the reason
+	// list is the version-25 one. The other catalog lists keep their 00024 source.
+	mig25 := readFile(t, "../../migrations/00025_friendly_address.sql")
 	all := append(slices.Clone(TriggerActions), CoreActions...)
 	if len(TriggerActions) != 47 || len(CoreActions) != 7 || len(all) != 54 || len(ResourceTypes) != 14 {
 		t.Fatalf("catalog: %d trigger + %d core actions, %d resource types, want 47 + 7 = 54 and 14", len(TriggerActions), len(CoreActions),
@@ -124,7 +128,7 @@ func TestCatalogParity(t *testing.T) {
 	}
 	for name, c := range map[string]struct{ goList, migList []string }{
 		"actions":        {sorted(all), sortedStrings(sqlList(t, mig24, "ADD CONSTRAINT events_action_valid"))},
-		"reasons":        {sorted(Reasons), sortedStrings(sqlList(t, mig24, "ADD CONSTRAINT events_reason_valid"))},
+		"reasons":        {sorted(Reasons), sortedStrings(sqlList(t, mig25, "ADD CONSTRAINT events_reason_valid"))},
 		"operations":     {sorted(Operations), sortedStrings(sqlList(t, mig24, "ADD CONSTRAINT events_operation_valid"))},
 		"outcomes":       {sorted(Outcomes), sortedStrings(sqlList(t, mig, "CONSTRAINT events_outcome_valid"))},
 		"resource types": {sorted(ResourceTypes), sortedStrings(sqlList(t, mig24, "ADD CONSTRAINT events_resource_type_valid"))},
@@ -169,6 +173,24 @@ func TestCatalogParity(t *testing.T) {
 			t.Errorf("%s: 00024 list %v, want the version-23 list plus exactly %v", l.marker, v24, l.plus)
 		}
 	}
+	// The 00025 reason list is the reviewed version-24 source plus exactly the two address shortcut reasons; 00025 leaves
+	// the action, operation, resource-type and trigger-owned constraints alone.
+	{
+		prev, v25 := sortedStrings(sqlList(t, mig24, "ADD CONSTRAINT events_reason_valid")), sortedStrings(sqlList(t, mig25, "ADD CONSTRAINT events_reason_valid"))
+		plus := []string{string(ReasonFriendlyAddressEnabled), string(ReasonFriendlyAddressDisabled)}
+		if want := sortedStrings(append(slices.Clone(prev), plus...)); !slices.Equal(v25, want) {
+			t.Errorf("00025 reason list %v, want the version-24 list plus exactly %v", v25, plus)
+		}
+		for _, marker := range []string{"ADD CONSTRAINT events_action_valid", "ADD CONSTRAINT events_operation_valid",
+			"ADD CONSTRAINT events_resource_type_valid"} {
+			if strings.Contains(mig25, marker) {
+				t.Errorf("00025 unexpectedly replaces %s", marker)
+			}
+		}
+		if v24, v25 := sortedStrings(sqlList(t, mig24, "trig := NEW.action")), sortedStrings(sqlList(t, mig25, "trig := NEW.action")); !slices.Equal(v24, v25) {
+			t.Errorf("00025 trigger-owned list %v, want the version-24 list %v", v25, v24)
+		}
+	}
 	// The 00020 lists were the reviewed version-19 sources (actions and trigger-owned 00019, reasons and operations 00018,
 	// resource types 00016) plus exactly the label values; no value is dropped or reordered away.
 	labelActions := []string{string(LabelCreated), string(LabelUpdated), string(LabelDeleted), string(LabelAssigned), string(LabelUnassigned)}
@@ -207,8 +229,10 @@ func TestCatalogParity(t *testing.T) {
 	// G020: +2 reasons (renamed, visibility_changed), +7 label operations.
 	// G074: +3 reasons (name_changed, avatar_set, avatar_removed), +5 profile operations.
 	// G075: +1 reason (role_label_changed), +2 operations (profile.groups.list, profile.group_label.update).
-	if len(Reasons) != 85 || len(Operations) != 87 {
-		t.Errorf("%d reasons, %d operations: want 85 and 87", len(Reasons), len(Operations))
+	// OS008: +2 reasons (friendly_address_enabled, friendly_address_disabled), no operation (the shortcut reuses
+	// organization.get_policy and organization.set_policy).
+	if len(Reasons) != 87 || len(Operations) != 87 {
+		t.Errorf("%d reasons, %d operations: want 87 and 87", len(Reasons), len(Operations))
 	}
 	// The 00017 lists stay the reviewed version-17 sources the 00018 lists extend (no value dropped).
 	for _, l := range []struct {
