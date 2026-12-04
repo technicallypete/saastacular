@@ -28,7 +28,10 @@ import {
 // session, and a historical "admitted" never derives authority (current membership comes only from core's guards on
 // the ordinary sign-in that follows). Answers are validated against strict shapes with per-endpoint byte bounds;
 // anything outside the contract is "malformed". The invitation token travels only in the one-use join cookie and core's
-// JSON bodies: never in a URL, a Location header, a page title or a log.
+// JSON bodies: never in a URL, a Location header, a page title or a log. OS009 (Plan §4.1): the callback's 202 status
+// invitation_replayed (a verified replay of the same consumer: the enrollment credential only, nothing granted again)
+// lands on /join/status like pending; the 503 refusal acceptance_busy (nothing written, no credential) returns to /join
+// with a retry notice; and the guarded status read's optional closed invitation projection {outcome, access}.
 
 export const ENROLLMENT_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 64 * 1024; // every refusal and any answer without its own bound
@@ -46,7 +49,10 @@ export const REQUEST_ROW_MAX_BYTES = 600;
 export const MANAGED_ROW_MAX_BYTES = 1_900;
 const ENVELOPE_BYTES = 128;
 export const REQUEST_LIST_MAX_BYTES = ENVELOPE_BYTES + (MAX_REQUESTS_PAGE - 1) + MAX_REQUESTS_PAGE * MANAGED_ROW_MAX_BYTES;
-const STATUS_MAX_BYTES = ENVELOPE_BYTES + REQUEST_ROW_MAX_BYTES + 64;
+// OS009 (Plan §4.1): the optional invitation projection ≈ 60 bytes ({"outcome":"accepted","access":"not_current"}
+// with its key and comma), bounded at 96.
+const INVITATION_MAX_BYTES = 96;
+const STATUS_MAX_BYTES = ENVELOPE_BYTES + REQUEST_ROW_MAX_BYTES + 64 + INVITATION_MAX_BYTES;
 const ROW_MAX_BYTES = ENVELOPE_BYTES + MANAGED_ROW_MAX_BYTES;
 const SMALL_MAX_BYTES = 1_024;
 const AUTH_MAX_BYTES = 16 * 1024;
@@ -100,6 +106,7 @@ const AUTH_ERRORS = [
   "unknown_host",
   "enrollment_closed",
   "invitation_mismatch",
+  "acceptance_busy",
 ] as const;
 const API_KNOWN: ReadonlySet<string> = new Set(API_ERRORS);
 const AUTH_KNOWN: ReadonlySet<string> = new Set(AUTH_ERRORS);
@@ -138,7 +145,13 @@ export function requestRowView(r: ManagedRequest): { state: string; actions: Req
 }
 // admitted is the credential's historical admission proof, never membership; member is core's current re-read.
 export type ApplicantStatus = "admitted" | "none" | RequestStatus;
-export type StatusView = { status: ApplicantStatus; request: OwnRequest | null; member: boolean; csrfToken: string };
+// OS009 (Plan §4.1, §4.2): the committed outcome of a Group address invitation, present only when the enrollment
+// credential carries a status continuation (a verified replay of the same consumer). accepted is the committed fact;
+// access says whether the Group access it granted is still current. Never a Group, role, issuer or address.
+export const INVITATION_ACCESS = ["current", "not_current"] as const;
+export type InvitationAccess = (typeof INVITATION_ACCESS)[number];
+export type InvitationContinuation = { outcome: "accepted"; access: InvitationAccess };
+export type StatusView = { status: ApplicantStatus; request: OwnRequest | null; member: boolean; csrfToken: string; invitation?: InvitationContinuation };
 export type Admitted = { outcome: "admitted" | "already_member" };
 export type Policy = { mode: EnrollmentMode; openReady: boolean; historyBasis: string | null };
 export type RequestPage = { requests: ManagedRequest[]; next: string | null };
@@ -157,6 +170,9 @@ export const CALLBACK_STATUSES = [
   "host_changed",
   "denied",
   "approval_revoked",
+  // OS009 (Plan §4.1): the verified replay of an accepted Group address invitation by its own consumer (both access
+  // cases; nothing granted again): the credential lets the status page read the committed outcome.
+  "invitation_replayed",
 ] as const;
 export type CallbackStatus = (typeof CALLBACK_STATUSES)[number];
 export type CallbackReturn = "/" | "/account" | "/join/status";
@@ -324,8 +340,19 @@ export async function publicEnrollment(ctx: RequestContext, origin: string): Pro
 }
 
 const APPLICANT_STATUSES: ReadonlySet<string> = new Set(["admitted", "none", ...REQUEST_STATUSES]);
+const STATUS_KEYS = ["status", "request", "member", "csrf_token"];
 
-// GET /internal/v1/enrollment/status?origin= (own enrollment credential): the reconciliation read.
+// OS009 (Plan §4.1): the optional invitation projection, exactly {outcome: "accepted", access: current | not_current};
+// any other shape, key or value is undefined (the whole answer is then malformed).
+function invitationOf(value: unknown): InvitationContinuation | undefined {
+  if (!isObject(value) || !hasExactly(value, ["outcome", "access"]) || value.outcome !== "accepted") return undefined;
+  const access = value.access;
+  return typeof access === "string" && (INVITATION_ACCESS as readonly string[]).includes(access) ? { outcome: "accepted", access: access as InvitationAccess } : undefined;
+}
+
+// GET /internal/v1/enrollment/status?origin= (own enrollment credential): the reconciliation read. OS009 (Plan §4.1):
+// core adds the one optional key invitation only for a credential carrying a status continuation; without it the key is
+// absent (never null).
 export async function enrollmentStatus(ctx: RequestContext, credential: string, origin: string): Promise<EnrollmentResult<StatusView>> {
   const answer = await call(ctx, {
     method: "GET",
@@ -335,7 +362,8 @@ export async function enrollmentStatus(ctx: RequestContext, credential: string, 
   });
   const b = ok200(answer);
   if (b === undefined) return failure(answer);
-  if (!hasExactly(b, ["status", "request", "member", "csrf_token"])) return { ok: false, error: "malformed" };
+  const withInvitation = Object.hasOwn(b, "invitation");
+  if (!hasExactly(b, withInvitation ? [...STATUS_KEYS, "invitation"] : STATUS_KEYS)) return { ok: false, error: "malformed" };
   const { status, member, csrf_token: csrf } = b;
   const request = b.request === null ? null : ownRequest(b.request);
   if (typeof status !== "string" || !APPLICANT_STATUSES.has(status) || request === undefined || typeof member !== "boolean" || typeof csrf !== "string" || !SECRET.test(csrf)) {
@@ -343,7 +371,13 @@ export async function enrollmentStatus(ctx: RequestContext, credential: string, 
   }
   // none means no request; a request state names the latest request's own state.
   if ((status === "none" && request !== null) || (REQUEST_STATUSES.has(status) && request?.status !== status)) return { ok: false, error: "malformed" };
-  return { ok: true, value: { status: status as ApplicantStatus, request, member, csrfToken: csrf } };
+  const value: StatusView = { status: status as ApplicantStatus, request, member, csrfToken: csrf };
+  if (withInvitation) {
+    const invitation = invitationOf(b.invitation);
+    if (invitation === undefined) return { ok: false, error: "malformed" };
+    value.invitation = invitation;
+  }
+  return { ok: true, value };
 }
 
 // POST /internal/v1/enrollment/request: the applicant's own access request; 200 for a new and an existing pending request.
@@ -599,6 +633,10 @@ export const JOIN_NOTICES: Readonly<Record<string, string>> = {
   host_changed: "This address no longer belongs to the workspace you started joining. Nothing was changed.",
   not_pending: "That request is no longer pending.",
   invitation_mismatch: INVALID_INVITATION,
+  // OS009 (Plan §4.1, §4.2): the verified replay of an accepted Group invitation; the page shows core's committed outcome
+  // below. acceptance_busy: core wrote nothing and issued no credential; opening the link again retries.
+  invitation_replayed: "You opened this invitation again. Nothing new was granted.",
+  acceptance_busy: "Your invitation could not be completed just now. Nothing was changed. Open the invitation link again.",
   abandoned: "You stopped joining. A request you sent stays with the administrators.",
   unknown: "Your last step may or may not have completed. The current state is shown below; check it before trying again.",
   rate_limited: "Too many attempts. Wait a moment and try again.",

@@ -17,10 +17,11 @@ type Props = { kind: ScopeKind; action: `/${string}`; csrfToken: string; candida
 const LIFETIME_LABELS: Readonly<Record<(typeof LIFETIME_HOURS)[number], string>> = { 24: "1 day", 168: "7 days", 720: "30 days" };
 
 // G069 r3 (owner finding): every dropdown is the kit Select through FormSelect, at full field width with the app's
-// solid field boundary. The Group recipient defaults to the first candidate, as the native options did.
-const LIFETIME_OPTIONS = LIFETIME_HOURS.map((h) => ({ value: String(h), label: LIFETIME_LABELS[h] }));
+// solid field boundary. The Group recipient defaults to the first candidate, as the native options did. OS009: the two
+// are shared with the Group address section (address-invitation-form.tsx).
+export const LIFETIME_OPTIONS = LIFETIME_HOURS.map((h) => ({ value: String(h), label: LIFETIME_LABELS[h] }));
 
-function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+export function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
     <div className="grid min-w-0 gap-2">
       <label htmlFor={id} className="font-sans text-sm font-medium text-foreground">

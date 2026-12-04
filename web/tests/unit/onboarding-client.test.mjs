@@ -28,10 +28,12 @@ const CTX = deriveContext(new Headers({ "x-request-id": "req-onboarding-1", trac
 const ENV = { PRODUCT_NAME: "Test Product", PLATFORM_BASE_DOMAIN: "example.test", CUSTOM_DOMAIN_CNAME_TARGET: "edge.example.test", CORE_INTERNAL_URL: CORE };
 
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-// G060 (Plan r0 §4.2, D-9): every Group answer carries self_role, can_manage and management_source.
-const NONE = { self_role: null, can_manage: false, management_source: null };
+// G060 (Plan r0 §4.2, D-9): every Group answer carries self_role, can_manage and management_source. OS009 (Plan r3 §4.1):
+// and the two invite hints can_invite_organization_members and can_invite_by_address.
+const INVITE_NONE = { can_invite_organization_members: false, can_invite_by_address: false };
+const NONE = { self_role: null, can_manage: false, management_source: null, ...INVITE_NONE };
 const G1 = { id: ID(1), name: "Field <Team>", slug: "field-team", business_profile_id: null, complete: false, ...NONE };
-const G2 = { id: ID(2), name: "Ops", slug: "ops", business_profile_id: ID(9), complete: true, self_role: "group_owner", can_manage: true, management_source: "group_role" };
+const G2 = { id: ID(2), name: "Ops", slug: "ops", business_profile_id: ID(9), complete: true, self_role: "group_owner", can_manage: true, management_source: "group_role", ...INVITE_NONE };
 const S3 = { id: ID(3), display_name: "Acme", industry: null, can_select: true, can_update: false };
 const P9 = { id: ID(9), display_name: "Acme", legal_name: null, description: "Line\nbreak", industry: "Tools", website: "https://acme.example" };
 
@@ -148,8 +150,8 @@ describe("answers", () => {
       ok: true,
       value: {
         groups: [
-          { id: ID(1), name: "Field <Team>", slug: "field-team", businessProfileId: null, complete: false, selfRole: null, canManage: false, managementSource: null },
-          { id: ID(2), name: "Ops", slug: "ops", businessProfileId: ID(9), complete: true, selfRole: "group_owner", canManage: true, managementSource: "group_role" },
+          { id: ID(1), name: "Field <Team>", slug: "field-team", businessProfileId: null, complete: false, selfRole: null, canManage: false, managementSource: null, canInviteOrganizationMembers: false, canInviteByAddress: false },
+          { id: ID(2), name: "Ops", slug: "ops", businessProfileId: ID(9), complete: true, selfRole: "group_owner", canManage: true, managementSource: "group_role", canInviteOrganizationMembers: false, canInviteByAddress: false },
         ],
         next: ID(2),
       },
@@ -170,6 +172,36 @@ describe("answers", () => {
       const r = await onb.getGroup(CTX, SECRET, ORIGIN, ID(1));
       assert.equal(r.ok, true, JSON.stringify(hints));
       assert.deepEqual({ selfRole: r.value.selfRole, canManage: r.value.canManage, managementSource: r.value.managementSource }, want);
+    }
+  });
+  it("reads the OS009 invite hints and keeps the address hint on the caller's own Group owner or admin role", async () => {
+    // Plan r3 §4.1, S4, S5: the picker hint may stand alone (an Organization owner or admin with G060 authority); the
+    // address hint needs the caller's own Group owner or admin binding.
+    const good = [
+      [{ self_role: "group_owner", can_manage: true, management_source: "group_role", can_invite_organization_members: true, can_invite_by_address: true }, [true, true]],
+      [{ self_role: "group_admin", can_manage: true, management_source: "group_role", can_invite_organization_members: false, can_invite_by_address: true }, [false, true]],
+      [{ self_role: null, can_manage: true, management_source: "organization_override", can_invite_organization_members: true, can_invite_by_address: false }, [true, false]],
+      [{ self_role: "group_member", can_manage: false, management_source: null, can_invite_organization_members: false, can_invite_by_address: false }, [false, false]],
+    ];
+    for (const [hints, [picker, address]] of good) {
+      reply = () => Response.json({ group: { ...G1, ...hints } });
+      const r = await onb.getGroup(CTX, SECRET, ORIGIN, ID(1));
+      assert.equal(r.ok, true, JSON.stringify(hints));
+      assert.deepEqual([r.value.canInviteOrganizationMembers, r.value.canInviteByAddress], [picker, address], JSON.stringify(hints));
+    }
+    const bad = [
+      { self_role: null, can_manage: true, management_source: "organization_override", can_invite_by_address: true },
+      { self_role: "group_member", can_manage: false, management_source: null, can_invite_by_address: true },
+      { can_invite_organization_members: "true" },
+      { can_invite_by_address: null },
+    ];
+    for (const hints of bad) {
+      reply = () => Response.json({ group: { ...G1, ...hints } });
+      assert.deepEqual(await onb.getGroup(CTX, SECRET, ORIGIN, ID(1)), { ok: false, error: "malformed" }, JSON.stringify(hints));
+    }
+    for (const key of Object.keys(INVITE_NONE)) {
+      reply = () => Response.json({ group: Object.fromEntries(Object.entries(G1).filter(([k]) => k !== key)) });
+      assert.deepEqual(await onb.getGroup(CTX, SECRET, ORIGIN, ID(1)), { ok: false, error: "malformed" }, key);
     }
   });
   it("treats inconsistent or unknown authority hints as malformed", async () => {
@@ -316,7 +348,10 @@ describe("refusals, bounds and transport", () => {
     // Worst-case Go-encoded rows (≤ 6 bytes per code point): a Group row and a profile summary row. G060: the Group row's
     // three hints at their longest and the profile row's two hints.
     const groupHints = ',"self_role":"group_member"'.length + ',"can_manage":false'.length + ',"management_source":"organization_override"'.length;
-    const groupRow = 2 * 36 + 6 * onb.MAX_NAME + onb.MAX_SLUG + 71 + groupHints;
+    // OS009: the two invite hints at their longest (40 + 30) keep the row within the unchanged bound.
+    const inviteHints = ',"can_invite_organization_members":false'.length + ',"can_invite_by_address":false'.length;
+    assert.equal(inviteHints, 70);
+    const groupRow = 2 * 36 + 6 * onb.MAX_NAME + onb.MAX_SLUG + 71 + groupHints + inviteHints;
     const profileRow = 36 + 2 * 6 * onb.PROFILE_MAXIMA.display_name + 45 + ',"can_select":false'.length + ',"can_update":false'.length;
     assert.equal(groupHints, 90);
     assert.ok(groupRow <= onb.GROUP_ROW_MAX_BYTES);

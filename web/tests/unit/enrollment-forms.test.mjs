@@ -211,6 +211,40 @@ describe("GET /auth/callback (enrollment answers)", () => {
     assert.ok(!set.some((c) => c.startsWith("__Host-sid=")));
   });
 
+  // OS009 (Plan §4.1, §4.1.2): the verified replay of an accepted Group address invitation keeps its enrollment
+  // credential like pending and lands on /join/status; the busy acceptance (503, nothing written) sets no credential or
+  // session and returns to /join with the closed retry notice. The join cookie is cleared on both.
+  it("OS009: invitation_replayed lands on /join/status with the credential; acceptance_busy returns to /join and sets nothing", async () => {
+    reply = (url) =>
+      url.endsWith("/internal/v1/auth/callback")
+        ? Response.json({ enrollment: { status: "invitation_replayed", credential: { value: ENROLL, max_age: 1800 } } }, { status: 202 })
+        : Response.json({ kind: "platform", organization_id: ID(7) });
+    const replayed = await callbackRoute.GET(callbackRequest(`__Host-login=${SECRET}; __Host-join=${ID(5)}.${TOKEN}`));
+    assert.equal(replayed.status, 303);
+    assert.equal(replayed.headers.get("location"), "/join/status?status=invitation_replayed");
+    const set = cookies(replayed);
+    assert.ok(set.some((c) => c === `__Host-enroll=${ENROLL}; Path=/; Max-Age=1800; HttpOnly; SameSite=Lax; Secure`));
+    assert.ok(set.some((c) => c.startsWith("__Host-join=; Path=/; Max-Age=0")));
+    assert.ok(!set.some((c) => c.startsWith("__Host-sid=")));
+    assert.ok(!replayed.headers.get("location").includes(ENROLL) && !replayed.headers.get("location").includes(TOKEN));
+
+    reply = (url) =>
+      url.endsWith("/internal/v1/auth/callback") ? Response.json({ error: "acceptance_busy" }, { status: 503 }) : Response.json({ kind: "platform", organization_id: ID(7) });
+    const busy = await callbackRoute.GET(callbackRequest(`__Host-login=${SECRET}; __Host-join=${ID(5)}.${TOKEN}`));
+    assert.equal(busy.status, 303);
+    assert.equal(busy.headers.get("location"), "/join?status=acceptance_busy");
+    assert.deepEqual(cookies(busy).map((c) => c.split(";")[0]), ["__Host-join="]);
+    assert.ok(cookies(busy)[0].includes("Max-Age=0"));
+    // An acceptance_busy carrying anything else is not the closed refusal: the generic sign-in failure.
+    reply = (url) =>
+      url.endsWith("/internal/v1/auth/callback")
+        ? Response.json({ error: "acceptance_busy", field: "retry" }, { status: 503 })
+        : Response.json({ kind: "platform", organization_id: ID(7) });
+    const odd = await callbackRoute.GET(callbackRequest(`__Host-login=${SECRET}`));
+    assert.equal(odd.headers.get("location"), "/sign-in?status=failed");
+    assert.deepEqual(cookies(odd), []);
+  });
+
   // Codex preliminary correction 1: early refusals on a classified non-auth host clear a present one-use join intent;
   // the shared auth host and an unclassified host never read or write a cookie.
   const JOINED = `__Host-login=${SECRET}; __Host-join=${ID(5)}.${TOKEN}`;

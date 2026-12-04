@@ -29,6 +29,15 @@ export default async function GroupMembersPage({ params, searchParams }: { param
     path: `/groups/${id}/members`,
     search,
     back: g.ok ? <TextLink href={`/groups/${id}`}>Back to the Group</TextLink> : <TextLink href="/groups">All Groups</TextLink>,
-    authority: g.ok ? { selfRole: g.value.selfRole, canManage: g.value.canManage, managementSource: g.value.managementSource } : undefined,
+    authority: g.ok
+      ? {
+          selfRole: g.value.selfRole,
+          canManage: g.value.canManage,
+          managementSource: g.value.managementSource,
+          // OS009 (Plan r3 §4.1): core's invite hints choose the picker and the address section (members-view.tsx).
+          canInviteOrganizationMembers: g.value.canInviteOrganizationMembers,
+          canInviteByAddress: g.value.canInviteByAddress,
+        }
+      : undefined,
   });
 }

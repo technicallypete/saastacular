@@ -20,12 +20,15 @@ import {
   type MembershipResult,
   type SelfMember,
 } from "@/lib/membership-client";
+import { groupRoster } from "@/lib/group-roster-client";
 import type { GroupView, OnboardingError } from "@/lib/onboarding-client";
 
+import { AddressInvitationForm } from "./address-invitation-form";
 import { InvitationForm } from "./invitation-form";
 import { InvitationList } from "./invitation-list";
 import { MemberTable } from "./member-table";
 import { SelfCard, TransferForm } from "./ownership-forms";
+import { RosterView } from "./roster-view";
 
 // G019 (Plan r1 §1.6; r2 addendum §7): the shared body of the Organization and Group members pages. It reads the
 // caller's own membership first and renders the self card for every member; only when core's can_manage hint is true
@@ -40,11 +43,16 @@ import { SelfCard, TransferForm } from "./ownership-forms";
 // foreign and unreadable Groups keep the fixed 404 (the page's Group read).
 // G075 (Plan r2 §3.7, C10; Q7): on a Group the member table's name links carry that Group's id as the profile page's
 // selected-Group context; on the Organization they carry none (Organization-only).
+// OS009 (Plan r3 §4.2, S4, S5, S10, S17; binding r1 E1): on a Group the invite sections follow core's two invite hints
+// from the Group read: the candidate directory is read and the picker shown only with can_invite_organization_members;
+// the address section is shown only with can_invite_by_address; neither hint shows no invite form and no wording about
+// it. A current Group member who does not administer its members sees core's read-only roster (roster-view.tsx) in place
+// of the old "Only the administrators" sentence; the Organization page keeps that sentence and reads no roster.
 
 type Ready = Extract<OnboardingRequest, { ready: true }>;
 type Search = Record<string, string | string[] | undefined>;
 // The G060 display hints of the Group read (onboarding-client GroupView).
-export type GroupAuthorityHints = Pick<GroupView, "selfRole" | "canManage" | "managementSource">;
+export type GroupAuthorityHints = Pick<GroupView, "selfRole" | "canManage" | "managementSource" | "canInviteOrganizationMembers" | "canInviteByAddress">;
 
 export const OVERRIDE_ADMIN_NOTICE =
   "You administer this Group's members through the Organization setting Group administration by Organization staff. You are not a member of this Group.";
@@ -123,7 +131,16 @@ export async function membersView({ r, scope, title, where, path, search, back, 
   const viaOverride = scope.kind === "group" && authority?.managementSource === "organization_override";
   const action: `/${string}` = `${path}/action`;
   const message = status !== undefined && Object.hasOwn(ACTION_STATUS, status) ? ACTION_STATUS[status] : undefined;
+  // OS009: the Group invite hints (display only; core re-decides every issue). The Organization page has no hints and
+  // keeps its single invite form.
+  const picker = scope.kind === "organization" || authority?.canInviteOrganizationMembers === true;
+  const byAddress = scope.kind === "group" && authority?.canInviteByAddress === true;
   let admin: ReactNode = null;
+  let roster: ReactNode = null;
+  if (!administers && member !== undefined && scope.kind === "group") {
+    const page = await groupRoster(r.lookup(), r.credential, r.origin, scope.groupId, { after: cursor(search, "after") });
+    roster = <RosterView result={page} path={path} />;
+  }
   if (administers) {
     // Ownership actions are own-only in core: only an actual owner reads the owner candidates.
     const owner = member !== undefined && member.role === ROLES[scope.kind].owner;
@@ -137,7 +154,7 @@ export async function membersView({ r, scope, title, where, path, search, back, 
             after: cursor(search, OWNER_CANDIDATE_CURSOR),
           })
         : undefined,
-      scope.kind === "group" ? invitationCandidates(r.lookup(), r.credential, r.origin, scope.groupId, { after: cursor(search, "candidates_after") }) : undefined,
+      scope.kind === "group" && picker ? invitationCandidates(r.lookup(), r.credential, r.origin, scope.groupId, { after: cursor(search, "candidates_after") }) : undefined,
     ]);
     const cand = candidates !== undefined && candidates.ok ? candidates.value : undefined;
     const unavailable = (what: string) => <StatusMessage message={`The ${what} cannot be shown right now.`} className="mt-8" />;
@@ -179,7 +196,7 @@ export async function membersView({ r, scope, title, where, path, search, back, 
         ) : (
           unavailable("invitation list")
         )}
-        {candidates !== undefined && !candidates.ok ? (
+        {!picker ? null : candidates !== undefined && !candidates.ok ? (
           unavailable("list of workspace members to invite")
         ) : (
           <InvitationForm
@@ -190,6 +207,7 @@ export async function membersView({ r, scope, title, where, path, search, back, 
             candidatesNext={cand === undefined || cand.next === null ? undefined : `${path}?candidates_after=${cand.next}`}
           />
         )}
+        {byAddress ? <AddressInvitationForm action={action} csrfToken={r.csrfToken} /> : null}
         {owners === undefined ? null : owners.ok ? (
           <TransferForm
             kind={scope.kind}
@@ -223,7 +241,7 @@ export async function membersView({ r, scope, title, where, path, search, back, 
         </Text>
       ) : null}
       {admin}
-      {administers ? null : <Text className="mt-10">Only the administrators of {where} can see and manage its members.</Text>}
+      {administers ? null : roster !== null ? roster : <Text className="mt-10">Only the administrators of {where} can see and manage its members.</Text>}
       {staff && staffLinks !== undefined ? <div className="mt-12">{staffLinks}</div> : null}
       {back === undefined ? null : <div className="mt-12">{back}</div>}
     </Section>,

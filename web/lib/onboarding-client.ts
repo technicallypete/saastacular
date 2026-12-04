@@ -33,7 +33,9 @@ export const PAGE_SIZE = 50; // the web page size (Plan r5 §1.5)
 // G060 (Plan r0 §4.2, D-9; r1 C2): a Group row gains self_role, can_manage and management_source — at most
 // `,"self_role":"group_member"` (27), `,"can_manage":false` (19) and `,"management_source":"organization_override"` (44),
 // 90 bytes — so 1,496 ≤ 1,600 (100 bytes of margin kept); a profile summary row gains `,"can_select":false` (19) and
-// `,"can_update":false` (19): 3,179 ≤ 3,200.
+// `,"can_update":false` (19): 3,179 ≤ 3,200. OS009 (Plan r3 §4.1): a Group row gains
+// `,"can_invite_organization_members":false` (40) and `,"can_invite_by_address":false` (30): 1,566 ≤ 1,600, so the
+// bound is unchanged.
 export const GROUP_ROW_MAX_BYTES = 1_600;
 export const PROFILE_ROW_MAX_BYTES = 3_200;
 const ENVELOPE_BYTES = 128;
@@ -79,7 +81,12 @@ export type OnboardingResult<T> = { ok: true; value: T } | { ok: false; error: O
 // explicit Group role (null without a binding: an Organization role or the management override is never a self
 // membership); canManage is core's decision of group.manage_members on the same facts and managementSource says which
 // path allowed it ("group_role": the caller's own Group owner or admin role; "organization_override": the owner-set
-// Organization setting; null: no management). The hints only choose what a page offers; core re-decides every request.
+// Organization setting; null: no management). OS009 (Plan r3 §4.1, S4, S5): canInviteOrganizationMembers is core's
+// decision of the picker authority (an Organization owner or admin who also has G060 authority over the Group); without
+// it the members page reads no candidate directory. canInviteByAddress is core's decision of the address sponsor
+// authority (the caller's own Group owner or admin binding plus current Organization membership, never the override
+// alone); without it the page offers no address invitation. The hints only choose what a page offers; core re-decides
+// every request.
 export type GroupRole = "group_owner" | "group_admin" | "group_member";
 export type ManagementSource = "group_role" | "organization_override";
 export type GroupView = {
@@ -91,6 +98,8 @@ export type GroupView = {
   selfRole: GroupRole | null;
   canManage: boolean;
   managementSource: ManagementSource | null;
+  canInviteOrganizationMembers: boolean;
+  canInviteByAddress: boolean;
 };
 export type GroupPage = { groups: GroupView[]; next: string | null };
 // G060 (r1 C2): the listing is a metadata read; canSelect (select_for_onboarding) and canUpdate (profile.update) are
@@ -195,12 +204,26 @@ function failure(answer: Answer): { ok: false; error: OnboardingError; field?: s
   return { ok: false, error: "malformed" };
 }
 
-const GROUP_KEYS = ["id", "name", "slug", "business_profile_id", "complete", "self_role", "can_manage", "management_source"];
+// OS009: the Group answer's exact key set includes the two invite hints (required strict booleans).
+const GROUP_KEYS = [
+  "id",
+  "name",
+  "slug",
+  "business_profile_id",
+  "complete",
+  "self_role",
+  "can_manage",
+  "management_source",
+  "can_invite_organization_members",
+  "can_invite_by_address",
+];
 const GROUP_ROLES: ReadonlySet<string> = new Set(["group_owner", "group_admin", "group_member"]);
 
 function group(value: unknown): GroupView | undefined {
   if (!isObject(value) || !hasExactly(value, GROUP_KEYS)) return undefined;
   const { id, name, slug, business_profile_id: profile, complete, self_role: role, can_manage: canManage, management_source: source } = value;
+  const { can_invite_organization_members: canInviteOrganizationMembers, can_invite_by_address: canInviteByAddress } = value;
+  if (typeof canInviteOrganizationMembers !== "boolean" || typeof canInviteByAddress !== "boolean") return undefined;
   if (typeof id !== "string" || !UUID.test(id) || !text(name, MAX_NAME) || typeof slug !== "string" || !SLUG.test(slug)) return undefined;
   if (!(profile === null || (typeof profile === "string" && UUID.test(profile)))) return undefined;
   // Completion is derived from the association (D-2): complete exactly when a profile is attached.
@@ -213,7 +236,20 @@ function group(value: unknown): GroupView | undefined {
   if (canManage !== (source !== null) || (source === "group_role") !== (canManage && manager) || (source === "organization_override" && manager)) {
     return undefined;
   }
-  return { id, name, slug, businessProfileId: profile, complete, selfRole: role as GroupRole | null, canManage, managementSource: source };
+  // OS009: the address authority rests on the caller's own Group owner or admin binding, so core's hints must agree.
+  if (canInviteByAddress && !manager) return undefined;
+  return {
+    id,
+    name,
+    slug,
+    businessProfileId: profile,
+    complete,
+    selfRole: role as GroupRole | null,
+    canManage,
+    managementSource: source,
+    canInviteOrganizationMembers,
+    canInviteByAddress,
+  };
 }
 
 function summary(value: unknown): ProfileSummary | undefined {

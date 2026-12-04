@@ -79,6 +79,8 @@ const CALLBACK_ERRORS = [
   "invitation_mismatch",
   "signup_user_mismatch",
   "rate_limited",
+  // OS009 (Plan §4.1): a Group address invitation's acceptance could not commit; 503, nothing written, no credential.
+  "acceptance_busy",
 ] as const;
 const CALLBACK_KNOWN: ReadonlySet<string> = new Set(CALLBACK_ERRORS);
 
