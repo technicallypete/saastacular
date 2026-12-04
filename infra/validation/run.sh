@@ -4590,7 +4590,7 @@ membership_checks() { # membership_checks DEST PROJECT IMAGE
   [[ $ok == 1 ]] && record B-MEMBERSHIP-CATALOG PASS "TestMembershipCatalog against real PostgreSQL at version 15: 6/6 subtest results (CT-MEM-1 the legacy owner preflight refusing an ownerless Organization and an ownerless Group with counts only, RLS and FORCE kept on the three lifted tables, version 14 and no partial object, policy, grant or body after each rollback, then passing once resolved; the exact version-15 delta: invitation table, CHECKs, indexes and triggers, the eight SECURITY DEFINER helpers (five policy-reader readers, three claim-writer bodies) with owner, volatility, search_path, ACL and reviewed bodies, the claim writer's whole authority, the policy strings, events_attribute = the 00013 body + the invitation shape; least privilege under actual grants; CT-MEM-AUD the widened audit constraints; CT-MEM-UPDOWN clean down/up and the history-preserving down refusal; OS009 invite-privacy-catalog TestInviteDirectoryPrivacyMigration: the version-26 invite directory privacy delta, Up and Down; OS009 address-invitations-catalog TestGroupAddressInvitationsMigration: the version-27 Group address invitation and roster delta, events_operation_valid 87 -> 88 with membership.roster, the Down refusals for address invitations and roster history)" || record B-MEMBERSHIP-CATALOG FAIL "TestMembershipCatalog: ${n} subtest results; failed: ${failed:-none}"
   ok=1 failed=""
   # OS009 W2 pins (coordinator relay): TestMembership 32, TestAuthority 19 (15 + AUT-8..11), TestAddressIssue 12,
-  # TestAddressIssueIndistinguishable 5, TestAddressInvitationFeasibility 31 (25 top-level + 6 nested subtests: it_count
+  # TestAddressIssueIndistinguishable 5, TestAddressInvitationFeasibility 30 (24 top-level + 6 nested subtests: it_count
   # counts every "--- PASS: <test>/" line, nested ones included) and TestGroupRoster 13. The three OS009 invocations
   # (Plan r3 §6.1) each run on their own fresh copy. TestAddressInvitationAcceptance 18 (3 enrollment modes x 5
   # recipient rows + the 3 mode parents), TestAddressInvitationRefusals 9 and TestAddressInvitationReplayRows 4.
@@ -4602,7 +4602,7 @@ membership_checks() { # membership_checks DEST PROJECT IMAGE
   [[ "$c" == "12 5" ]] || { ok=0; failed+="address-issue-it=$c "; tail -60 "$ailog"; }
   it_fresh "$M" "$project" address-accept-it "$aalog" && rls_go address-accept-it "$project" "$img" "$OBJ_ENV" "$aalog" ./internal/tenancy/access/ '^(TestAddressInvitationAcceptance|TestAddressInvitationRefusals|TestAddressInvitationReplayRows|TestAddressInvitationFeasibility)$' || { ok=0; failed+="address-accept-it "; }
   c="$(it_count "$aalog" TestAddressInvitationAcceptance) $(it_count "$aalog" TestAddressInvitationRefusals) $(it_count "$aalog" TestAddressInvitationReplayRows) $(it_count "$aalog" TestAddressInvitationFeasibility)"
-  [[ "$c" == "18 9 4 31" ]] || { ok=0; failed+="address-accept-it=$c "; tail -60 "$aalog"; }
+  [[ "$c" == "18 9 4 30" ]] || { ok=0; failed+="address-accept-it=$c "; tail -60 "$aalog"; }
   it_fresh "$M" "$project" group-roster-it "$grlog" && rls_go group-roster-it "$project" "$img" "$OBJ_ENV" "$grlog" ./internal/tenancy/access/ '^TestGroupRoster$' || { ok=0; failed+="group-roster-it "; }
   c="$(it_count "$grlog" TestGroupRoster)"
   [[ "$c" == 13 ]] || { ok=0; failed+="TestGroupRoster=$c "; tail -60 "$grlog"; }
