@@ -4592,8 +4592,8 @@ membership_checks() { # membership_checks DEST PROJECT IMAGE
   # OS009 W2 pins (coordinator relay): TestMembership 32, TestAuthority 19 (15 + AUT-8..11), TestAddressIssue 12,
   # TestAddressIssueIndistinguishable 5, TestAddressInvitationFeasibility 31 (25 top-level + 6 nested subtests: it_count
   # counts every "--- PASS: <test>/" line, nested ones included) and TestGroupRoster 13. The three OS009 invocations
-  # (Plan r3 §6.1) each run on their own fresh copy. TODO(OS009 W3 pins): OS009_PIN_AA, OS009_PIN_AR and OS009_PIN_ARP
-  # fail closed until W3 reports.
+  # (Plan r3 §6.1) each run on their own fresh copy. TestAddressInvitationAcceptance 18 (3 enrollment modes x 5
+  # recipient rows + the 3 mode parents), TestAddressInvitationRefusals 9 and TestAddressInvitationReplayRows 4.
   it_fresh "$M" "$project" membership-it "$mlog" && rls_go membership-it "$project" "$img" "$OBJ_ENV" "$mlog" ./internal/tenancy/access/ '^(TestMembership|TestAuthority)$' || { ok=0; failed+="membership-it "; }
   n="$(it_count "$mlog" TestMembership)"; a="$(it_count "$mlog" TestAuthority)"
   [[ "$n" == 32 && "$a" == 19 ]] || { ok=0; failed+="TestMembership=$n TestAuthority=$a "; tail -60 "$mlog"; }
@@ -4602,7 +4602,7 @@ membership_checks() { # membership_checks DEST PROJECT IMAGE
   [[ "$c" == "12 5" ]] || { ok=0; failed+="address-issue-it=$c "; tail -60 "$ailog"; }
   it_fresh "$M" "$project" address-accept-it "$aalog" && rls_go address-accept-it "$project" "$img" "$OBJ_ENV" "$aalog" ./internal/tenancy/access/ '^(TestAddressInvitationAcceptance|TestAddressInvitationRefusals|TestAddressInvitationReplayRows|TestAddressInvitationFeasibility)$' || { ok=0; failed+="address-accept-it "; }
   c="$(it_count "$aalog" TestAddressInvitationAcceptance) $(it_count "$aalog" TestAddressInvitationRefusals) $(it_count "$aalog" TestAddressInvitationReplayRows) $(it_count "$aalog" TestAddressInvitationFeasibility)"
-  [[ "$c" == "OS009_PIN_AA OS009_PIN_AR OS009_PIN_ARP 31" ]] || { ok=0; failed+="address-accept-it=$c "; tail -60 "$aalog"; }
+  [[ "$c" == "18 9 4 31" ]] || { ok=0; failed+="address-accept-it=$c "; tail -60 "$aalog"; }
   it_fresh "$M" "$project" group-roster-it "$grlog" && rls_go group-roster-it "$project" "$img" "$OBJ_ENV" "$grlog" ./internal/tenancy/access/ '^TestGroupRoster$' || { ok=0; failed+="group-roster-it "; }
   c="$(it_count "$grlog" TestGroupRoster)"
   [[ "$c" == 13 ]] || { ok=0; failed+="TestGroupRoster=$c "; tail -60 "$grlog"; }
