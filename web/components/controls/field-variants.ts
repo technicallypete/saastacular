@@ -97,10 +97,10 @@ export const FIELD_LABEL = "mb-1.5 block font-sans text-[13px] leading-[1.5] fon
 // (not a flex gap, which would add to the 6px).
 export const FIELD_HINT = "m-0 mt-1.5 font-sans text-xs leading-[1.5] font-normal text-muted-foreground";
 
-// OS005 (Plan r5): the field's error line (12px, destructive token) 6px under the field, linked by aria-describedby and
-// the field's aria-invalid, and the bordered native <select> of a GET filter (controls/label-filter.tsx: one FIELD-shaped
-// select that still works with script off; its width follows its options, capped by the row). The select adds
-// FIELD_NATIVE_SELECT after FIELD.plain through cn (tailwind-merge replaces FIELD.plain's w-full).
+// The field's error line (12px, destructive token) 6px under the field, linked by aria-describedby and the field's
+// aria-invalid, and the bordered native <select> of a GET filter (one FIELD-shaped select that still works with script
+// off; its width follows its options, capped by the row). The select adds FIELD_NATIVE_SELECT after FIELD.plain through
+// cn (tailwind-merge replaces FIELD.plain's w-full).
 export const FIELD_ERROR = "m-0 mt-1.5 font-sans text-xs leading-[1.5] font-normal text-destructive";
 export const FIELD_NATIVE_SELECT = "w-auto max-w-full cursor-pointer pr-8";
 
