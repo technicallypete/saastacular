@@ -5,7 +5,7 @@ import { MEMBERS_SUBTITLE, membersView } from "@/components/membership/members-v
 import { onboardingRequest, type SearchParams } from "@/components/onboarding/onboarding-frame";
 import { TextLink } from "@/components/vestive/typography";
 import { runtimeConfig } from "@/lib/config";
-import { readNav, settingsBack } from "@/lib/settings-model";
+import { readNav, settingsBack, withNav } from "@/lib/settings-model";
 
 // G019 (Plan r1 §1.6; r2 addendum §7): the Organization members page. Every member sees their own membership card
 // (role, Leave, the last-owner notice); administrators also see the members, pending invitations, the Invite form and,
@@ -45,6 +45,9 @@ export default async function OrganizationMembersPage({ searchParams }: { search
     path: "/organization/members",
     search,
     subtitle: MEMBERS_SUBTITLE,
+    // OS005 L4m1: the owner's Transfer ownership entry carries the Settings hint (the Transfer page carries it to Back,
+    // Cancel and candidate paging), as organization/members/transfer/page.tsx reads it.
+    transferHref: withNav("/organization/members/transfer", nav, "organization-members") as `/${string}`,
     // G060 (Plan r0 §1.6): the Group-administration setting, linked for Organization owners and admins only.
     // G020 (Plan r2 §1.5): the Organization's labels, for the same audience.
     staffLinks: (

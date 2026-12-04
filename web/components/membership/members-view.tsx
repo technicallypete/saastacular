@@ -12,9 +12,6 @@ import {
   isId,
   listInvitations,
   listMembers,
-  OWNER_CANDIDATE_CURSOR,
-  OWNER_CANDIDATE_PAGE,
-  ownerCandidatesNext,
   ROLES,
   selfMembership,
   type MemberScope,
@@ -30,7 +27,7 @@ import { ButtonLink } from "@/components/controls/button-link";
 import { InvitationList } from "./invitation-list";
 import { MemberTable } from "./member-table";
 import { InviteAnchorRedirect, PendingArrival } from "./members-arrival";
-import { SelfCard, TransferForm } from "./ownership-forms";
+import { SelfCard } from "./ownership-forms";
 import { RosterView } from "./roster-view";
 
 // G019 (Plan r1 §1.6; r2 addendum §7): the shared body of the Organization and Group members pages. It reads the
@@ -55,8 +52,12 @@ import { RosterView } from "./roster-view";
 // shared Settings column under the page's settings-level bar (drawn by the page): the application-scale title, the
 // one-line subtitle, then for administrators a segmented "Members · n | Pending invitations · n" jump (in-page anchors to
 // the two collections; both stay listed, so no read, cursor or route changes) over one directory frame holding the member
-// rows (row "…" menus) and the invitation rows (inline Revoke). The invite and transfer forms stay where they were, below
-// the directory. Every read, hint, guard, form action, field and test id above is unchanged.
+// rows (row "…" menus) and the invitation rows (inline Revoke). The Invite entry stays below the directory. Every read,
+// hint, guard, form action, field and test id above is unchanged.
+// OS005 L4m1 (Plan r5 §5.1 Transfer, §5.2): an actual owner administering the scope no longer gets the inline Transfer
+// form here. The self card carries the owner's Transfer ownership entry (transfer-entry, transfer-open) to the dedicated
+// Transfer view (Group: `${path}/transfer`; Organization: the page's transferHref, carrying the Settings hint), which
+// makes the owner-candidate read itself; this page no longer reads the owner candidates. Non-owners see no entry.
 
 type Ready = Extract<OnboardingRequest, { ready: true }>;
 type Search = Record<string, string | string[] | undefined>;
@@ -107,9 +108,12 @@ type Props = {
   staffLinks?: ReactNode;
   // OS005 L4i: the one-sentence description under the title, composed by the page.
   subtitle?: string;
+  // OS005 L4m1: the owner's Transfer ownership page; defaults to `${path}/transfer` (the Organization page passes its own,
+  // carrying the Settings hint). Drawn only for an actual owner administering the scope.
+  transferHref?: `/${string}`;
 };
 
-export async function membersView({ r, scope, title, where, path, search, back, authority, staffLinks, subtitle }: Props): Promise<ReactNode> {
+export async function membersView({ r, scope, title, where, path, search, back, authority, staffLinks, subtitle, transferHref }: Props): Promise<ReactNode> {
   const status = param(search.status);
   // G060: no own-membership read without an actual Group role (an override is never a self membership).
   const nonMember = scope.kind === "group" && authority !== undefined && authority.selfRole === null;
@@ -170,22 +174,16 @@ export async function membersView({ r, scope, title, where, path, search, back, 
     const page = await groupRoster(r.lookup(), r.credential, r.origin, scope.groupId, { after: cursor(search, "after") });
     roster = <RosterView result={page} path={path} />;
   }
+  // Ownership actions are own-only in core: only an actual owner administering the scope gets the Transfer entry (the
+  // Transfer view reads the owner candidates; core re-decides the read and the POST).
+  const owner = administers && member !== undefined && member.role === ROLES[scope.kind].owner;
   if (administers) {
-    // Ownership actions are own-only in core: only an actual owner reads the owner candidates.
-    const owner = member !== undefined && member.role === ROLES[scope.kind].owner;
     const membersAfter = cursor(search, "after");
     const invitationsAfter = cursor(search, "invitations_after");
     // OS005 L4j2: the Group invitation candidates are read by the dedicated Invite view (members/invite), not here.
-    const [members, invitations, owners] = await Promise.all([
+    const [members, invitations] = await Promise.all([
       listMembers(r.lookup(), r.credential, r.origin, scope, { after: membersAfter }),
       listInvitations(r.lookup(), r.credential, r.origin, scope, { after: invitationsAfter }),
-      owner
-        ? listMembers(r.lookup(), r.credential, r.origin, scope, {
-            ownerCandidates: true,
-            limit: OWNER_CANDIDATE_PAGE,
-            after: cursor(search, OWNER_CANDIDATE_CURSOR),
-          })
-        : undefined,
     ]);
     const unavailable = (what: string, className?: string) => <StatusMessage message={`The ${what} cannot be shown right now.`} className={className} />;
     // A count is shown only for a complete first page (no cursor requested, no next page); otherwise the bare label. The
@@ -254,18 +252,6 @@ export async function membersView({ r, scope, title, where, path, search, back, 
             <InviteAnchorRedirect href={`${path}/invite`} />
           </div>
         ) : null}
-        {owners === undefined ? null : owners.ok ? (
-          <TransferForm
-            kind={scope.kind}
-            action={action}
-            csrfToken={r.csrfToken}
-            candidates={owners.value.members}
-            candidatesNext={ownerCandidatesNext(path, owners.value.next)}
-            laterPage={cursor(search, OWNER_CANDIDATE_CURSOR) !== undefined ? `${path}#transfer-title` : undefined}
-          />
-        ) : (
-          unavailable("owner candidates")
-        )}
       </>
     );
   }
@@ -279,7 +265,14 @@ export async function membersView({ r, scope, title, where, path, search, back, 
           {OVERRIDE_ADMIN_NOTICE}
         </Text>
       ) : (
-        <SelfCard kind={scope.kind} action={action} csrfToken={r.csrfToken} self={member} where={where} />
+        <SelfCard
+          kind={scope.kind}
+          action={action}
+          csrfToken={r.csrfToken}
+          self={member}
+          where={where}
+          transferHref={owner ? (transferHref ?? `${path}/transfer`) : undefined}
+        />
       )}
       {member !== undefined && administers && viaOverride ? (
         <Text className="m-0" data-testid="override-admin-member-notice">
