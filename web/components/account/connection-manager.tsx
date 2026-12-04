@@ -1,14 +1,34 @@
-import { RULED_GRID_REFLOW } from "@/components/account/ruled-grid-reflow";
+import { CircleAlert } from "lucide-react";
+
 import { StatusMessage } from "@/components/account/status-message";
 import { ButtonLink } from "@/components/controls/button-link";
+import { FIELD } from "@/components/controls/field-variants";
 import { PendingSubmit } from "@/components/controls/pending-submit";
+import { PageHeading } from "@/components/layout/page-heading";
+import { PAGE_COLUMN } from "@/components/layout/surfaces";
+import {
+  D31_BADGE,
+  D31_BADGE_TONE,
+  D31_CARD,
+  D31_CARD_TITLE,
+  D31_FIELDS,
+  D31_H2,
+  D31_HINT,
+  D31_LINK,
+  D31_LIST,
+  D31_NOTE,
+  D31_NOTE_BOX,
+  D31_NOTE_TONE,
+  D31_PILL,
+  D31_PILL_PRIMARY,
+} from "@/components/settings/draft-face";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { RuledGrid, Section } from "@/components/vestive/layout";
-import { Heading, Kicker, Text } from "@/components/vestive/typography";
+import { Section } from "@/components/vestive/layout";
 import { isListCursor, listConnections, type ConnectionList, type ConnectionView, type McpResult, type ReturnTarget } from "@/lib/mcp-client";
 import type { RequestContext } from "@/lib/request-context";
+import { cn } from "@/lib/utils";
 
 // G063 (Plan r1 §5.1): the one shared, server-rendered MCP connection manager, embedded in My Account (/account, through
 // AccountSections) and in the compatibility page (/connections/mcp). It lists the signed-in member's own live
@@ -18,6 +38,10 @@ import type { RequestContext } from "@/lib/request-context";
 // closed return_to of its page. It makes at most one core call (the list) and reduces every failure to a closed state
 // rendered inside its own section, so a failed list never breaks the rest of the embedding page. No cookie access, no client
 // component of its own and nothing read from the request is reflected: status notices come from a closed table.
+// OS005 L4f (Plan r5 §3.4; presentation only): the frames' A-MCP face. The list is a bordered card of hairline rows, the
+// create form a panel card, notices the frames' notes; the compatibility page draws the Settings-page column itself and
+// on My Account the manager sits in the account page's column. Every server call, form, action, field, hidden input,
+// anchor and test ID is unchanged.
 
 export type ManagerPage = ReturnTarget;
 
@@ -73,107 +97,132 @@ export type ConnectionManagerProps = {
   preloaded?: McpResult<ConnectionList>;
 };
 
+// OS005 L4f (DESIGN R27): the Settings-page column (form width, 720px between the gutters), with the frames' 14px rhythm
+// between its parts, on the kit Section so the shell's page-top offset applies.
+const SETTINGS_PAGE_COLUMN = `flex min-w-0 flex-col gap-3.5 ${PAGE_COLUMN.form}`;
+
+// The bad note face (the frame's .note .n-bad): the tone border and a leading icon coloured through the kit Alert's own
+// child svg variant.
+const BAD_NOTE = cn(D31_NOTE_BOX, D31_NOTE_TONE.bad.box, "text-foreground *:[svg]:text-(color:--d31-note-bad)");
+
 // A closed message in a polite status region inside the section (distinct test ids, so the page's own status message
-// stays unique): the kit Alert with the status role, as StatusMessage.
+// stays unique): the kit Alert with the status role, as StatusMessage. Each is an unavailable or refused answer, so the
+// bad note.
 function SectionNotice({ testId, message }: { testId: string; message: string }) {
   return (
-    <Alert role="status" data-testid={testId} className="mt-10">
-      <AlertDescription>{message}</AlertDescription>
+    <Alert role="status" data-testid={testId} className={BAD_NOTE}>
+      <CircleAlert aria-hidden="true" className={D31_NOTE_TONE.bad.icon} />
+      <AlertDescription className="text-foreground">{message}</AlertDescription>
     </Alert>
   );
 }
 
+// The list's footer line: the paging links as gold text links.
 function Pages({ page, paged, nextCursor }: { page: ManagerPage; paged: boolean; nextCursor: string | null }) {
   if (!paged && nextCursor === null) return null;
   const p = PAGES[page];
   return (
-    <nav aria-label="Connection pages" className="mt-12 flex flex-wrap gap-6">
+    <nav aria-label="Connection pages" className={`${D31_NOTE} flex flex-wrap items-center gap-x-4 gap-y-1 px-0.5`}>
       {paged ? (
-        <ButtonLink href={p.newest} data-testid="mcp-page-newest" variant="outline">
+        <a href={p.newest} data-testid="mcp-page-newest" className={D31_LINK}>
           Newest connections
-        </ButtonLink>
+        </a>
       ) : null}
       {nextCursor !== null ? (
-        <ButtonLink href={p.older(nextCursor)} data-testid="mcp-page-older" variant="outline">
+        <a href={p.older(nextCursor)} data-testid="mcp-page-older" className={D31_LINK}>
           Older connections
-        </ButtonLink>
+        </a>
       ) : null}
     </nav>
   );
 }
 
-function Connection({ c, csrfToken, page }: { c: ConnectionView; csrfToken: string; page: ManagerPage }) {
+// One row's rename form (unchanged fields, hidden inputs, test ID and Save name submit).
+function RenameForm({ c, csrfToken, page }: { c: ConnectionView; csrfToken: string; page: ManagerPage }) {
   const nameId = `mcp-name-input-${c.connectionId}`;
   const hintId = `mcp-name-hint-${c.connectionId}`;
   return (
-    <li data-testid="mcp-connection" data-state={c.state} className="flex flex-col gap-6">
-      {/* The friendly name is presentation metadata only, shown as text exactly as stored (casing kept). */}
-      <Heading level={3} as={page === "connections" ? "h2" : "h3"} data-testid="mcp-name" className="normal-case [overflow-wrap:anywhere]">
-        {c.displayName ?? "Unnamed connection"}
-      </Heading>
-      <dl className="grid gap-4 font-sans text-sm text-foreground/80">
-        <div>
-          <dt className="text-muted-foreground">Connection URL</dt>
-          <dd data-testid="mcp-url" className="m-0 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
-            {c.url}
-          </dd>
+    <form method="post" action="/connections/mcp/rename" className="flex min-w-0 max-w-xl flex-1 flex-wrap items-end gap-2.5" data-testid="mcp-rename-form">
+      <input type="hidden" name="csrf_token" value={csrfToken} />
+      <input type="hidden" name="connection_id" value={c.connectionId} />
+      <input type="hidden" name="return_to" value={page} />
+      <Field className="min-w-[12rem] flex-1">
+        <FieldLabel htmlFor={nameId}>Name</FieldLabel>
+        <FieldDescription id={hintId}>Up to 80 characters; leave empty to remove the name.</FieldDescription>
+        {/* No maxLength: core validates code points, and a UTF-16 maxLength would refuse valid names. */}
+        <Input
+          id={nameId}
+          className={FIELD.input}
+          name="display_name"
+          type="text"
+          defaultValue={c.displayName ?? ""}
+          placeholder="e.g. Work laptop assistant"
+          autoComplete="off"
+          spellCheck={false}
+          aria-describedby={hintId}
+        />
+      </Field>
+      <PendingSubmit label="Save name" pendingLabel="Saving…" variant="outline" className={D31_PILL} />
+    </form>
+  );
+}
+
+// One compact hairline row of the connection list (frame .li): the name and its real facts as muted 12px lines on the
+// left (the connection URL exactly as before, the bound client, the address, created and activated times), and on the
+// right the status chip and "Revoke" as a gold text link (44px target on phones; its accessible name stays "Revoke this
+// connection"). The rename form stays inline below. Every form, field, hidden input and test ID is unchanged.
+function Connection({ c, csrfToken, page }: { c: ConnectionView; csrfToken: string; page: ManagerPage }) {
+  const Name = page === "connections" ? "h2" : "h3";
+  const target = "inline-flex min-h-11 items-center sm:min-h-0";
+  return (
+    <li data-testid="mcp-connection" data-state={c.state} className="flex min-w-0 flex-col gap-2.5 px-[18px] py-3.5">
+      <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2">
+        <div className="flex min-w-[12rem] flex-1 flex-col gap-1">
+          {/* The friendly name is presentation metadata only, shown as text exactly as stored (casing kept). */}
+          <Name data-testid="mcp-name" className="m-0 min-w-0 font-sans text-[0.9375rem] leading-snug font-medium text-foreground [overflow-wrap:anywhere]">
+            {c.displayName ?? "Unnamed connection"}
+          </Name>
+          <p className="m-0 min-w-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+            <span className="sr-only">Connection URL </span>
+            <span data-testid="mcp-url" className="font-mono">
+              {c.url}
+            </span>
+            {c.clientId !== null ? " · bound to " : " · "}
+            <span data-testid="mcp-client">{c.clientId ?? "Not yet bound"}</span>
+          </p>
+          <p className="m-0 min-w-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+            {/* G016: a workspace's connections may live on several of its addresses; each row names its own. */}
+            {"Address "}
+            <span data-testid="mcp-host" className="font-mono">
+              {c.host}
+            </span>
+            {" · Created "}
+            {when(c.createdAt)}
+            {" · Activated "}
+            {c.activatedAt === null ? "not yet" : when(c.activatedAt)}
+          </p>
         </div>
-        <div>
-          {/* G016: a workspace's connections may live on several of its addresses; each row names its own. */}
-          <dt className="text-muted-foreground">Address</dt>
-          <dd data-testid="mcp-host" className="m-0 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
-            {c.host}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">Status</dt>
-          <dd data-testid="mcp-state" className="m-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <span data-testid="mcp-state" className={`${D31_BADGE} ${c.state === "active" ? D31_BADGE_TONE.active : D31_BADGE_TONE.draft}`}>
             {c.state === "active" ? "Active" : "Waiting for your AI client"}
-          </dd>
+          </span>
+          <form method="post" action="/connections/mcp/revoke" className={target}>
+            <input type="hidden" name="csrf_token" value={csrfToken} />
+            <input type="hidden" name="connection_id" value={c.connectionId} />
+            <input type="hidden" name="return_to" value={page} />
+            <PendingSubmit
+              label="Revoke"
+              pendingLabel="Revoking…"
+              aria-label="Revoke this connection"
+              variant="link"
+              className={`h-auto min-h-11 px-0 text-sm sm:min-h-0 ${D31_LINK}`}
+            />
+          </form>
         </div>
-        <div>
-          <dt className="text-muted-foreground">Bound client</dt>
-          <dd data-testid="mcp-client" className="m-0 [overflow-wrap:anywhere]">
-            {c.clientId ?? "Not yet bound"}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">Created</dt>
-          <dd className="m-0">{when(c.createdAt)}</dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">Activated</dt>
-          <dd className="m-0">{c.activatedAt === null ? "Not yet" : when(c.activatedAt)}</dd>
-        </div>
-      </dl>
-      <form method="post" action="/connections/mcp/rename" className="grid min-w-0 max-w-xl gap-2" data-testid="mcp-rename-form">
-        <input type="hidden" name="csrf_token" value={csrfToken} />
-        <input type="hidden" name="connection_id" value={c.connectionId} />
-        <input type="hidden" name="return_to" value={page} />
-        <Field>
-          <FieldLabel htmlFor={nameId}>Name</FieldLabel>
-          <FieldDescription id={hintId}>Up to 80 characters; leave empty to remove the name.</FieldDescription>
-          {/* No maxLength: core validates code points, and a UTF-16 maxLength would refuse valid names. */}
-          <Input
-            id={nameId}
-            name="display_name"
-            type="text"
-            defaultValue={c.displayName ?? ""}
-            autoComplete="off"
-            spellCheck={false}
-            aria-describedby={hintId}
-          />
-        </Field>
-        <div className="mt-4">
-          <PendingSubmit label="Save name" pendingLabel="Saving…" variant="secondary" />
-        </div>
-      </form>
-      <form method="post" action="/connections/mcp/revoke">
-        <input type="hidden" name="csrf_token" value={csrfToken} />
-        <input type="hidden" name="connection_id" value={c.connectionId} />
-        <input type="hidden" name="return_to" value={page} />
-        <PendingSubmit label="Revoke this connection" pendingLabel="Revoking…" variant="outline" />
-      </form>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-2.5">
+        <RenameForm c={c} csrfToken={csrfToken} page={page} />
+      </div>
     </li>
   );
 }
@@ -195,6 +244,9 @@ function reduce(result: McpResult<ConnectionList> | undefined, cursorGiven: bool
   return { kind: "unavailable" };
 }
 
+const EXPLANATION =
+  "Each connection URL links one AI client to this workspace with your own current permissions. Group selection happens inside a connection. A connection's name is only a label for you; it never changes what the connection can do. Revoking a connection ends it on this side; a new connection gets a new URL.";
+
 export async function ConnectionManager({ page, ctx, credential, origin, cursor: cursorParam, status, preloaded }: ConnectionManagerProps) {
   const p = PAGES[page];
   const cursorValid = cursorParam === undefined || (typeof cursorParam === "string" && isListCursor(cursorParam));
@@ -204,18 +256,21 @@ export async function ConnectionManager({ page, ctx, credential, origin, cursor:
   const notice = view.kind === "ok" && typeof status === "string" && Object.hasOwn(STATUS, status) ? STATUS[status] : undefined;
   const top = page === "connections";
 
-  return (
+  const body = (
     <>
-      <Section id={p.list} aria-labelledby={p.listTitle}>
-        {top ? <Kicker>AI connections</Kicker> : null}
-        <Heading level={top ? 1 : 2} id={p.listTitle} className={top ? "mt-6" : undefined}>
-          Your AI client connections
-        </Heading>
-        <Text className="mt-10">
-          Each connection URL links one AI client to this workspace with your own current permissions. Group selection
-          happens inside a connection. A connection&apos;s name is only a label for you; it never changes what the
-          connection can do. Revoking a connection ends it on this side; a new connection gets a new URL.
-        </Text>
+      <section id={p.list} aria-labelledby={p.listTitle} className={`flex min-w-0 flex-col gap-3.5 ${D31_FIELDS}`}>
+        <div className="flex min-w-0 flex-col gap-1.5">
+          {top ? (
+            <PageHeading level={1} scale="app" id={p.listTitle} className="m-0 text-foreground [overflow-wrap:anywhere]">
+              Your AI client connections
+            </PageHeading>
+          ) : (
+            <h2 id={p.listTitle} className={D31_H2}>
+              Your AI client connections
+            </h2>
+          )}
+          <p className={D31_NOTE}>{EXPLANATION}</p>
+        </div>
         {view.kind === "unavailable" ? (
           <SectionNotice testId="mcp-unavailable" message="Connections are unavailable right now. Your account and sign-out still work. Please try again later." />
         ) : view.kind === "not_available" ? (
@@ -223,19 +278,19 @@ export async function ConnectionManager({ page, ctx, credential, origin, cursor:
         ) : view.kind === "invalid_page" ? (
           <>
             <SectionNotice testId="mcp-invalid-page" message="This page of connections is not valid for your account here." />
-            <ButtonLink href={p.newest} data-testid="mcp-page-newest" className="mt-10">
+            <ButtonLink href={p.newest} data-testid="mcp-page-newest" className={`w-fit ${D31_PILL_PRIMARY}`}>
               Show your newest connections
             </ButtonLink>
           </>
         ) : (
           <>
-            <StatusMessage message={notice} className="mt-10" />
+            <StatusMessage message={notice} tone={status === "invalid_name" ? "bad" : undefined} />
             {view.list.connections.length === 0 ? (
-              <Text className="mt-10" data-testid="mcp-empty">
+              <p className={`${D31_CARD} text-sm text-muted-foreground`} data-testid="mcp-empty">
                 {cursor !== undefined ? "No older connections." : "You have no connections here yet."}
-              </Text>
+              </p>
             ) : (
-              <ul className="mt-10 flex list-none flex-col gap-12 p-0" aria-label="Your connections">
+              <ul className={D31_LIST} aria-label="Your connections">
                 {view.list.connections.map((c) => (
                   <Connection key={c.connectionId} c={c} csrfToken={view.list.csrfToken} page={page} />
                 ))}
@@ -244,38 +299,53 @@ export async function ConnectionManager({ page, ctx, credential, origin, cursor:
             <Pages page={page} paged={cursor !== undefined} nextCursor={view.list.nextCursor} />
           </>
         )}
-      </Section>
+      </section>
       {view.kind === "ok" ? (
-        <Section id={p.create} aria-labelledby={p.createTitle} tone="muted">
-          <Heading level={top ? 2 : 3} as={top ? "h2" : "h3"} id={p.createTitle}>
-            New connection
-          </Heading>
-          <RuledGrid className="mt-12" style={RULED_GRID_REFLOW}>
-            <form method="post" action="/connections/mcp/create" className="flex flex-col items-start gap-6">
-              <input type="hidden" name="csrf_token" value={view.list.csrfToken} />
-              <input type="hidden" name="return_to" value={page} />
-              <Text>Create a connection URL for an AI client, then finish setup in the client soon: an unused connection expires.</Text>
-              <Field className="min-w-0">
-                <FieldLabel htmlFor={`${p.create}-name`}>
-                  Name<span className="text-muted-foreground"> (optional)</span>
-                </FieldLabel>
-                <FieldDescription id={`${p.create}-name-hint`}>
-                  A label for you, such as the AI client or device. Up to 80 characters.
-                </FieldDescription>
-                <Input
-                  id={`${p.create}-name`}
-                  name="display_name"
-                  type="text"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-describedby={`${p.create}-name-hint`}
-                />
-              </Field>
-              <PendingSubmit label="Create connection" pendingLabel="Creating…" />
-            </form>
-          </RuledGrid>
-        </Section>
+        <section id={p.create} aria-labelledby={p.createTitle} className={`${D31_CARD} ${D31_FIELDS}`}>
+          {top ? (
+            <h2 id={p.createTitle} className={D31_CARD_TITLE}>
+              New connection
+            </h2>
+          ) : (
+            <h3 id={p.createTitle} className={D31_CARD_TITLE}>
+              New connection
+            </h3>
+          )}
+          <form method="post" action="/connections/mcp/create" className="flex min-w-0 flex-col items-start gap-2.5">
+            <input type="hidden" name="csrf_token" value={view.list.csrfToken} />
+            <input type="hidden" name="return_to" value={page} />
+            <p className={D31_HINT}>Create a connection URL for an AI client, then finish setup in the client soon: an unused connection expires.</p>
+            <Field className="min-w-0 max-w-xl">
+              <FieldLabel htmlFor={`${p.create}-name`}>
+                Name<span className="text-muted-foreground"> (optional)</span>
+              </FieldLabel>
+              <FieldDescription id={`${p.create}-name-hint`}>
+                A label for you, such as the AI client or device. Up to 80 characters.
+              </FieldDescription>
+              <Input
+                id={`${p.create}-name`}
+                className={FIELD.input}
+                name="display_name"
+                type="text"
+                placeholder="e.g. Work laptop assistant"
+                autoComplete="off"
+                spellCheck={false}
+                aria-describedby={`${p.create}-name-hint`}
+              />
+            </Field>
+            <PendingSubmit label="Create connection" pendingLabel="Creating…" className={D31_PILL_PRIMARY} />
+          </form>
+        </section>
       ) : null}
     </>
+  );
+  // The compatibility page draws the Settings-page column itself (one h1); on My Account the manager sits in the account
+  // page's column.
+  return top ? (
+    <Section data-testid="mcp-page" containerClassName={SETTINGS_PAGE_COLUMN}>
+      {body}
+    </Section>
+  ) : (
+    body
   );
 }
