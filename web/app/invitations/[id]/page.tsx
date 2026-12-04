@@ -11,8 +11,8 @@ import { INVALID_INVITATION } from "@/lib/enrollment-client";
 import { getInvitation, isId, ROLE_LABELS } from "@/lib/membership-client";
 
 // G019 (Plan r1 §1.6): one invitation's acceptance page, showing what core lets this recipient read. A pending Workspace
-// invitation offers the accept form; an Organization invitation has no web acceptance; any other state is stated, never
-// accepted. Server-rendered and never cached.
+// invitation offers the accept form; an Organization invitation directs the recipient to its original invitation link;
+// any other state is stated, never accepted. Server-rendered and never cached.
 // G060 owner amendment (Option B): a malformed id (never sent to core) and core's closed not_found (nonexistent,
 // foreign and wrong-recipient ids are one answer) render the same fixed INVALID_INVITATION sentence in this page's frame
 // instead of the fixed 404, so the page never says whether an invitation exists or whom it was for. Sign-in, the
@@ -52,7 +52,7 @@ export default async function InvitationPage({ params }: { params: Promise<{ id:
   const message = !inv.ok
     ? INVALID_INVITATION
     : inv.value.scope === "organization"
-      ? "Accepting a workspace invitation on the web is not available yet. Keep your invitation link."
+      ? "To accept this Organization invitation, open the original invitation link."
       : "This invitation can no longer be accepted (it has expired, was revoked or was already used).";
   return r.frame(
     <EntryFrame id="invitation" labelledBy="invitation-title" layout="card" insetClassName={RECIPIENT_INSET}>
