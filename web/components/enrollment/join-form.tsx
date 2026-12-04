@@ -13,9 +13,10 @@ import { RECIPIENT_PILL, RecipientCodeField } from "./invitation-recipient";
 // The 40px primary pill (full width on a phone). Presentation only: the same form, field and submit.
 const JOIN_PILL = "h-10 rounded-full px-[18px] text-sm font-medium max-sm:w-full";
 
-export function JoinForm({ label, request = false, testId }: { label: string; request?: boolean; testId?: string }) {
+// className (an addition) sets the form's own spacing; omitted, the existing 40px top margin is unchanged.
+export function JoinForm({ label, request = false, testId, className = "mt-10" }: { label: string; request?: boolean; testId?: string; className?: string }) {
   return (
-    <form method="post" action="/join/start" className="mt-10">
+    <form method="post" action="/join/start" className={className}>
       {request ? <input type="hidden" name="request" value="1" /> : null}
       <PendingSubmit label={label} pendingLabel="Signing in…" data-testid={testId} className={JOIN_PILL} />
     </form>

@@ -3,9 +3,9 @@ import { notFound } from "next/navigation";
 import { StatusMessage } from "@/components/account/status-message";
 import { shellBrand, tenantRequest, viewerSession } from "@/components/branding/tenant-frame";
 import { JoinForm } from "@/components/enrollment/join-form";
+import { EntryFrame } from "@/components/entry/entry-frame";
 import { AppShell, type ShellNavItem } from "@/components/layout/app-shell";
-import { Section } from "@/components/vestive/layout";
-import { Heading, Kicker, Text } from "@/components/vestive/typography";
+import { Heading, Kicker } from "@/components/vestive/typography";
 import { runtimeConfig } from "@/lib/config";
 import { joinNotice, publicEnrollment } from "@/lib/enrollment-client";
 import { lookupContext } from "@/lib/host";
@@ -20,6 +20,9 @@ const NAV: ShellNavItem[] = [{ href: "#join", label: "Join" }];
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
+// The column's 15px body line.
+const BODY = "m-0 text-[0.9375rem] leading-normal [overflow-wrap:anywhere]";
+
 export default async function JoinPage({ searchParams }: { searchParams: SearchParams }) {
   const { productName, platformBaseDomain } = runtimeConfig();
   const req = await tenantRequest();
@@ -32,38 +35,44 @@ export default async function JoinPage({ searchParams }: { searchParams: SearchP
   const name = req.tenant.label ?? productName;
   let body;
   if (!pub.ok) {
-    body = <StatusMessage message="Joining is unavailable right now. Please try again later." className="mt-10" />;
+    body = <StatusMessage message="Joining is unavailable right now. Please try again later." />;
   } else if (pub.value.mode === "open") {
     body = (
       <>
-        <Text className="mt-10">{`Anyone who signs in can join ${name}.`}</Text>
-        <JoinForm label="Sign in to join" testId="join-start" />
+        <p className={BODY}>{`Anyone who signs in can join ${name}.`}</p>
+        <JoinForm label="Sign in to join" testId="join-start" className="" />
       </>
     );
   } else if (pub.value.mode === "request_access") {
     body = (
       <>
-        <Text className="mt-10">{`Sign in to ask to join ${name}. An administrator decides each request.`}</Text>
-        <JoinForm label="Sign in to request access" request testId="join-start" />
+        <p className={BODY}>{`Sign in to ask to join ${name}. An administrator decides each request.`}</p>
+        <JoinForm label="Sign in to request access" request testId="join-start" className="" />
       </>
     );
   } else {
     body = (
-      <Text className="mt-10" data-testid="join-invite-only">
+      <p className={BODY} data-testid="join-invite-only">
         Membership is by invitation. Open the invitation link you received to join.
-      </Text>
+      </p>
     );
   }
+  // Presentation: the entry card band's 560px column without a card: the eyebrow, the title, the notice, the mode line and
+  // the primary pill, with an 18px rhythm, in the entry chrome. Routes, forms, reads and notices are unchanged.
   return (
-    <AppShell productName={productName} platformBaseDomain={platformBaseDomain} nav={NAV} brand={shellBrand(req, viewer, productName)}>
-      <Section id="join" aria-labelledby="join-title">
-        <Kicker>Join</Kicker>
-        <Heading level={1} id="join-title" className="mt-6 [overflow-wrap:anywhere]">
-          {`Join ${name}`}
-        </Heading>
-        {notice === undefined ? null : <StatusMessage message={notice} className="mt-10" />}
-        {body}
-      </Section>
+    <AppShell productName={productName} platformBaseDomain={platformBaseDomain} nav={NAV} brand={shellBrand(req, viewer, productName)} entryChrome>
+      <EntryFrame id="join" labelledBy="join-title" layout="card">
+        <div data-testid="join-card" className="flex w-full min-w-0 max-w-[560px] flex-col gap-[18px]">
+          <header className="min-w-0">
+            <Kicker className="text-[13px]">Join</Kicker>
+            <Heading level={1} id="join-title" className="mt-3 font-sans text-2xl font-semibold leading-tight [overflow-wrap:anywhere] sm:text-[1.75rem]">
+              {`Join ${name}`}
+            </Heading>
+          </header>
+          {notice === undefined ? null : <StatusMessage message={notice} />}
+          {body}
+        </div>
+      </EntryFrame>
     </AppShell>
   );
 }
