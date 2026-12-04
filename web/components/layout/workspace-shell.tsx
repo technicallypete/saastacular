@@ -335,7 +335,7 @@ export async function WorkspaceShell(props: WorkspaceShellProps) {
           id: resolution.group.id,
           name: resolution.group.name,
           member: resolution.group.selfRole !== null,
-          destinations: workspaceDestinations(resolution.group.id, resolution.group.selfRole, resolution.group.canManage),
+          destinations: workspaceDestinations(resolution.group.id),
         }
       : { kind: resolution.kind };
   const data: RailData = {
