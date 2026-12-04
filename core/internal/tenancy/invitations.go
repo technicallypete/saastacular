@@ -68,6 +68,22 @@ type Invitation struct {
 	ConsumedAt       *time.Time
 	ConsumedByUserID *UserID
 	ConsumedBinding  *BindingID
+	// RecipientKind (OS009) is derived from the row's shape: RecipientUser for a Group invitation naming its recipient by
+	// user ID, RecipientAddress for a Group address invitation (a Group row with no intended user); empty for an
+	// Organization invitation, whose contract is unchanged.
+	RecipientKind string
+}
+
+// Recipient kinds of a Group invitation (OS009; Beginify G120 Plan r5 §5.1).
+const (
+	RecipientUser    = "user"
+	RecipientAddress = "address"
+)
+
+// GroupAddress reports the Group address shape (00027's third invitations_scope_consistent disjunct): a Group-scope row
+// with no intended user.
+func (inv Invitation) GroupAddress() bool {
+	return inv.ScopeType == ScopeGroup && inv.IntendedUserID == nil
 }
 
 // Status derives the lifecycle state at now: consumed and revoked are final; otherwise expired after ExpiresAt.
@@ -163,8 +179,8 @@ func InvitationDigest(token string) []byte {
 func DigestEqual(a, b []byte) bool { return len(a) == len(b) && subtle.ConstantTimeCompare(a, b) == 1 }
 
 // InvitationSpec is one invitation to issue (Plan r1 §1.4 "Invitations"). Group zero selects the Organization scope,
-// whose recipient form is IntendedAddress (normalized here) with IntendedUser zero; a Group invitation names
-// IntendedUser and no address. Lifetime zero is InvitationDefaultLifetime; it is counted in whole seconds.
+// whose recipient form is IntendedAddress (normalized here) with IntendedUser zero; a Group invitation names exactly one
+// of IntendedUser (the picker shape) or IntendedAddress (OS009: the Group address shape, intended_user_id NULL). Lifetime zero is InvitationDefaultLifetime; it is counted in whole seconds.
 type InvitationSpec struct {
 	ID              InvitationID
 	OrganizationID  OrganizationID
@@ -176,7 +192,7 @@ type InvitationSpec struct {
 	Lifetime        time.Duration
 }
 
-// validate returns the scope, the normalized address (nil for a Group invitation) and the lifetime in seconds.
+// validate returns the scope, the normalized address (nil for a Group invitation by user ID) and the lifetime in seconds.
 func (sp InvitationSpec) validate() (ScopeType, *string, int64, error) {
 	if zero(sp.ID) || zero(sp.OrganizationID) || zero(sp.Issuer) {
 		return "", nil, 0, newError(CodeInvalidID)
@@ -200,15 +216,22 @@ func (sp InvitationSpec) validate() (ScopeType, *string, int64, error) {
 		}
 		addr = &a
 	case ScopeGroup:
-		if zero(sp.IntendedUser) {
+		// OS009: exactly one recipient form. A user ID keeps the G019/G124 shape; an address is the Group address shape
+		// (normalized here; intended_user_id stays NULL).
+		switch {
+		case zero(sp.IntendedUser) && sp.IntendedAddress == "":
 			return "", nil, 0, newError(CodeInvalidID)
-		}
-		if sp.IntendedAddress != "" {
+		case !zero(sp.IntendedUser) && sp.IntendedAddress != "":
 			return "", nil, 0, newError(CodeInvalidAddress)
-		}
-		// G060 (r1 C3): an issuer never invites itself into a Group; its own Group role comes only from another authorized
-		// issuer. The claim body refuses to consume such an invitation as well.
-		if sp.IntendedUser == sp.Issuer {
+		case sp.IntendedAddress != "":
+			a, err := NormalizeAddress(sp.IntendedAddress)
+			if err != nil {
+				return "", nil, 0, err
+			}
+			addr = &a
+		case sp.IntendedUser == sp.Issuer:
+			// G060 (r1 C3): an issuer never invites itself into a Group; its own Group role comes only from another
+			// authorized issuer. The claim body refuses to consume such an invitation as well.
 			return "", nil, 0, newError(CodeSelfTarget)
 		}
 	}
@@ -242,7 +265,10 @@ func InsertInvitationTx(ctx context.Context, tx pgx.Tx, sp InvitationSpec) (Invi
 	}
 	scopeID, group, intended := [16]byte(sp.OrganizationID), pgtype.UUID{}, pgtype.UUID{}
 	if scope == ScopeGroup {
-		scopeID, group, intended = sp.Group, uuidArg(sp.Group), uuidArg(sp.IntendedUser)
+		scopeID, group = sp.Group, uuidArg(sp.Group)
+		if addr == nil {
+			intended = uuidArg(sp.IntendedUser)
+		}
 	}
 	if _, err := tx.Exec(ctx, sqlInsertInvitation, uuidArg(sp.OrganizationID), uuidArg(sp.ID), string(scope),
 		pgtype.UUID{Bytes: scopeID, Valid: true}, group, sp.Role, uuidArg(sp.Issuer), intended, addr, digest, secs); err != nil {
@@ -469,6 +495,13 @@ func scanInvitation(row pgx.Row) (Invitation, error) {
 	if binding.Valid {
 		b := BindingID(binding.Bytes)
 		inv.ConsumedBinding = &b
+	}
+	switch {
+	case inv.ScopeType != ScopeGroup:
+	case inv.IntendedUserID != nil:
+		inv.RecipientKind = RecipientUser
+	default:
+		inv.RecipientKind = RecipientAddress
 	}
 	return inv, nil
 }

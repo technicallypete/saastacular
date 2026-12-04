@@ -384,9 +384,11 @@ const (
 	// G075 (00024 widens events_operation_valid again): the Group member profile operations.
 	OpProfileGroupsList       Operation = "profile.groups.list"
 	OpProfileGroupLabelUpdate Operation = "profile.group_label.update"
+	// OS009 (00027 widens events_operation_valid; Beginify G120 E4): the guarded Group roster read.
+	OpMembershipRoster Operation = "membership.roster"
 )
 
-// Operations is the closed operation set (87).
+// Operations is the closed operation set (88).
 var Operations = []Operation{
 	OpAccessResolve, OpOrganizationGet, OpOrganizationGetPolicy, OpOrganizationSetPolicy, OpGroupGet, OpGroupRename,
 	OpGroupChangeSlug, OpBusinessProfileGet, OpBusinessProfileUpdate, OpObjectPut, OpObjectGet, OpObjectMetadata,
@@ -409,6 +411,7 @@ var Operations = []Operation{
 	OpLabelAssign, OpLabelUnassign,
 	OpProfileGet, OpProfileUpdate, OpProfileAvatarGet, OpProfileAvatarSet, OpProfileAvatarRemove,
 	OpProfileGroupsList, OpProfileGroupLabelUpdate,
+	OpMembershipRoster,
 }
 
 // ResourceType is the kind of an event's resource.

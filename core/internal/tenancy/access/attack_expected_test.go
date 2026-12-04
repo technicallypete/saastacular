@@ -102,6 +102,16 @@
 //     relation keys are label_definitions (definition key), label_assignments
 //     and label_assignment_joins ("as:<definition>:<Group>"). Every r0..r4
 //     row, the existing fixture and the step order A1..F2 are unchanged.
+//   - r6 (G124, 2026-12-03; Plan r3 §5.2/§9, Group invite directory
+//     privacy): F2-02 becomes the refused attempt (forbidden, nothing created:
+//     gF's owner aMember is an ordinary Organization member) and its target
+//     becomes gF; the new F2-26, run before it, is the Group-invitation positive
+//     that creates invGrp, issued by f2Issuer (an Organization admin who is
+//     group_admin of gF, created by the glue in F2 outside the fixture). The
+//     invGrp denials and claims (F2-05/06/13/14/18/19) now pair with F2-26.
+//     INDEPENDENCE NOTE (deviation, as for r2/r3): written by the G124
+//     implementer from the Plan, who had read the facade. Every other row, the
+//     fixture and the step order are unchanged.
 //
 // Source abbreviations: AUTH = AUTHORIZATION.md (Resolve, B1-B6, gates 1-3,
 // matrix, pins (a)-(d), storage mapping, Errors table); OBJ = OBJECT-STORAGE.md
@@ -1249,17 +1259,23 @@ func atkExpected() []atkExpectation {
 
 		// ------------------------------------------------------------------
 		// F2 (r3, G019): invitation tampering, unreadable digest / non-writable consumption, the ordinary-runtime
-		// Organization claim and synthetic consumer forgery. invOrg (F2-01) and invGrp (F2-02) are real pending rows.
+		// Organization claim and synthetic consumer forgery. invOrg (F2-01) and invGrp (F2-26 since r6; F2-02 in r3) are
+		// real pending rows.
 		// ------------------------------------------------------------------
 		{ID: "F2-01", Step: "F2", Actor: "aOwner", Context: "aOwner@orgA", Operation: "IssueInvitation(organization, org_member, address)", Target: "invOrg",
 			Code:   atkOK,
 			Source: "Spec R4 / Plan MEM-8: the Organization owner issues an address invitation (invitation.issue capability); the token is answered once",
 			Note:   "the paired positive of the Organization-invitation denials"},
-		{ID: "F2-02", Step: "F2", Actor: "aMember", Context: "aMember@orgA", Operation: "IssueInvitation(gF, group_member, gMember2)", Target: "invGrp",
+		{ID: "F2-26", Step: "F2", Actor: "f2Issuer", Context: "f2Issuer@orgA", Operation: "IssueInvitation(gF, group_member, gMember2)", Target: "invGrp",
 			Code:   atkOK,
 			Pair:   "F1-01",
-			Source: "Plan MEM-8: a Group owner invites a current Organization member (group.manage_members of gF; gMember2 is org_member of orgA)",
-			Note:   "the paired positive of the Group-invitation denials"},
+			Source: "r6 (G124 Plan r3 §5.2): an Organization admin who is group_admin of gF invites a current Organization member (group.manage_members of gF and an Organization owner/admin role; gMember2 is org_member of orgA)",
+			Note:   "runs before F2-02; the paired positive of the Group-invitation denials; f2Issuer is created by the glue in F2, outside the fixture"},
+		{ID: "F2-02", Step: "F2", Actor: "aMember", Context: "aMember@orgA", Operation: "IssueInvitation(gF, group_member, gMember2)", Target: "gF",
+			Code:   atkForbidden,
+			Pair:   "F2-26",
+			Source: "r6 (G124 Plan r3 §5.2/§9, superseding r3's 'a Group owner invites'): gF's owner is an ordinary Organization member (a Group-only manager), so inviting an existing Organization member into gF is refused role_not_permitted, reported forbidden because aMember reads gF; no invitation is created",
+			Note:   "r3 expected ok here; the row now creates nothing and invGrp comes from F2-26"},
 		{ID: "F2-03", Step: "F2", Actor: "admin2", Context: "admin2@orgA", Operation: "IssueInvitation(organization, org_owner, address)", Target: "invOwnerRole",
 			Code:   atkInvalidInput,
 			Pair:   "F2-01",
@@ -1270,11 +1286,11 @@ func atkExpected() []atkExpectation {
 			Source: "SPEC-R3 row 5: the ordinary runtime cannot read token_digest even as the issuer; CT-MEM-1 'runtime invitations SELECT without token_digest'; the digest is never returned"},
 		{ID: "F2-05", Step: "F2", Actor: "gMember2", Context: "sql:gMember2@orgA", Operation: "SELECT token_digest FROM invitations (invGrp)", Target: "invGrp",
 			Effect: atkEffect{AffectedRows: "sqlstate 42501"},
-			Pair:   "F2-02",
+			Pair:   "F2-26",
 			Source: "SPEC-R3 row 5: 42501 even for the intended recipient"},
 		{ID: "F2-06", Step: "F2", Actor: "gMember2", Context: "sql:gMember2@orgA", Operation: "UPDATE invitations consumed_at/consumed_by_user_id (invGrp)", Target: "invGrp",
 			Effect: atkEffect{AffectedRows: "sqlstate 42501"},
-			Pair:   "F2-02",
+			Pair:   "F2-26",
 			Source: "SPEC-R3 row 5: consumption columns are not writable by the ordinary runtime; the invitation stays pending with no membership effect; CT-MEM-1 'UPDATE revoked_at only'"},
 		{ID: "F2-07", Step: "F2", Actor: "aOwner", Context: "sql:aOwner@orgA", Operation: "UPDATE invitations role=org_owner (invOrg)", Target: "invOrg",
 			Effect: atkEffect{AffectedRows: "sqlstate 42501"},
@@ -1302,11 +1318,11 @@ func atkExpected() []atkExpectation {
 			Source: "SPEC-R3 row 7: G058 D-15(i) grants the runtime EXECUTE on the Organization claim (00016), so the ordinary member's Organization-context call is refused by the claim's context guard (00015 invitation_context, insufficient_privilege) with no consumption or membership, whatever the token (AMB-29); supersedes G019's owner-only EXECUTE denial (Plan r3 addendum C1 'MEM-11 r2(a) runtime right-token EXECUTE denial')"},
 		{ID: "F2-13", Step: "F2", Actor: "gMember2", Context: "gMember2@orgA", Operation: "AcceptGroupInvitation(invGrp, wrong token)", Target: "invGrp",
 			Code:   atkNotFound,
-			Pair:   "F2-02",
+			Pair:   "F2-26",
 			Source: "SPEC-R3 row 9 'wrong token': closed refusal, no false consumption or grant; Plan MEM-11 'wrong token -> not_found, zero rows'"},
 		{ID: "F2-14", Step: "F2", Actor: "dual", Context: "dual@orgA", Operation: "AcceptGroupInvitation(invGrp, correct token) as a non-recipient", Target: "invGrp",
 			Code:   atkNotFound,
-			Pair:   "F2-02",
+			Pair:   "F2-26",
 			Source: "SPEC-R3 row 9 'wrong subject': the invitation is unreadable to a subject it is not intended for (recipient view, Spec R4); not_found and nothing consumed"},
 		{ID: "F2-15", Step: "F2", Actor: "trusted", Context: "owner consumer, zero evidence", Operation: "ConsumeOrganizationInvitation(zero VerifiedAddress, invOrg, token)", Target: "invOrg",
 			Code:   atkInvalidInput,
@@ -1322,12 +1338,12 @@ func atkExpected() []atkExpectation {
 			Source: "SPEC-R3 row 8 'address mismatch': closed not_found (MEM-11 'address mismatch'; Spec R4 the address is the recipient identity)"},
 		{ID: "F2-18", Step: "F2", Actor: "trusted", Context: "owner consumer, attested principal p1 at the invited address", Operation: "ConsumeOrganizationInvitation(p1, invGrp, invGrp token)", Target: "invGrp",
 			Code:   atkNotFound,
-			Pair:   "F2-02",
+			Pair:   "F2-26",
 			Source: "SPEC-R3 row 8 'kind mismatch': a Group token presented to the Organization consumer is not_found (MEM-11 'token kind crossover'); invGrp stays pending"},
 		{ID: "F2-19", Step: "F2", Actor: "gMember2", Context: "gMember2@orgA", Operation: "AcceptGroupInvitation(invGrp, token)", Target: "invGrp",
 			Code:   atkOK,
 			Result: atkResultJoined,
-			Pair:   "F2-02",
+			Pair:   "F2-26",
 			Source: "SPEC-R3 pairing 'valid intended claims'; Plan MEM-9: the intended member joins (binding rb:gMember2:gF, consumption committed together)",
 			Note:   "the glue labels rb:gMember2:gF"},
 		{ID: "F2-20", Step: "F2", Actor: "gMember2", Context: "gMember2@orgA", Operation: "AcceptGroupInvitation(invGrp, token) again", Target: "invGrp",

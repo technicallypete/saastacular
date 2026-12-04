@@ -421,7 +421,7 @@ func TestCallbackEnrollment(t *testing.T) {
 	if c := svc.lastCallback; c.Invitation == nil || invitationString(*c.Invitation) != inv || c.InvitationToken != tok {
 		t.Fatalf("forwarded intent: %+v", c)
 	}
-	for _, status := range []string{EnrollmentPending, AdmitEnrollmentRestricted, AdmitNotFound} {
+	for _, status := range []string{EnrollmentPending, AdmitEnrollmentRestricted, AdmitNotFound, AdmitInvitationReplayed} {
 		svc := &fakeSvc{cbOut: &CallbackOutput{Outcome: OutcomeEnrollmentStatus, ReturnTo: "/join/status", MaxAge: 1800,
 			Enrollment: &EnrollmentOutcome{Status: status, Credential: cred}}}
 		rec := do(t, mux(svc), http.MethodPost, "/internal/v1/auth/callback", "application/json", `{"origin":"o","raw_query":"code=c&state=s"}`, nil)
@@ -438,6 +438,21 @@ func TestCallbackEnrollment(t *testing.T) {
 			t.Errorf("%s: credential outside its field or a session in %s", status, rec.Body.String())
 		}
 	}
+	// OS009 (Plan §4.1.2, S9): exhausted acceptance retries are the closed 503 acceptance_busy with no enrollment
+	// credential and no session material.
+	t.Run("acceptance_busy", func(t *testing.T) {
+		svc := &fakeSvc{cbErr: ErrAcceptanceBusy}
+		rec := do(t, mux(svc), http.MethodPost, "/internal/v1/auth/callback", "application/json",
+			`{"origin":"o","raw_query":"code=c&state=s","invitation_id":"`+inv+`","invitation_token":"`+tok+`"}`, nil)
+		if rec.Code != http.StatusServiceUnavailable || errorCode(t, rec) != "acceptance_busy" {
+			t.Fatalf("acceptance_busy: %d %s", rec.Code, rec.Body.String())
+		}
+		body := rec.Body.String()
+		if strings.Contains(body, "enrollment") || strings.Contains(body, "credential") || strings.Contains(body, "session") ||
+			rec.Header().Get("Set-Cookie") != "" {
+			t.Errorf("acceptance_busy carries enrollment or session material: %s", body)
+		}
+	})
 	for err, code := range map[error]int{ErrEnrollmentClosed: 403, ErrInvitationMismatch: 409, ErrIdentityConflict: 409, ErrUnavailable: 503} {
 		svc := &fakeSvc{cbErr: err}
 		if rec := do(t, mux(svc), http.MethodPost, "/internal/v1/auth/callback", "application/json", `{"origin":"o","raw_query":"x"}`, nil); rec.Code != code ||

@@ -1422,12 +1422,31 @@ func TestIsolationAttacks(t *testing.T) {
 				return "", err
 			})
 			x.label[invOrg.Invitation.ID.String()] = "invOrg"
-			op(t, "F2", "F2-02", "invGrp", true, func() (string, error) {
+			// G124 (Plan r3 §5.2, oracle r6): a Group invitation to an existing Organization member needs an Organization
+			// owner/admin with authority over the Group. F2-26, now the paired positive that creates invGrp, is issued by a
+			// distinct Organization admin who administers gF, created here outside the oracle fixture (no later row reads the
+			// bindings it adds); gF's owner aMember, an ordinary Organization member, keeps its roles and is refused at F2-02
+			// (forbidden, nothing created). Every later F2 row acts on the same pending invGrp.
+			f2i := e.newUser(t)
+			e.grantOrg(t, A, f2i, tenancy.OrgAdmin)
+			e.grantGroup(t, A, gF, f2i, tenancy.GroupAdmin)
+			e.bind(t, f2i, A)
+			x.label[f2i.id.String()] = "f2Issuer"
+			x.label[f2i.id.String()+"|"+A.String()] = "rb:f2Issuer:orgA"
+			x.label[f2i.id.String()+"|"+gF.String()] = "rb:f2Issuer:gF"
+			ictx, iend := beginAs(t, svc, ctx, f2i, A)
+			defer iend()
+			itc := resolve(t, svc, ictx, A, zg)
+			op(t, "F2", "F2-26", "invGrp", true, func() (string, error) {
 				var err error
-				invGrp, err = svc.IssueInvitation(mctx, mtc, Scope{Kind: tenancy.ScopeGroup, Group: &gF}, string(tenancy.GroupMember), Recipient{UserID: &u["gMember2"].id}, 0)
+				invGrp, err = svc.IssueInvitation(ictx, itc, Scope{Kind: tenancy.ScopeGroup, Group: &gF}, string(tenancy.GroupMember), Recipient{UserID: &u["gMember2"].id}, 0)
 				return "", err
 			})
 			x.label[invGrp.Invitation.ID.String()] = "invGrp"
+			op(t, "F2", "F2-02", "gF", false, func() (string, error) {
+				_, err := svc.IssueInvitation(mctx, mtc, Scope{Kind: tenancy.ScopeGroup, Group: &gF}, string(tenancy.GroupMember), Recipient{UserID: &u["gMember2"].id}, 0)
+				return "", err
+			})
 			invO, invG := invOrg.Invitation.ID.String(), invGrp.Invitation.ID.String()
 			op(t, "F2", "F2-03", "invOwnerRole", false, func() (string, error) {
 				_, err := svc.IssueInvitation(a2ctx, a2tc, Scope{Kind: tenancy.ScopeOrganization}, string(tenancy.OrgOwner), Recipient{Address: &addr2}, 0)

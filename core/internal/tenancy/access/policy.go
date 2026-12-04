@@ -365,6 +365,63 @@ func decide(cap Capability, ctx contextSelection, f Facts, t Target) (bool, Reas
 	return false, reasonCapabilityUnknown
 }
 
+// inviteOrganizationMembers is the Organization member picker authority (OS009 Req 1; Beginify G124): browsing the
+// Organization's members as Group invitation candidates (ListInvitationCandidates), issuing a Group invitation by user
+// ID (IssueInvitation, Group scope) and the can_invite_organization_members hint of the Group read (withAuthority). It
+// is group.manage_members decided by decide on the same facts AND a current Organization owner or admin role of the
+// subject in the active Organization. No capability is added: group.manage_members stays the guarded and recorded
+// capability; the conjunct lives here only and is called from those three places only.
+//
+// Truth table for a Group target of the active Organization, after decide's earlier gates (capability, Organization,
+// target and selected-context gates refuse first with their own reasons):
+//
+//	Organization role   Group role               override   result
+//	owner or admin      group_owner/group_admin  off or on  allow, allowed            (G060 explicit path)
+//	owner or admin      group_member or none     on         allow, allowed_override   (G060 override path)
+//	owner or admin      group_member or none     off        deny,  role_not_permitted
+//	member              group_owner/group_admin  off or on  deny,  role_not_permitted (the Group-only manager)
+//	member              group_member or none     off or on  deny,  role_not_permitted
+//
+// An allow returns decide's own reason, so an override-allowed issue still appends access.override_used. Migration
+// 00026 repeats the same predicate in the definer reader app.rls_group_invitation_candidates and in the Group user-ID
+// branch of the invitations_insert policy.
+func inviteOrganizationMembers(sel contextSelection, f Facts, t Target) (bool, Reason) {
+	ok, r := decide(capGroupManageMembers, sel, f, t)
+	if !ok {
+		return false, r
+	}
+	if orgRole, _ := organizationRole(sel, f); orgRole != tenancy.OrgOwner && orgRole != tenancy.OrgAdmin {
+		return false, reasonRoleNotPermitted
+	}
+	return true, r
+}
+
+// sponsorByAddress is the Group address invitation authority (OS009 Req 2; Beginify G120): issuing a Group invitation by
+// address (IssueInvitation, Group scope with Address) and the can_invite_by_address hint of the Group read
+// (withAuthority). It is group.manage_members decided by decide on the same facts (its earlier gates refuse first with
+// their own reasons) AND the subject's own group_owner or group_admin binding of the exact Group AND a valid Organization
+// role of the subject in the active Organization. An allow that rests on the Organization override alone
+// (allowed_override without the own Group binding) is denied role_not_permitted, so the address path never reaches
+// scopeOverrideUsed. No capability is added. Migration 00027 repeats the predicate in the third branch of the
+// invitations_insert policy.
+func sponsorByAddress(sel contextSelection, f Facts, t Target) (bool, Reason) {
+	ok, r := decide(capGroupManageMembers, sel, f, t)
+	if !ok {
+		return false, r
+	}
+	if orgRole, _ := organizationRole(sel, f); !orgRole.Valid() {
+		return false, reasonRoleNotPermitted
+	}
+	roles, consistent := groupRoles(sel, f)
+	if !consistent {
+		return false, reasonFactInconsistent
+	}
+	if gr := roles[t.Group]; gr != tenancy.GroupOwner && gr != tenancy.GroupAdmin {
+		return false, reasonRoleNotPermitted
+	}
+	return true, reasonAllowed
+}
+
 // allowed reports an allow reason of decide (reasonAllowed or, G060, reasonAllowedOverride).
 func allowed(r Reason) bool { return r == reasonAllowed || r == reasonAllowedOverride }
 

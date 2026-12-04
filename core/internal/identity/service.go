@@ -170,13 +170,19 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (out LoginOutput, er
 		// to the Organization the origin resolves to now; on a reassigned host the old Organization's cookie (same
 		// origin) falls through to a new sign-in. The resolution is a pool statement before the transaction, exactly as
 		// SessionHost; the in-transaction resolution below stays the pinned snapshot for the INSERT.
+		// OS009 (D11/S13, N1 option b): an enrollment-intent login carrying an explicit invitation id is the one exception
+		// to the already_authenticated answer. The origin resolution and every session-read error stay; nothing reads the
+		// invitation here, so its kind, existence or pendency changes nothing at start. Its callback ends in an enrollment
+		// status or a refusal, the ordinary exits keep their session behavior for every non-Group-address id, and starting
+		// grants no authorization, admission or session.
+		explicit := in.EnrollmentIntent && in.Invitation != nil
 		tn, err := s.tenantOrigin(ctx, s.store.db, in.Origin)
 		if err != nil {
 			return LoginOutput{}, err
 		}
 		live, err := s.Session(ctx, in.Credential, in.Origin)
 		switch {
-		case err == nil && live.OrganizationID == tn.OrganizationID:
+		case err == nil && live.OrganizationID == tn.OrganizationID && !explicit:
 			return LoginOutput{}, ErrAlreadyAuthenticated
 		case err != nil && err != ErrUnauthenticated:
 			return LoginOutput{}, err

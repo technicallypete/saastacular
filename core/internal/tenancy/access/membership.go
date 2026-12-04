@@ -328,6 +328,71 @@ func (s *Service) SelfMembership(ctx context.Context, tc *TenantContext, sc Scop
 	return out, nil
 }
 
+// RosterMember is one member of a Group roster (OS009 Req 3; Beginify G120 E4): the member, the name the caller may see,
+// its Group role and whether it is the caller. No address, Organization role, disabled flag, avatar or action hint.
+type RosterMember struct {
+	UserID      tenancy.UserID
+	DisplayName *string
+	Role        string
+	Self        bool
+}
+
+// RosterPage is one keyset page of a Group roster; Next is the cursor of the following page (nil on the last page).
+type RosterPage struct {
+	Members []RosterMember
+	Next    *tenancy.UserID
+}
+
+// ListGroupRoster reads one keyset page of a Group's read-only roster (OS009 Req 3, Plan §4.1 S10; no capability,
+// membership.roster). The act's first statement establishes, on the guard's own facts, that the caller holds its own
+// current membership binding of that exact Group in the context Organization (and that a selected Group, if any, is that
+// Group) before the reader is called. Anyone else (a non-member, an Organization admin holding only the override, a
+// removed member, an unknown or foreign Group) gets the fixed not_found, recorded as a membership.roster access.denied
+// row (a destination addition to Beginify, which recorded only context denials). The 00027 reader repeats the
+// own-binding guard. limit 0 is MaxMembersPage.
+func (s *Service) ListGroupRoster(ctx context.Context, tc *TenantContext, group tenancy.GroupID, after string, limit int) (RosterPage, error) {
+	var out RosterPage
+	var from tenancy.UserID
+	sc := Scope{Kind: tenancy.ScopeGroup, Group: &group}
+	pre := scopePre(sc, func() *failure {
+		var f *failure
+		if limit, f = pageLimit(limit); f != nil {
+			return f
+		}
+		from, f = cursor(after, tenancy.ParseUserID)
+		return f
+	})
+	err := s.guard(ctx, tc, opMembershipRoster, noCapability, false, sc.target(), sc.query(false, nil, false, false), pre,
+		func(tx *trackedTx, f Facts) *failure {
+			sel := tc.selection()
+			roles, consistent := groupRoles(sel, f)
+			if !consistent || !hasGroup(f, sel.Organization, group) || (!zero(sel.Group) && sel.Group != group) || roles[group] == "" {
+				t := sc.target()
+				t.Organization = f.Organization.ID
+				res, id, grp := targetScope(t)
+				return markDenied(notFound(), sel, f, res, id, grp)
+			}
+			rows, err := tenancy.GroupRosterPage(ctx, tx, group, from, limit)
+			if err != nil {
+				return membershipFailure(ctx, tx, err)
+			}
+			if len(rows) > limit {
+				next := rows[limit-1].UserID
+				out.Next, rows = &next, rows[:limit]
+			}
+			out.Members = make([]RosterMember, 0, len(rows))
+			for _, r := range rows {
+				out.Members = append(out.Members, RosterMember{UserID: r.UserID, DisplayName: r.DisplayName, Role: r.Role,
+					Self: r.UserID == tc.subject})
+			}
+			return nil
+		})
+	if err != nil {
+		return RosterPage{}, err
+	}
+	return out, nil
+}
+
 // ChangeMemberRole sets an admin or member subject's role to the other ordinary role (organization.manage_members or
 // group.manage_members). The actor cannot target itself (self_target) and an owner subject is forbidden (owner_subject)
 // whatever the requested role (Spec R1); ownership changes are PromoteToOwner, DemoteOwner and TransferOwnership.

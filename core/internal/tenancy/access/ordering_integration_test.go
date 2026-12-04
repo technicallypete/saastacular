@@ -1436,8 +1436,12 @@ WHERE scope_type = 'group' AND scope_id = $1::text::uuid AND role = 'group_owner
 		actor := member(t, tenancy.OrgMember, nil)
 		g := ownedGroup(t, actor)
 		rcp := member(t, tenancy.OrgMember, nil)
+		// G124 (Plan r3 §5.2): a Group invitation to an existing Organization member needs an Organization owner/admin
+		// with authority over the Group, so a distinct Organization admin who administers g issues it; the Group owner, the
+		// recipient and the serialization under test are unchanged.
+		issuer := member(t, tenancy.OrgAdmin, map[tenancy.GroupID]tenancy.GroupRole{g.ID: tenancy.GroupAdmin})
 		isvc, _ := e.service(e.id)
-		ictx, _ := beginAs(t, isvc, ctx, actor, org)
+		ictx, _ := beginAs(t, isvc, ctx, issuer, org)
 		itc := resolve(t, isvc, ictx, org, zeroG)
 		iss, err := isvc.IssueInvitation(ictx, itc, groupScope(g.ID), string(tenancy.GroupMember), Recipient{UserID: &rcp.id}, 0)
 		if err != nil {
@@ -1488,8 +1492,11 @@ WHERE scope_type = 'group' AND scope_id = $1::text::uuid AND role = 'group_owner
 	t.Run("O-MEM-RM a Group acceptance versus the recipient's Organization removal in both orders", func(t *testing.T) {
 		actor := member(t, tenancy.OrgMember, nil)
 		g := ownedGroup(t, actor)
+		// G124 (Plan r3 §5.2): the Group invitations are issued by a distinct Organization admin who administers g; the Group
+		// owner, the recipients and both race orders are unchanged.
+		issuer := member(t, tenancy.OrgAdmin, map[tenancy.GroupID]tenancy.GroupRole{g.ID: tenancy.GroupAdmin})
 		isvc, _ := e.service(e.id)
-		ictx, _ := beginAs(t, isvc, ctx, actor, org)
+		ictx, _ := beginAs(t, isvc, ctx, issuer, org)
 		itc := resolve(t, isvc, ictx, org, zeroG)
 		bindingsOf := func(t *testing.T, u *itUser) (all, dormant int) {
 			t.Helper()
@@ -1638,8 +1645,11 @@ WHERE scope_type = 'group' AND scope_id = $1::text::uuid AND role = 'group_owner
 			gowner := member(t, tenancy.OrgMember, nil)
 			g, g2 := ownedGroup(t, gowner), ownedGroup(t, gowner)
 			u := member(t, tenancy.OrgMember, map[tenancy.GroupID]tenancy.GroupRole{g.ID: tenancy.GroupAdmin})
+			// G124 (Plan r3 §5.2): a distinct Organization admin who administers g2 issues the invitation; u, g, g2 and the
+			// race are unchanged.
+			issuer := member(t, tenancy.OrgAdmin, map[tenancy.GroupID]tenancy.GroupRole{g2.ID: tenancy.GroupAdmin})
 			isvc, _ := e.service(e.id)
-			ictx, _ := beginAs(t, isvc, ctx, gowner, org)
+			ictx, _ := beginAs(t, isvc, ctx, issuer, org)
 			itc := resolve(t, isvc, ictx, org, zeroG)
 			iss, err := isvc.IssueInvitation(ictx, itc, groupScope(g2.ID), string(tenancy.GroupMember), Recipient{UserID: &u.id}, 0)
 			if err != nil {
@@ -1694,8 +1704,11 @@ WHERE scope_type = 'group' AND scope_id = $1::text::uuid AND role = 'group_owner
 		gowner := member(t, tenancy.OrgMember, nil)
 		g, g2 := ownedGroup(t, gowner), ownedGroup(t, gowner)
 		u := member(t, tenancy.OrgMember, map[tenancy.GroupID]tenancy.GroupRole{g.ID: tenancy.GroupAdmin})
+		// G124 (Plan r3 §5.2): a distinct Organization admin who administers g2 issues the invitation; u, the barriers and the
+		// class-40 expectations are unchanged.
+		issuer := member(t, tenancy.OrgAdmin, map[tenancy.GroupID]tenancy.GroupRole{g2.ID: tenancy.GroupAdmin})
 		isvc, _ := e.service(e.id)
-		ictx, _ := beginAs(t, isvc, ctx, gowner, org)
+		ictx, _ := beginAs(t, isvc, ctx, issuer, org)
 		itc := resolve(t, isvc, ictx, org, zeroG)
 		iss, err := isvc.IssueInvitation(ictx, itc, groupScope(g2.ID), string(tenancy.GroupMember), Recipient{UserID: &u.id}, 0)
 		if err != nil {

@@ -40,6 +40,7 @@ const (
 	// operation, 00015; r2 addendum §7 adds membership.self).
 	opMembershipList        = "membership.list"
 	opMembershipSelf        = "membership.self"
+	opMembershipRoster      = "membership.roster" // OS009: the Group roster read (an access.denied operation, 00027)
 	opMembershipChangeRole  = "membership.change_role"
 	opMembershipRemove      = "membership.remove"
 	opMembershipLeave       = "membership.leave"

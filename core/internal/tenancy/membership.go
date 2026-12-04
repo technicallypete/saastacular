@@ -187,7 +187,8 @@ func MembersPage(ctx context.Context, tx pgx.Tx, org OrganizationID, group Group
 
 // InvitationCandidatesPage reads at most limit+1 invitation candidates of a Group of the active Organization ordered
 // by user id after after (zero: from the start) through the definer reader app.rls_group_invitation_candidates, which
-// answers only Organization owners/admins and the Group's owners/admins of a matching context, and nothing otherwise.
+// (OS009, 00026) answers only an Organization owner/admin who also holds the Group's owner/admin role or the Group
+// management override, in a matching context, and nothing otherwise.
 func InvitationCandidatesPage(ctx context.Context, tx pgx.Tx, group GroupID, after UserID, limit int) ([]Candidate, error) {
 	if zero(group) || limit < 1 || limit > MaxMembersPage {
 		return nil, newError(CodeInvalidID)
@@ -202,6 +203,45 @@ func InvitationCandidatesPage(ctx context.Context, tx pgx.Tx, group GroupID, aft
 		return nil, e
 	}
 	return out, nil
+}
+
+// RosterMember is one row of a Group roster (OS009; Beginify G120 E4): the member, the name the caller may see (the
+// effective name where the profile predicate admits the subject, the provider name otherwise; nil when neither is set)
+// and its Group role. Nothing else: no address, Organization role, disabled flag, avatar or hint.
+type RosterMember struct {
+	UserID      UserID
+	DisplayName *string
+	Role        string
+}
+
+// GroupRosterPage reads at most limit+1 members of a Group of the active Organization ordered by user id after after
+// (zero: from the start) through the definer reader app.rls_group_roster, so the caller can tell whether a next page
+// exists. The reader returns nothing unless the context user is a current member of that exact Group (its own-binding
+// guard precedes the row source); the access facade has already established that membership before calling it.
+func GroupRosterPage(ctx context.Context, tx pgx.Tx, group GroupID, after UserID, limit int) ([]RosterMember, error) {
+	if zero(group) || limit < 1 || limit > MaxMembersPage {
+		return nil, newError(CodeInvalidID)
+	}
+	cursor := pgtype.UUID{}
+	if !zero(after) {
+		cursor = uuidArg(after)
+	}
+	rows, err := tx.Query(ctx, sqlGroupRosterPage, uuidArg(group), cursor, int32(limit+1))
+	out, err := collect(rows, err, scanRosterMember)
+	if e := classify(err); e != nil {
+		return nil, e
+	}
+	return out, nil
+}
+
+func scanRosterMember(row pgx.Row) (RosterMember, error) {
+	var m RosterMember
+	var user pgtype.UUID
+	if err := row.Scan(&user, &m.DisplayName, &m.Role); err != nil {
+		return RosterMember{}, err
+	}
+	m.UserID = UserID(user.Bytes)
+	return m, nil
 }
 
 // ScopeRef identifies one scope: an Organization (GroupID nil, ScopeID the Organization) or a Group of it.

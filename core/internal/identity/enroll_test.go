@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"core/internal/audit"
 )
@@ -534,6 +535,244 @@ func TestEnrollmentCredential(t *testing.T) {
 	if EnrollmentCSRFMatches(EnrollmentCredentialInfo{}, encodeSecret(tok)) {
 		t.Error("a credential without a CSRF token matched")
 	}
+}
+
+// The fixed inputs of the address-intent gate cases.
+const (
+	gateIssuer = "https://issuer.test"
+	gateClient = "client_01GATE"
+	gateOrg    = "0f58b000-0000-4000-8000-000000000001"
+	gateUser   = "8c6f0a3e-1d2b-4c5a-9e7f-0a1b2c3d4e5f"
+	gateOther  = "8c6f0a3e-1d2b-4c5a-9e7f-0a1b2c3d4e60"
+	gateOrigin = "https://org-a.localhost:543"
+)
+
+var (
+	gateVI  = VerifiedIdentity{Issuer: gateIssuer, ClientID: gateClient, Subject: "user_01GATE", ProviderSessionID: "session_01GATE"}
+	gateNow = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+)
+
+// addressGateDB is a storeDB whose transactions answer the T1 enrollment gate's statements from a script: the mapped
+// principal, the trusted discriminator's kind for the stored invitation (always one row; "" names nothing), the policy
+// read, the recovery reader and the membership read. It counts the stand-alone discriminator reads of exit (a), the
+// enrollment credential inserts and the commits.
+type addressGateDB struct {
+	mapped      string
+	kind        string
+	mode        string
+	pending     bool // rls_invitation_pending: a pending Organization invitation
+	addrPending bool // the discriminator's pending for a group_address kind
+	recoverable bool
+	member      bool
+
+	intentReads, inserts, commits int
+}
+
+func (d *addressGateDB) BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error) {
+	return &addressGateTx{d: d}, nil
+}
+
+func (d *addressGateDB) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row { return d.row(sql) }
+
+func (d *addressGateDB) row(sql string) pgx.Row {
+	return scriptedRow{func(dest ...any) error {
+		switch {
+		case strings.Contains(sql, "set_config('app.user_id'"):
+			for _, p := range dest {
+				*p.(*string) = ""
+			}
+		case strings.Contains(sql, "FROM app.identity_provider_binding"):
+			*dest[0].(*string), *dest[1].(*string) = gateIssuer, gateClient
+		case strings.Contains(sql, "app.auth_principal_subject"):
+			if d.mapped != "" {
+				m := d.mapped
+				*dest[0].(**string) = &m
+			}
+		case strings.Contains(sql, "app.rls_enrollment_mode"): // the policy read also names rls_invitation_intent
+			*dest[0].(*string), *dest[1].(*bool), *dest[2].(*string), *dest[3].(*bool) = d.mode, d.pending, d.kind, d.addrPending
+		case strings.Contains(sql, "app.rls_invitation_intent"):
+			d.intentReads++
+			*dest[0].(*string) = d.kind
+		case strings.Contains(sql, "app.rls_invitation_recovery"):
+			*dest[0].(*bool) = d.recoverable
+		case strings.Contains(sql, "app.is_organization_member"):
+			*dest[0].(*bool) = d.member
+		default:
+			return errors.New("addressGateDB: unexpected statement")
+		}
+		return nil
+	}}
+}
+
+type addressGateTx struct {
+	pgx.Tx
+	d *addressGateDB
+}
+
+func (t *addressGateTx) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandTag, error) {
+	if strings.Contains(sql, "INSERT INTO app.enrollment_sessions") {
+		t.d.inserts++
+	}
+	return pgconn.CommandTag{}, nil
+}
+
+func (t *addressGateTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	return t.d.row(sql)
+}
+
+func (t *addressGateTx) Commit(context.Context) error {
+	t.d.commits++
+	return nil
+}
+
+func (t *addressGateTx) Rollback(context.Context) error { return nil }
+
+func gateHosts() *hostSpy {
+	return &hostSpy{res: HostResolution{Kind: "platform", Routing: true, OrganizationID: gateOrg}}
+}
+
+// gateEnroll runs T1 for the mapped principal with the stored invitation and the forwarded one.
+func gateEnroll(db *addressGateDB, live *SessionInfo, stored string, fwd *InvitationRef) (enrollResult, error) {
+	return newStore(db).enroll(context.Background(), enrollParams{Identity: gateVI, Live: live, Now: gateNow, Origin: gateOrigin,
+		Organization: gateOrg, Hosts: gateHosts(), StoredInvitation: stored, ForwardedInvitation: fwd})
+}
+
+// TestEnrollCallbackAddressIntent (OS009 Plan §4.1.1, S13, M-5, M-6, M-7b; N1 option b): only the server-stored Group
+// address intent (stored invitation, forwarded id equal to it, discriminator kind group_address in the login's
+// Organization) bypasses the two fast sign-in exits, (a) the same-subject live session and (f) the current member; the
+// admission then continues to the enrollment credential (T2 decides). Another principal's session stays
+// identity_conflict before any invitation read; an Organization invitation, an id naming nothing and a forwarded id that
+// differs from the stored one keep both exits exactly as before; exhausted acceptance retries answer acceptance_busy
+// without the T1 credential.
+func TestEnrollCallbackAddressIntent(t *testing.T) {
+	ref, otherRef := InvitationRef{9}, InvitationRef{10}
+	stored := invitationString(ref)
+	address := func() *addressGateDB {
+		return &addressGateDB{mapped: gateUser, kind: intentGroupAddress, mode: "invite_only", addrPending: true, member: true}
+	}
+	same := &SessionInfo{UserID: gateUser}
+	continues := func(t *testing.T, db *addressGateDB, res enrollResult, err error) {
+		t.Helper()
+		if err != nil || res.Next != enrollNext || len(res.Credential) == 0 || !res.Invitation || res.Handle.UserID != gateUser ||
+			res.Handle.OrganizationID != gateOrg || db.inserts != 1 || db.commits != 1 {
+			t.Fatalf("address intent did not continue to the enrollment credential: %+v %v (inserts %d, commits %d)",
+				res, err, db.inserts, db.commits)
+		}
+	}
+	signsIn := func(t *testing.T, db *addressGateDB, res enrollResult, err error) {
+		t.Helper()
+		if err != nil || res.Next != enrollSignIn || len(res.Credential) != 0 || db.inserts != 0 || db.commits != 0 {
+			t.Fatalf("want the unchanged ordinary sign-in exit: %+v %v (inserts %d, commits %d)", res, err, db.inserts, db.commits)
+		}
+	}
+
+	t.Run("member_without_session", func(t *testing.T) {
+		db := address()
+		res, err := gateEnroll(db, nil, stored, &ref)
+		continues(t, db, res, err)
+		if db.intentReads != 0 {
+			t.Errorf("exit (a) read the discriminator without a live session: %d", db.intentReads)
+		}
+	})
+
+	t.Run("member_with_same_subject_session", func(t *testing.T) {
+		db := address()
+		res, err := gateEnroll(db, same, stored, &ref)
+		continues(t, db, res, err)
+		if db.intentReads != 1 {
+			t.Errorf("exit (a) discriminator reads: %d, want 1", db.intentReads)
+		}
+	})
+
+	t.Run("other_subject_session_refused", func(t *testing.T) {
+		db := address()
+		res, err := gateEnroll(db, &SessionInfo{UserID: gateOther}, stored, &ref)
+		if err != nil || res.Next != enrollConflict || db.intentReads != 0 || db.inserts != 0 || db.commits != 0 {
+			t.Fatalf("another principal: %+v %v (intent reads %d, inserts %d, commits %d)", res, err, db.intentReads, db.inserts, db.commits)
+		}
+	})
+
+	t.Run("organization_invitation_no_bypass", func(t *testing.T) {
+		org := func() *addressGateDB {
+			return &addressGateDB{mapped: gateUser, kind: "organization", mode: "invite_only", pending: true, member: true}
+		}
+		t.Run("same_subject", func(t *testing.T) {
+			db := org()
+			res, err := gateEnroll(db, same, stored, &ref)
+			signsIn(t, db, res, err)
+		})
+		t.Run("current_member", func(t *testing.T) {
+			db := org()
+			res, err := gateEnroll(db, nil, stored, &ref)
+			signsIn(t, db, res, err)
+		})
+		t.Run("other_principal", func(t *testing.T) {
+			db := org()
+			res, err := gateEnroll(db, &SessionInfo{UserID: gateOther}, stored, &ref)
+			if err != nil || res.Next != enrollConflict || db.inserts != 0 || db.commits != 0 {
+				t.Fatalf("another principal: %+v %v", res, err)
+			}
+		})
+	})
+
+	t.Run("unknown_id_no_bypass", func(t *testing.T) {
+		db := &addressGateDB{mapped: gateUser, kind: "", mode: "invite_only", member: true}
+		res, err := gateEnroll(db, same, stored, &ref)
+		signsIn(t, db, res, err)
+		// Without a session the unchanged gate (d) refuses an id that names nothing on a closed Organization.
+		db = &addressGateDB{mapped: gateUser, kind: "", mode: "invite_only", member: true}
+		if res, err := gateEnroll(db, nil, stored, &ref); !errors.Is(err, ErrEnrollmentClosed) || db.inserts != 0 || len(res.Credential) != 0 {
+			t.Fatalf("unknown id without a session: %+v %v", res, err)
+		}
+	})
+
+	t.Run("forwarded_id_mismatch_no_bypass", func(t *testing.T) {
+		db := address()
+		res, err := gateEnroll(db, same, stored, &otherRef)
+		signsIn(t, db, res, err)
+		if db.intentReads != 0 {
+			t.Errorf("a mismatched forwarded id read the discriminator: %d", db.intentReads)
+		}
+		db = address()
+		if res, err := gateEnroll(db, nil, stored, &otherRef); !errors.Is(err, ErrInvitationMismatch) || db.inserts != 0 || len(res.Credential) != 0 {
+			t.Fatalf("mismatched forwarded id without a session: %+v %v", res, err)
+		}
+	})
+
+	t.Run("busy_returns_no_credential", func(t *testing.T) {
+		at := gateNow.Add(-time.Minute)
+		for _, c := range []struct {
+			status string
+			err    error
+		}{
+			{AdmitAcceptanceBusy, ErrAcceptanceBusy},
+			{AdmitInvitationReplayed, nil},
+		} {
+			db := address()
+			a := &fakeAdmitter{out: AdmitOutcome{Status: c.status}}
+			s := &Service{store: newStore(db), admitter: a, cfg: Config{Hosts: gateHosts()}}
+			ev := newEvidenceMinter().Mint(gateVI, "hana@identity.test", true, at)
+			var subject string
+			var recorded bool
+			out, _, err := s.enrollCallback(context.Background(),
+				CallbackInput{Origin: gateOrigin, Invitation: &ref, InvitationToken: strings.Repeat("A", 43)},
+				loginTxn{OrganizationID: gateOrg, InvitationID: stored, ReturnPath: "/join/status"},
+				gateVI, ev, nil, gateNow, &subject, &recorded)
+			if a.calls != 1 || a.sel.Kind != AdmitKindInvitation || a.sel.Address == nil {
+				t.Fatalf("%s: admission not reached with the attested address: calls %d, %+v", c.status, a.calls, a.sel)
+			}
+			if c.err != nil {
+				if !errors.Is(err, c.err) || out.Enrollment != nil || out.Outcome != "" {
+					t.Errorf("%s: %+v %v, want acceptance_busy with no credential", c.status, out, err)
+				}
+				continue
+			}
+			// The verified replay keeps the pending output with its credential (guarded status reports the outcome).
+			if err != nil || out.Enrollment == nil || out.Enrollment.Status != AdmitInvitationReplayed || out.Enrollment.Credential == "" {
+				t.Errorf("%s: %+v %v", c.status, out, err)
+			}
+		}
+	})
 }
 
 func slicesContains[T comparable](s []T, v T) bool {

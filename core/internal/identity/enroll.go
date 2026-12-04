@@ -33,10 +33,31 @@ const enrollmentReturnPath = "/join/status"
 // The T1 statements (Plan r3 §1.3 step 2): the policy reader's public mode and the claim writer's pending-invitation
 // predicate (both SECURITY DEFINER, readable before any context), and the issuing INSERT of the credential row in the
 // IDENTITY shape of the mapped subject (enrollment_sessions_insert; the issuing columns only).
+//
+// OS009 (Plan §4.1.1, S13; ported from G120): the policy statement gains the two columns of the trusted discriminator
+// app.rls_invitation_intent (always exactly one row, reads no context, so it answers in the gate's EMPTY context); the
+// recovery reader app.rls_invitation_recovery answers only in the IDENTITY context of the mapped subject.
+// sqlInvitationIntentKind is the same discriminator read alone, for the address-intent condition of exit (a).
 const (
-	sqlEnrollmentPolicy = `SELECT app.rls_enrollment_mode($1::uuid), app.rls_invitation_pending(NULLIF($2, '')::uuid, $1::uuid)`
-	sqlInsertEnrollment = `INSERT INTO app.enrollment_sessions (id, user_id, organization_id, origin, credential_hash, csrf_token, ` +
+	sqlEnrollmentPolicy = `SELECT app.rls_enrollment_mode($1::uuid), app.rls_invitation_pending(NULLIF($2, '')::uuid, $1::uuid), ` +
+		`coalesce(i.kind, ''), i.pending FROM app.rls_invitation_intent(NULLIF($2, '')::uuid, $1::uuid) AS i`
+	sqlInvitationIntentKind = `SELECT coalesce(kind, '') FROM app.rls_invitation_intent(NULLIF($2, '')::uuid, $1::uuid)`
+	sqlInvitationRecovery   = `SELECT recoverable FROM app.rls_invitation_recovery($1::uuid, $2::uuid)`
+	sqlInsertEnrollment     = `INSERT INTO app.enrollment_sessions (id, user_id, organization_id, origin, credential_hash, csrf_token, ` +
 		`provider_session_id, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
+)
+
+// intentGroupAddress is the discriminator's kind of a Group address invitation (00027).
+const intentGroupAddress = "group_address"
+
+// OS009 (Plan §4.1.2; ported from G120 errata r5 B.1, C.2): two closed admission statuses of the Group address
+// invitation. AdmitInvitationReplayed is the verified consumed replay of the same consumer (both access cases; the entry
+// wrote only the status continuation): it is not in the success switch, so the callback answers it with the enrollment
+// credential and guarded status reports the committed outcome. AdmitAcceptanceBusy is the bounded-retry exhaustion of the
+// acceptance (nothing written): the callback answers ErrAcceptanceBusy without the credential.
+const (
+	AdmitInvitationReplayed = "invitation_replayed"
+	AdmitAcceptanceBusy     = "acceptance_busy"
 )
 
 // errAdmitterBinding refuses a nil Admitter or a second binding.
@@ -144,14 +165,37 @@ ON CONFLICT (provider) DO NOTHING`, vi.Issuer, vi.ClientID, p.Now); err != nil {
 			return err
 		}
 		res.Subject = mapped
-		// (a) continuity first.
+		// OS009 (D11, S13, N1 option b): the server-stored, tenant-bound Group address intent is the only bypass of the two
+		// fast sign-in exits (a) and (f). It needs the stored invitation, the forwarded id equal to it, and the trusted
+		// discriminator's group_address kind for the login's Organization; an Organization invitation, an unknown id and a
+		// login without an invitation keep both exits unchanged. identityReady is set when the recovery branch of (d)
+		// already initialized the mapped subject's IDENTITY context, so (f) skips its now redundant initialization.
+		addressIntent := func() (bool, error) {
+			if p.StoredInvitation == "" || p.Organization == "" || p.ForwardedInvitation == nil ||
+				invitationString(*p.ForwardedInvitation) != p.StoredInvitation {
+				return false, nil
+			}
+			var kind string
+			if err := tx.QueryRow(ctx, sqlInvitationIntentKind, p.Organization, p.StoredInvitation).Scan(&kind); err != nil {
+				return false, unavailable(err)
+			}
+			return kind == intentGroupAddress, nil
+		}
+		identityReady := false
+		// (a) continuity first: another principal is always identity_conflict.
 		if p.Live != nil {
 			if mapped == "" || mapped != p.Live.UserID {
 				res.Next = enrollConflict
 				return errNoCommit
 			}
-			res.Next = enrollSignIn
-			return errNoCommit
+			bypass, err := addressIntent()
+			if err != nil {
+				return err
+			}
+			if !bypass {
+				res.Next = enrollSignIn
+				return errNoCommit
+			}
 		}
 		// (b) the invitation intent is bound to the stored login transaction.
 		fwd := ""
@@ -173,28 +217,51 @@ ON CONFLICT (provider) DO NOTHING`, vi.Issuer, vi.ClientID, p.Now); err != nil {
 			return ErrHostChanged
 		}
 		// (d) the Organization's policy (or a pending invitation of it) must admit this login.
-		var mode string
-		var pending bool
-		if err := tx.QueryRow(ctx, sqlEnrollmentPolicy, p.Organization, p.StoredInvitation).Scan(&mode, &pending); err != nil {
+		var mode, kind string
+		var pending, addressPending bool
+		if err := tx.QueryRow(ctx, sqlEnrollmentPolicy, p.Organization, p.StoredInvitation).
+			Scan(&mode, &pending, &kind, &addressPending); err != nil {
 			return unavailable(err)
 		}
-		if mode != "request_access" && mode != "open" && !pending {
-			return ErrEnrollmentClosed
+		// OS009 (Plan §4.1.1 item 4): one added disjunct, a pending Group address invitation of this Organization.
+		if mode != "request_access" && mode != "open" && !pending && !(kind == intentGroupAddress && addressPending) {
+			// Recovery branch: only for a Group address intent and an already-mapped principal (an unmapped principal
+			// cannot have consumed anything and nothing is provisioned for it). The IDENTITY initialization of (f) runs
+			// here for that mapped user, then the context-bound recovery reader decides; anything else is
+			// enrollment_closed exactly as before.
+			if kind != intentGroupAddress || mapped == "" {
+				return ErrEnrollmentClosed
+			}
+			if err := initIdentity(ctx, tx, mapped); err != nil {
+				return err
+			}
+			identityReady = true
+			var recoverable bool
+			if err := tx.QueryRow(ctx, sqlInvitationRecovery, p.StoredInvitation, p.Organization).Scan(&recoverable); err != nil {
+				return unavailable(err)
+			}
+			if !recoverable {
+				return ErrEnrollmentClosed
+			}
 		}
+		// (b) has passed, so the stored and forwarded ids are equal here: the address intent is this read's kind.
+		address := p.StoredInvitation != "" && kind == intentGroupAddress
 		// The gate above admits on mode or a pending invitation; the T2 selector keeps the stored intent itself.
 		res.Mode, res.Invitation, res.Request = mode, p.StoredInvitation != "", p.RequestOnArrival
-		// (f) a current member signs in the ordinary way (nothing is created here).
+		// (f) without the address intent a current member signs in the ordinary way (nothing is created here).
 		if mapped != "" {
 			var member bool
 			if err := tx.QueryRow(ctx, sqlIsOrganizationMember, mapped, p.Organization).Scan(&member); err != nil {
 				return unavailable(err)
 			}
-			if member {
+			if member && !address {
 				res.Next = enrollSignIn
 				return errNoCommit
 			}
-			if err := initIdentity(ctx, tx, mapped); err != nil {
-				return err
+			if !identityReady {
+				if err := initIdentity(ctx, tx, mapped); err != nil {
+					return err
+				}
 			}
 		} else if mapped, err = s.createMapping(ctx, tx, vi, p.Now); err != nil {
 			// (e) the first local identity of an admitted principal.
@@ -292,7 +359,14 @@ func (s *Service) enrollCallback(ctx context.Context, in CallbackInput, txn logi
 	case AdmitAdmitted, AdmitAlreadyMember:
 		return CallbackOutput{Outcome: OutcomeEnrollmentStatus, ReturnTo: txn.ReturnPath,
 			Enrollment: &EnrollmentOutcome{Status: out.Status, Next: NextSignIn}}, false, nil
+	case AdmitAcceptanceBusy:
+		// OS009 (Plan §4.1.2): the bounded retries are exhausted with nothing written; the closed 503 error without the
+		// T1 credential (that row expires unused: no proof, no continuation). The client re-opens the same link.
+		return CallbackOutput{}, false, ErrAcceptanceBusy
 	}
+	// OS009 (Plan §4.1.2): AdmitInvitationReplayed (both access cases of the verified consumed replay) falls through with
+	// every other closed status: the pending output carrying the enrollment credential, so guarded status can report the
+	// committed outcome.
 	pending.Enrollment.Status = out.Status
 	return pending, false, nil
 }

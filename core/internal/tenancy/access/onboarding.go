@@ -27,6 +27,14 @@ type GroupOnboarding struct {
 	SelfRole         tenancy.GroupRole
 	CanManage        bool
 	ManagementSource string // "group_role", "organization_override" or "" (none)
+	// OS009 (Req 1; Beginify G124): whether the subject may browse the Organization's members as invitation candidates and
+	// invite one by user ID (inviteOrganizationMembers on the same facts: an Organization owner or admin with G060
+	// authority over the Group). False for a Group-only manager, whose CanManage stays true. A hint only.
+	CanInviteOrganizationMembers bool
+	// OS009 (Req 2; Beginify G120): whether the subject may invite someone to the Group by address (sponsorByAddress on
+	// the same facts: a current Organization member holding group_owner or group_admin of the Group itself; never the
+	// Organization override). A hint only; IssueInvitation re-decides on its own facts.
+	CanInviteByAddress bool
 }
 
 // The G060 management sources of GroupOnboarding.ManagementSource.
@@ -45,12 +53,17 @@ func onboardingOf(f Facts, g tenancy.GroupID) GroupOnboarding {
 
 // withAuthority sets the G060 hints of a Group on the facts of its decision: the own role from the subject's Group
 // bindings and group.manage_members decided on the same facts (the explicit Group path first, the override second).
+// OS009: CanInviteOrganizationMembers and CanInviteByAddress are inviteOrganizationMembers and sponsorByAddress on the
+// same facts and target.
 func withAuthority(out GroupOnboarding, sel contextSelection, f Facts) GroupOnboarding {
 	g := out.Group.ID
 	if roles, ok := groupRoles(sel, f); ok {
 		out.SelfRole = roles[g]
 	}
-	ok, r := decide(capGroupManageMembers, sel, f, Target{Kind: kindGroup, Organization: sel.Organization, Group: g})
+	t := Target{Kind: kindGroup, Organization: sel.Organization, Group: g}
+	ok, r := decide(capGroupManageMembers, sel, f, t)
+	out.CanInviteOrganizationMembers, _ = inviteOrganizationMembers(sel, f, t)
+	out.CanInviteByAddress, _ = sponsorByAddress(sel, f, t)
 	out.CanManage, out.ManagementSource = ok, ""
 	switch {
 	case ok && r == reasonAllowedOverride:
@@ -136,8 +149,13 @@ func (s *Service) CreateGroup(ctx context.Context, tc *TenantContext, name, slug
 			if err != nil {
 				return createFailure(ctx, tx, err)
 			}
-			// The 00014 bootstrap trigger made the verified context user the Group's owner in the same statement.
-			out = GroupOnboarding{Group: g, SelfRole: tenancy.GroupOwner, CanManage: true, ManagementSource: managementGroupRole}
+			// The 00014 bootstrap trigger made the verified context user the Group's owner in the same statement. OS009: as
+			// its owner, the creator's picker authority (inviteOrganizationMembers) is its Organization owner/admin role, and
+			// as its owner and a current Organization member it is an address sponsor (sponsorByAddress).
+			orgRole, _ := organizationRole(tc.selection(), f)
+			out = GroupOnboarding{Group: g, SelfRole: tenancy.GroupOwner, CanManage: true, ManagementSource: managementGroupRole,
+				CanInviteOrganizationMembers: orgRole == tenancy.OrgOwner || orgRole == tenancy.OrgAdmin,
+				CanInviteByAddress:           orgRole.Valid()}
 			return nil
 		})
 	if err != nil {

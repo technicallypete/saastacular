@@ -23,6 +23,7 @@ import (
 
 	"core/internal/config"
 	"core/internal/domains"
+	"core/internal/tenancy"
 	"core/internal/tenancy/access"
 )
 
@@ -134,6 +135,8 @@ var pairs = []struct{ method, path string }{
 	{"POST", "/internal/v1/invitations/" + iid + "/accept"}, {"GET", eligibility},
 	// G060: the Group-management override read and owner-only write.
 	{"GET", groupAuthority}, {"POST", groupAuthority},
+	// OS009: the Group roster read.
+	{"GET", "/internal/v1/groups/" + iid + "/roster"},
 }
 
 const groupAuthority = "/internal/v1/organization/group-authority"
@@ -160,8 +163,8 @@ func mutationBody(path, origin string) map[string]any {
 
 func TestMembershipHTTP(t *testing.T) {
 	mux, db := fixture(t)
-	if len(Paths) != 16 || len(pairs) != 18 {
-		t.Fatalf("%d paths and %d pairs, want 16 and 18", len(Paths), len(pairs))
+	if len(Paths) != 17 || len(pairs) != 19 {
+		t.Fatalf("%d paths and %d pairs, want 17 and 19", len(Paths), len(pairs))
 	}
 	for _, p := range pairs {
 		name := p.method + " " + p.path
@@ -242,7 +245,7 @@ func TestMembershipLiteralBeforeID(t *testing.T) {
 	h.Register(mux2)
 	for path, op := range map[string]string{"/internal/v1/invitations/mine": "my_invitations",
 		"/internal/v1/invitations/candidates": "invitation_candidates", "/internal/v1/invitations/" + iid: "get_invitation",
-		"/internal/v1/members/self": "self_member"} {
+		"/internal/v1/members/self": "self_member", "/internal/v1/groups/" + iid + "/roster": "group_roster"} {
 		buf.Reset()
 		serve(mux2, "GET", path+q(hostA), nil, "")
 		var rec map[string]any
@@ -351,8 +354,8 @@ func TestMembershipBodyShapes(t *testing.T) {
 	}
 }
 
-// TestMembershipRoutesPinned: the Route constants are exactly the eighteen reviewed pairs (G060 adds the Group-authority
-// read and write; the CORE_MEMBERSHIP_ROUTES mechanism reads the same lines), and every pair's path is a served path.
+// TestMembershipRoutesPinned: the Route constants are exactly the nineteen reviewed pairs (G060 adds the Group-authority
+// read and write; OS009 the Group roster read; the CORE_MEMBERSHIP_ROUTES mechanism reads the same lines), and every pair's path is a served path.
 func TestMembershipRoutesPinned(t *testing.T) {
 	src, err := os.ReadFile("http.go")
 	if err != nil {
@@ -363,7 +366,7 @@ func TestMembershipRoutesPinned(t *testing.T) {
 		got = append(got, string(m[1]))
 	}
 	sort.Strings(got)
-	want := "GET /internal/v1/account/retirement-eligibility|GET /internal/v1/invitations|GET /internal/v1/invitations/candidates|" +
+	want := "GET /internal/v1/account/retirement-eligibility|GET /internal/v1/groups/{id}/roster|GET /internal/v1/invitations|GET /internal/v1/invitations/candidates|" +
 		"GET /internal/v1/invitations/mine|GET /internal/v1/invitations/{id}|GET /internal/v1/members|GET /internal/v1/members/self|" +
 		"GET /internal/v1/organization/group-authority|" +
 		"POST /internal/v1/invitations|POST /internal/v1/invitations/{id}/accept|POST /internal/v1/invitations/{id}/revoke|" +
@@ -414,6 +417,76 @@ func decl(t *testing.T, path, name string) string {
 	}
 	t.Fatalf("%s: %s not declared", path, name)
 	return ""
+}
+
+// TestMembershipRosterShape (OS009 Req 3; Beginify G120 E4): a roster page is exactly {members, next}, each member exactly
+// {user_id, display_name, role, self}: no address, Organization role, disabled flag, avatar or action hint.
+func TestMembershipRosterShape(t *testing.T) {
+	var a, b access.RosterMember
+	if !parseID(&a.UserID, uid) || !parseID(&b.UserID, orgA) {
+		t.Fatal("ids")
+	}
+	a.DisplayName, a.Role, a.Self = ptr("Ada"), "group_admin", true
+	b.Role = "group_member"
+	next := a.UserID
+	for _, c := range []struct {
+		page access.RosterPage
+		next any
+	}{
+		{access.RosterPage{Members: []access.RosterMember{a, b}, Next: &next}, uid},
+		{access.RosterPage{}, nil},
+	} {
+		raw, err := json.Marshal(rosterPageJSON(c.page))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		if len(out) != 2 || out["next"] != c.next {
+			t.Errorf("roster page %s", raw)
+		}
+		rows, ok := out["members"].([]any)
+		if !ok || len(rows) != len(c.page.Members) {
+			t.Fatalf("roster members %s", raw)
+		}
+		for i, r := range rows {
+			m := r.(map[string]any)
+			keys := []string{}
+			for k := range m {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			want := c.page.Members[i]
+			if strings.Join(keys, ",") != "display_name,role,self,user_id" || m["user_id"] != formatID(want.UserID) ||
+				m["role"] != want.Role || m["self"] != want.Self || (want.DisplayName == nil) != (m["display_name"] == nil) {
+				t.Errorf("roster row %d: %v", i, m)
+			}
+		}
+	}
+}
+
+// TestMembershipRecipientKind (OS009 Req 2): a Group address invitation view renders recipient_kind "address" with no
+// intended_address, intended_user_id or consumer key value; every other view has no recipient_kind key.
+func TestMembershipRecipientKind(t *testing.T) {
+	var g access.GroupID
+	var u tenancy.UserID
+	if !parseID(&g, gid) || !parseID(&u, uid) {
+		t.Fatal("ids")
+	}
+	addr := access.Invitation{Scope: access.Scope{Kind: tenancy.ScopeGroup, Group: &g}, Role: "group_member",
+		Status: "pending", RecipientKind: tenancy.RecipientAddress}
+	out := invitationJSON(addr)
+	if out["recipient_kind"] != "address" || out["intended_address"] != nil || out["intended_user_id"] != nil ||
+		out["consumed_by"] != nil {
+		t.Errorf("address invitation %v", out)
+	}
+	byUser := access.Invitation{Scope: access.Scope{Kind: tenancy.ScopeGroup, Group: &g}, Role: "group_member",
+		Status: "pending", IntendedUserID: &u}
+	if _, ok := invitationJSON(byUser)["recipient_kind"]; ok {
+		t.Errorf("user-ID invitation carries recipient_kind: %v", invitationJSON(byUser))
+	}
 }
 
 // TestMembershipCopyIsExact: the session-scope behaviour is a bounded copy of onboarding/api, not a shared helper; this

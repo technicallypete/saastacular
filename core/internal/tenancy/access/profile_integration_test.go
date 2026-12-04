@@ -186,6 +186,20 @@ func TestProfile(t *testing.T) {
 	ctx := context.Background()
 	w := e.proWorld(t)
 	var aliceName string // alice's explicit name after PRO-2 (used by PRO-12/PRO-13)
+	// pickerAdmin is rhea, created once when PRO-10 or PRO-12/PRO-13 first needs it (G124, Plan r3 §5.2): an org_admin of
+	// A and group_admin of research, the invitation picker's caller (the picker needs an Organization owner/admin with
+	// authority over the Group). bob keeps his roles (research's owner, a plain Organization member).
+	var rhea *itUser
+	pickerAdmin := func(t *testing.T) *itUser {
+		t.Helper()
+		if rhea == nil {
+			rhea = e.newUser(t)
+			e.grantOrg(t, w.A, rhea, tenancy.OrgAdmin)
+			e.grantGroup(t, w.A, w.research.ID, rhea, tenancy.GroupAdmin)
+			e.bind(t, rhea, w.A)
+		}
+		return rhea
+	}
 
 	t.Run("PRO-AV-0 the avatars key family round trip on the scoped credential (A4)", func(t *testing.T) {
 		user, object, org := rlsUUID(t), rlsUUID(t), rlsUUID(t)
@@ -589,7 +603,9 @@ func TestProfile(t *testing.T) {
 		e.hook.reset()
 
 		// The picker's predicate runs once per emitted row (at most its page, never per candidate): the policy reader's
-		// own policy reads account_profiles inside the body, so only the CASE consults app.rls_profile_visible.
+		// own policy reads account_profiles inside the body, so only the CASE consults app.rls_profile_visible. G124: the
+		// reader's caller is rhea (an Organization admin who administers research; formerly bob, whom the 00026 admission refuses).
+		picker := pickerAdmin(t)
 		tx, err := e.setup.Begin(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -611,7 +627,7 @@ WHERE funcid = 'app.rls_profile_visible(uuid)'::regprocedure`).Scan(&n); err != 
 					t.Fatal(err)
 				}
 			}
-			if err := rlsSet(ctx, tx, proStr(w.bob.id.String()), proStr(w.A.String()), proStr(""), nil); err != nil {
+			if err := rlsSet(ctx, tx, proStr(picker.id.String()), proStr(w.A.String()), proStr(""), nil); err != nil {
 				t.Fatal(err)
 			}
 			var n int
@@ -697,10 +713,14 @@ WHERE funcid = 'app.rls_profile_visible(uuid)'::regprocedure`).Scan(&n); err != 
 			t.Skip("PRO-2 did not set alice's explicit name")
 		}
 		providerAlice := e.proProvider(t, w.alice)
+		if providerAlice == aliceName {
+			t.Fatal("alice's explicit name equals her provider name")
+		}
 		actx, atc := e.as(t, w.alice, w.A)
 		bctx, btc := e.as(t, w.bob, w.A)
 		fctx, ftc := e.as(t, w.frank, w.A)
 		cctx, ctc := e.as(t, w.carol, w.A)
+		rctx, rtc := e.as(t, pickerAdmin(t), w.A)
 		// picker returns the research candidates' ids and alice's name as issuer viewer sees it.
 		picker := func(what string, c context.Context, tc *TenantContext) ([]tenancy.UserID, string) {
 			t.Helper()
@@ -721,29 +741,34 @@ WHERE funcid = 'app.rls_profile_visible(uuid)'::regprocedure`).Scan(&n); err != 
 		if got := proFields(Candidate{}); got != "UserID,DisplayName" {
 			t.Errorf("Candidate fields %s: the picker carries no avatar field", got)
 		}
-		// R1: bob (the research owner, a plain Organization member, unrelated to alice) sees alice listed with her
-		// provider name and may not read her profile; frank (Organization admin through the override) sees the explicit
-		// name for the same candidate set.
-		bobIDs, name := picker("bob", bctx, btc)
-		if name != providerAlice {
-			t.Errorf("unrelated issuer sees alice's name %s, want the provider name %s", itH(name), itH(providerAlice))
+		// R1, G124 changed expectation (Plan r3 §5.2): the picker belongs to an Organization owner/admin with authority over
+		// the Group, and every such caller may read every Organization member's profile (P2), so an admitted picker always
+		// carries alice's explicit name; the provider-name case of an unrelated issuer is no longer reachable. bob (the
+		// research owner, a plain Organization member, unrelated to alice) is refused the picker (forbidden, before the
+		// reader) and still may not read her profile; rhea (an Organization admin who administers research) and frank
+		// (Organization admin through the override) see the explicit name for the same candidate set.
+		_, err := e.svc.ListInvitationCandidates(bctx, btc, w.research.ID, "", 0)
+		memWantCode(t, "the research owner's picker (a plain Organization member)", err, CodeForbidden, "")
+		rheaIDs, name := picker("rhea", rctx, rtc)
+		if name != aliceName {
+			t.Errorf("the Organization-admin Group admin sees alice's name %s, want the explicit name %s", itH(name), itH(aliceName))
 		}
-		_, err := e.svc.GetAccountProfile(bctx, btc, w.alice.id)
-		memWantCode(t, "unrelated issuer reads alice", err, CodeNotFound, "")
+		_, err = e.svc.GetAccountProfile(bctx, btc, w.alice.id)
+		memWantCode(t, "unrelated member reads alice", err, CodeNotFound, "")
 		e.withOverride(t, w.carol, w.A)
 		frankIDs, name := picker("frank", fctx, ftc)
-		if name != aliceName || !reflect.DeepEqual(frankIDs, bobIDs) {
-			t.Errorf("Organization-admin issuer: alice's name %s (want %s), same candidates %t", itH(name), itH(aliceName), reflect.DeepEqual(frankIDs, bobIDs))
+		if name != aliceName || !reflect.DeepEqual(frankIDs, rheaIDs) {
+			t.Errorf("Organization-admin issuer: alice's name %s (want %s), same candidates %t", itH(name), itH(aliceName), reflect.DeepEqual(frankIDs, rheaIDs))
 		}
 
-		// bob and alice share Group X: the picker shows the explicit name and the profile reads both ways (PRO-12 P),
-		// in sessions resolved before the grant.
+		// bob and alice share Group X: the profile reads both ways (PRO-12 P), in sessions resolved before the grant; the
+		// picker is unchanged (explicit name, same candidates).
 		x := e.group(t, w.A, w.own, "Profiles X "+e.canaries[0], "profiles-x")
 		e.grantGroup(t, w.A, x.ID, w.bob, tenancy.GroupOwner)
 		e.grantGroup(t, w.A, x.ID, w.alice, tenancy.GroupMember)
-		ids, name := picker("bob sharing X", bctx, btc)
-		if name != aliceName || !reflect.DeepEqual(ids, bobIDs) {
-			t.Errorf("issuer sharing a Group: alice's name %s (want %s), same candidates %t", itH(name), itH(aliceName), reflect.DeepEqual(ids, bobIDs))
+		ids, name := picker("rhea while bob shares X", rctx, rtc)
+		if name != aliceName || !reflect.DeepEqual(ids, rheaIDs) {
+			t.Errorf("picker while bob shares a Group: alice's name %s (want %s), same candidates %t", itH(name), itH(aliceName), reflect.DeepEqual(ids, rheaIDs))
 		}
 		if p, err := e.svc.GetAccountProfile(bctx, btc, w.alice.id); err != nil || p.Name != aliceName {
 			t.Errorf("bob reads alice through X: %s, %v", itH(p.Name), err)
@@ -772,8 +797,9 @@ WHERE funcid = 'app.rls_profile_visible(uuid)'::regprocedure`).Scan(&n); err != 
 				m.AvatarVersion)
 		}
 
-		// Revocation (PRO-12 N3): the same sessions read nothing after the shared Group binding is removed, and the picker
-		// is back to the provider name.
+		// Revocation (PRO-12 N3): the same sessions read nothing after the shared Group binding is removed; the admitted
+		// picker still carries the explicit name (G124 changed expectation: formerly bob's picker went back to the provider
+		// name).
 		if err := e.model.RemoveGroupMembership(ctx, w.A, x.ID, w.alice.id); err != nil {
 			t.Fatal(err)
 		}
@@ -781,8 +807,8 @@ WHERE funcid = 'app.rls_profile_visible(uuid)'::regprocedure`).Scan(&n); err != 
 		memWantCode(t, "bob reads alice after the removal", err, CodeNotFound, "")
 		_, err = e.svc.GetAccountProfile(actx, atc, w.bob.id)
 		memWantCode(t, "alice reads bob after the removal", err, CodeNotFound, "")
-		if _, name := picker("bob after the removal", bctx, btc); name != providerAlice {
-			t.Errorf("after the removal the issuer sees alice's name %s, want the provider name", itH(name))
+		if _, name := picker("rhea after the removal", rctx, rtc); name != aliceName {
+			t.Errorf("after the removal the Organization-admin Group admin sees alice's name %s, want the explicit name", itH(name))
 		}
 
 		// A current ready avatar (seeded for dana as her own write would leave it: the avatar row ready, the reference at

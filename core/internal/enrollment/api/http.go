@@ -645,8 +645,12 @@ func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
 	if st.Request != nil {
 		req = ownRequestJSON(*st.Request)
 	}
-	writeJSON(rec, http.StatusOK, map[string]any{"status": st.Status, "request": req, "member": member,
-		"csrf_token": base64.RawURLEncoding.EncodeToString(info.CSRFToken)})
+	resp := map[string]any{"status": st.Status, "request": req, "member": member,
+		"csrf_token": base64.RawURLEncoding.EncodeToString(info.CSRFToken)}
+	if st.Invitation != nil { // OS009 (Plan §4, S8): only a credential with a status continuation
+		resp["invitation"] = map[string]any{"outcome": st.Invitation.Outcome, "access": st.Invitation.Access}
+	}
+	writeJSON(rec, http.StatusOK, resp)
 }
 
 // body is every JSON mutation's body; each route reads its own fields and refuses the others.

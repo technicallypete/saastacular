@@ -572,3 +572,92 @@ func TestGroupMemberProfilePolicy(t *testing.T) {
 		t.Errorf("peer: denial %s, want forbidden", d.code)
 	}
 }
+
+// OS009 (Plan r3 S4–S5; Beginify G124/G120): inviteOrganizationMembers (the Organization member picker) and
+// sponsorByAddress (the Group address invitation) over Organization role × Group role × override × context.
+// inviteOrganizationMembers allows exactly when the subject is an Organization owner or admin AND (an owner or admin of
+// the target Group OR the override is on), with decide's own allow reason. sponsorByAddress allows exactly when the subject
+// holds its own group_owner or group_admin binding of the Group (any current Organization role), always reasonAllowed;
+// the override alone never qualifies. Every other combination is role_not_permitted, forbidden for a subject that reads
+// the Group. Earlier gates keep their own reasons. The two hints of withAuthority are the same truths on the same facts,
+// and group.manage_members itself (can_manage) is unchanged.
+func TestPolicyInviteOrganizationMembers(t *testing.T) {
+	groupRolesUnderTest := []tenancy.GroupRole{tenancy.GroupOwner, tenancy.GroupAdmin, tenancy.GroupMember, ""}
+	for _, orgRole := range []tenancy.OrganizationRole{tenancy.OrgOwner, tenancy.OrgAdmin, tenancy.OrgMember} {
+		for _, gr := range groupRolesUnderTest {
+			for _, override := range []bool{false, true} {
+				for _, sel := range []contextSelection{orgOnly, selG1} {
+					var groups []tenancy.BindingFact
+					if gr != "" {
+						groups = append(groups, groupBinding(g1, gr))
+					}
+					f := factsA(orgRole, groups...)
+					f.Policy.GroupManagementOverride = override
+					tg := Target{Kind: kindGroup, Organization: orgA, Group: g1}
+					what := string(orgRole) + "/" + string(gr) + "/override=" + map[bool]string{false: "off", true: "on"}[override] +
+						"/" + map[bool]string{false: "org-only", true: "selected g1"}[sel == selG1]
+
+					orgAdmin := orgRole == tenancy.OrgOwner || orgRole == tenancy.OrgAdmin
+					groupAdmin := gr == tenancy.GroupOwner || gr == tenancy.GroupAdmin
+					wantOK, wantReason := false, reasonRoleNotPermitted
+					switch {
+					case orgAdmin && groupAdmin:
+						wantOK, wantReason = true, reasonAllowed
+					case orgAdmin && override:
+						wantOK, wantReason = true, reasonAllowedOverride
+					}
+					ok, r := inviteOrganizationMembers(sel, f, tg)
+					if ok != wantOK || r != wantReason {
+						t.Errorf("%s: inviteOrganizationMembers -> (%v, %s), want (%v, %s)", what, ok, r, wantOK, wantReason)
+					}
+					wantSponsor, wantSponsorReason := groupAdmin, reasonRoleNotPermitted
+					if wantSponsor {
+						wantSponsorReason = reasonAllowed
+					}
+					sOK, sr := sponsorByAddress(sel, f, tg)
+					if sOK != wantSponsor || sr != wantSponsorReason {
+						t.Errorf("%s: sponsorByAddress -> (%v, %s), want (%v, %s)", what, sOK, sr, wantSponsor, wantSponsorReason)
+					}
+					// group.manage_members itself is unchanged: the Group-only manager still manages.
+					if mOK, _ := decide(capGroupManageMembers, sel, f, tg); mOK != (groupAdmin || (orgAdmin && override)) {
+						t.Errorf("%s: group.manage_members -> %v", what, mOK)
+					}
+					// The refusal of a subject that reads the Group (any Organization owner/admin, any Group role) is forbidden.
+					if !ok && (orgAdmin || gr != "") {
+						if d := denial(capGroupManageMembers, sel, f, tg, r); d.code != CodeForbidden {
+							t.Errorf("%s: denial %s, want forbidden", what, d.code)
+						}
+					}
+					// The hints are the same truths on the same facts.
+					h := withAuthority(GroupOnboarding{Group: tenancy.Group{ID: g1, OrganizationID: orgA}}, sel, f)
+					if h.CanInviteOrganizationMembers != wantOK || h.CanInviteByAddress != wantSponsor {
+						t.Errorf("%s: hints (organization members %v, by address %v), want (%v, %v)", what,
+							h.CanInviteOrganizationMembers, h.CanInviteByAddress, wantOK, wantSponsor)
+					}
+				}
+			}
+		}
+	}
+	// Earlier gates keep their own reasons: no Organization binding, a foreign or unknown Group, a selected other Group.
+	admin := factsA(tenancy.OrgAdmin, groupBinding(g1, tenancy.GroupOwner))
+	admin.Policy.GroupManagementOverride = true
+	for _, c := range []struct {
+		what   string
+		sel    contextSelection
+		f      Facts
+		g      tenancy.GroupID
+		reason Reason
+	}{
+		{"Group binding only", orgOnly, factsA("", groupBinding(g1, tenancy.GroupOwner)), g1, reasonOrganizationNotPermitted},
+		{"foreign Group", orgOnly, admin, gB, reasonTargetNotFound},
+		{"selected other Group", selG3, admin, g1, reasonTargetOutsideContext},
+	} {
+		tg := Target{Kind: kindGroup, Organization: orgA, Group: c.g}
+		if ok, r := inviteOrganizationMembers(c.sel, c.f, tg); ok || r != c.reason {
+			t.Errorf("%s: inviteOrganizationMembers -> (%v, %s), want (false, %s)", c.what, ok, r, c.reason)
+		}
+		if ok, r := sponsorByAddress(c.sel, c.f, tg); ok || r != c.reason {
+			t.Errorf("%s: sponsorByAddress -> (%v, %s), want (false, %s)", c.what, ok, r, c.reason)
+		}
+	}
+}

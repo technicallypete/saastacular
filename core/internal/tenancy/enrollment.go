@@ -334,7 +334,13 @@ func EnrollmentRequestsPage(ctx context.Context, tx pgx.Tx, org OrganizationID, 
 type EnrollmentState struct {
 	AdmittedBinding *BindingID
 	Request         *EnrollmentRequest
+	// OS009 (Plan §4, S8): set only when the credential carries a status continuation (replay_invitation_id, 00027);
+	// Current is the recovery reader's `current` (never gated by expiry), read in the credential's own IDENTITY context.
+	Invitation *InvitationContinuation
 }
+
+// InvitationContinuation is the guarded status's view of a credential's Group address invitation continuation.
+type InvitationContinuation struct{ Current bool }
 
 // EnrollmentStateTx reads user's enrollment state for org inside the caller's IDENTITY-shape transaction, by read only:
 // the live credential digest's admitted proof, then the latest request. A credential that is missing, revoked, expired
@@ -346,13 +352,23 @@ func EnrollmentStateTx(ctx context.Context, tx pgx.Tx, digest [32]byte, org Orga
 	var out EnrollmentState
 	var at pgtype.Timestamptz
 	var binding pgtype.UUID
-	err := tx.QueryRow(ctx, sqlEnrollmentCredentialState, uuidArg(org), uuidArg(user), digest[:]).Scan(&at, &binding)
+	// OS009: replay_invitation_id is the credential's status continuation (00027), answered below through the recovery
+	// reader only when it is set.
+	var replay pgtype.UUID
+	err := tx.QueryRow(ctx, sqlEnrollmentCredentialState, uuidArg(org), uuidArg(user), digest[:]).Scan(&at, &binding, &replay)
 	if e := classify(one(err, CodeEnrollmentExpired)); e != nil {
 		return EnrollmentState{}, e
 	}
 	if at.Valid && binding.Valid {
 		b := BindingID(binding.Bytes)
 		out.AdmittedBinding = &b
+	}
+	if replay.Valid {
+		var cur bool
+		if err := tx.QueryRow(ctx, sqlInvitationCurrent, uuidArg(InvitationID(replay.Bytes)), uuidArg(org)).Scan(&cur); err != nil {
+			return EnrollmentState{}, classify(err)
+		}
+		out.Invitation = &InvitationContinuation{Current: cur}
 	}
 	r, err := scanEnrollmentRequest(tx.QueryRow(ctx, sqlOwnEnrollmentRequest, uuidArg(org), uuidArg(user)))
 	switch {
