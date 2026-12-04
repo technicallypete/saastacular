@@ -151,6 +151,39 @@ describe("readMemberAction", () => {
   it("labels every role and never the raw code", () => {
     for (const kind of ["organization", "group"]) for (const role of Object.values(mem.ROLES[kind])) assert.ok(!mem.ROLE_LABELS[role].includes("_"), role);
   });
+
+  // OS005 (Plan r5 §5.1, Transfer ownership; web-only): the transfer view's "Leave after the transfer" checkbox.
+  it("reads leave_after=1 as former_role none, with or without a staying role choice", () => {
+    const none = (id) => ({ action: "transfer", recipientUserId: id, formerRole: "none" });
+    assert.deepEqual(mem.readMemberAction("organization", getter({ action: "transfer", user_id: ID(1), leave_after: "1" })), none(ID(1)));
+    assert.deepEqual(mem.readMemberAction("organization", getter({ action: "transfer", user_id: ID(1), leave_after: "1", former_role: "org_admin" })), none(ID(1)));
+    assert.deepEqual(mem.readMemberAction("organization", getter({ action: "transfer", user_id: ID(1), leave_after: "1", former_role: "none" })), none(ID(1)));
+    assert.deepEqual(mem.readMemberAction("group", getter({ action: "transfer", user_id: ID(2), leave_after: "1", former_role: "group_member" })), none(ID(2)));
+  });
+
+  it("without leave_after reads the staying role choice exactly as before", () => {
+    assert.deepEqual(mem.readMemberAction("organization", getter({ action: "transfer", user_id: ID(1), former_role: "org_admin" })), { action: "transfer", recipientUserId: ID(1), formerRole: "org_admin" });
+    assert.deepEqual(mem.readMemberAction("group", getter({ action: "transfer", user_id: ID(2), former_role: "group_admin" })), { action: "transfer", recipientUserId: ID(2), formerRole: "group_admin" });
+    assert.deepEqual(mem.readMemberAction("group", getter({ action: "transfer", user_id: ID(2), former_role: "none" })), { action: "transfer", recipientUserId: ID(2), formerRole: "none" });
+    assert.equal(mem.readMemberAction("organization", getter({ action: "transfer", user_id: ID(1) })), undefined);
+  });
+
+  it("refuses a malformed or repeated leave_after and a malformed staying role beside it", () => {
+    for (const [kind, fields] of [
+      ["organization", { action: "transfer", user_id: ID(1), leave_after: "" }],
+      ["organization", { action: "transfer", user_id: ID(1), leave_after: "0", former_role: "org_admin" }],
+      ["organization", { action: "transfer", user_id: ID(1), leave_after: "true" }],
+      ["organization", { action: "transfer", user_id: ID(1), leave_after: "on" }],
+      ["organization", [["action", "transfer"], ["user_id", ID(1)], ["leave_after", "1"], ["leave_after", "1"]]],
+      ["organization", [["action", "transfer"], ["user_id", ID(1)], ["leave_after", "1"], ["former_role", "none"], ["former_role", "none"]]],
+      ["organization", { action: "transfer", user_id: ID(1), leave_after: "1", former_role: "org_owner" }],
+      ["organization", { action: "transfer", user_id: ID(1), leave_after: "1", former_role: "group_admin" }],
+      ["group", { action: "transfer", user_id: ID(2), leave_after: "1", former_role: "org_member" }],
+      ["organization", { action: "transfer", user_id: "not-an-id", leave_after: "1" }],
+    ]) {
+      assert.equal(mem.readMemberAction(kind, getter(fields)), undefined, JSON.stringify(fields));
+    }
+  });
 });
 
 describe("member action routes", () => {
@@ -213,6 +246,21 @@ describe("member action routes", () => {
     const refused = await groupRoute.POST(post(`/groups/${ID(77)}/members/action`, form({ csrf_token: CSRF, action: "transfer", user_id: ID(101), former_role: "none" })), params(ID(77)));
     assert.notEqual(refused.headers.get("location"), `/groups/${ID(77)}/members?status=transferred`);
     assert.deepEqual(calls[0].body, { origin: ORIGIN, csrf_token: CSRF, scope: "group", group_id: ID(77), recipient_user_id: ID(101), former_role: "none" });
+  });
+
+  it("sends core the same former_role none for a Transfer with leave_after=1, and refuses a malformed leave_after before core", async () => {
+    // OS005 (Plan r5 §5.1): leave_after is web-only; core's ownership/transfer body carries no new field.
+    reply = () => Response.json({}, { status: 200 });
+    const res = await orgRoute.POST(post("/organization/members/action", form({ csrf_token: CSRF, action: "transfer", user_id: ID(101), former_role: "org_admin", leave_after: "1" })));
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.get("location"), "/organization/members?status=transferred");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, `${CORE}/internal/v1/ownership/transfer`);
+    assert.deepEqual(calls[0].body, { origin: ORIGIN, csrf_token: CSRF, scope: "organization", recipient_user_id: ID(101), former_role: "none" });
+    const before = calls.length;
+    const bad = await groupRoute.POST(post(`/groups/${ID(77)}/members/action`, form({ csrf_token: CSRF, action: "transfer", user_id: ID(101), leave_after: "yes" })), params(ID(77)));
+    assert.equal(bad.status, 400);
+    assert.equal(calls.length, before);
   });
 
   it("shows a conflict as an unchanged state, an unknown outcome as unknown, and refuses before core when the form is wrong", async () => {

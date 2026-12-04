@@ -694,8 +694,16 @@ export function readMemberAction(kind: ScopeKind, get: Get): MemberAction | unde
     case "promote":
       return isId(userId) ? { action, userId } : undefined;
     case "transfer": {
+      // OS005 (Plan r5 §5.1, Transfer ownership; web-only): the transfer view's "Leave after the transfer" checkbox
+      // (leave_after=1) means former_role none; otherwise the staying role choice (former_role, an ordinary role of the
+      // scope) is read as before, and former_role=none alone still means leave. Core receives the same former_role either
+      // way; a repeated or malformed field is no action.
+      const leave = get("leave_after");
       const former = one(get, "former_role");
-      if (!isId(userId)) return undefined;
+      if (!isId(userId) || typeof get("former_role") === "symbol") return undefined;
+      if (leave !== undefined) {
+        return leave === "1" && (former === undefined || former === "none" || isOrdinaryRole(kind, former)) ? { action, recipientUserId: userId, formerRole: "none" } : undefined;
+      }
       return former === "none" || isOrdinaryRole(kind, former) ? { action, recipientUserId: userId, formerRole: former } : undefined;
     }
     case "leave":
