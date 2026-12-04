@@ -273,7 +273,9 @@ async function inviteToGroup(page: Page, groupId: string, name: string): Promise
 async function accept(page: Page, link: string, groupId: string) {
   const who = recipients.get(link);
   if (who === undefined) throw new Error("accept: the link was not issued by inviteToGroup");
-  await acceptAddressInvitation(page, link, who);
+  // Every recipient here is a signedIn() page with a live session on the link's origin: the acceptance keeps it and the
+  // status page's sign-in answers already_signed_in without a second emulator round trip.
+  await acceptAddressInvitation(page, link, who, { signedIn: true });
   await page.goto(`/groups/${groupId}`);
   expect(new URL(page.url()).pathname, "the recipient opens the Group").toBe(`/groups/${groupId}`);
 }
@@ -283,6 +285,13 @@ async function removeFromGroup(page: Page, groupId: string, name: string) {
   await memberRow(page, name).getByRole("button", { name: `Remove ${name}` }).click();
   await page.waitForURL((u) => u.pathname === membersOf(groupId) && u.searchParams.get("status") === "removed");
   await expect(memberRow(page, name)).toHaveCount(0);
+}
+
+// Cleanup for a finally block: removes name from the Group when a membership exists, whether or not the scenario got as
+// far as recording it (an acceptance can admit the recipient and still fail on its way back).
+async function removeIfMember(page: Page, groupId: string, name: string) {
+  await page.goto(membersOf(groupId));
+  if ((await memberRow(page, name).count()) > 0) await removeFromGroup(page, groupId, name);
 }
 
 // carol (the Organization owner) changes an Organization member's role on the workspace members page.
@@ -558,7 +567,10 @@ test("[E-GMP-3] a sibling Group shows only its own card; the selected-Group cont
     const readmitted = cardIn((await cardsJSON(page.context(), DAVE_ID)).cards, z);
     expect([readmitted?.role_label, readmitted?.version]).toEqual([null, 0]);
   } finally {
+    // The flag records a membership the scenario knows of; without it, an acceptance that admitted dave and then failed
+    // on its way back still leaves no fixture membership behind.
     if (daveInZ) await removeFromGroup(page, z, DAVE_NAME);
+    else await removeIfMember(page, z, DAVE_NAME);
   }
 });
 
