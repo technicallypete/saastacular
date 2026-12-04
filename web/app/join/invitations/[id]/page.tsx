@@ -16,8 +16,10 @@ import { isId } from "@/lib/enrollment-client";
 // "Invitation · <name>", the title "Join <name>", a truthful lead before sign-in, the facts card and the secure-page
 // note. "Signed in as" appears only from core's verified session read of a signed-in viewer (its display name; no
 // address is in that read); before sign-in no identity is shown or implied and no invitation fact is read or stated.
-// The form (its route, field names, code prefill and checks) is unchanged; the recipient chrome comes with the shared
-// frame's contract (L2).
+// The form (its route, field names, code prefill and checks) is unchanged.
+// OS005 L3h (Plan r5 §3.3, §5.1 Recipient rows): the recipient chrome of the shared frame (AppShell entryChrome with
+// recipientEntry: the compact brand-only bar, no Keyboard help, no footer), as /join's entry column draws it. The brand is
+// the same shellBrand read as before; no further read is made.
 export const dynamic = "force-dynamic";
 
 const NAV: ShellNavItem[] = [{ href: "#join-invitation", label: "Invitation" }];
@@ -35,7 +37,7 @@ export default async function JoinInvitationPage({ params }: { params: Promise<{
     ? [{ term: "Signed in as", value: viewer.value.displayName ?? "Your signed-in account", verified: true, testId: "join-invitation-signed-in" }]
     : [];
   return (
-    <AppShell productName={productName} platformBaseDomain={platformBaseDomain} nav={NAV} brand={shellBrand(req, viewer, productName)}>
+    <AppShell productName={productName} platformBaseDomain={platformBaseDomain} nav={NAV} brand={shellBrand(req, viewer, productName)} entryChrome recipientEntry>
       <EntryFrame id="join-invitation" labelledBy="join-invitation-title" layout="card" insetClassName={RECIPIENT_INSET}>
         <RecipientInvitation
           titleId="join-invitation-title"
