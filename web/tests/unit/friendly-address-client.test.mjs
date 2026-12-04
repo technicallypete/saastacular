@@ -408,9 +408,9 @@ describe("Domains page, form and Account presentation (OS008)", () => {
     const domains = sections.indexOf('data-testid="account-domains-link"');
     const authority = sections.indexOf('data-testid="account-group-authority-link"');
     assert.ok(branding > 0 && branding < domains && domains < authority, "branding < domains < group administration");
-    assert.match(sections, /<ButtonLink href="\/organization\/domains" data-testid="account-domains-link" variant="outline">\s*Domains\s*<\/ButtonLink>/);
+    assert.match(sections, /<ButtonLink href="\/organization\/domains" data-testid="account-domains-link" variant="outline" className=\{D31_PILL\}>\s*Domains\s*<\/ButtonLink>/);
     const dl = sections.slice(sections.indexOf("<dl"), sections.indexOf("</dl>"));
-    assert.match(dl, /<dt className="text-muted-foreground">Workspace address<\/dt>/);
+    assert.match(dl, /<dt>Workspace address<\/dt>/);
     assert.match(dl, /<WorkspaceAddress origin=\{workspaceAddress\} \/>/);
     // The page reads core only on a tenant host with a valid session, and fails closed to its own origin.
     assert.match(account, /req\.tenant !== undefined && result\.ok \? workspaceAddress\(await organizationFriendlyAddress\(lookupContext\(req\.ctx\), credential, origin\), origin\) : undefined/);
