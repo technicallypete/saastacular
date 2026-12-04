@@ -6,6 +6,7 @@ import { type Browser, type BrowserContext, type Locator, type Page, type TestIn
 
 import { expectAxeClean } from "./support/contrast";
 import { expectRadioOptions } from "./support/form-controls";
+import { acceptAddressInvitation, issueGroupAddressInvitation, seededRecipient } from "./support/invitation-link";
 import { chooseOption } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
@@ -30,7 +31,6 @@ const EMULATOR = "http://emulator:4100";
 const FORM = "application/x-www-form-urlencoded";
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const LINK = /https:\/\/org-a\.localhost:543\/invitations\/([0-9a-f-]{36})#([A-Za-z0-9_-]{43})/;
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 // Seeded rows (infra/identity/mcp-seed.sql).
@@ -228,22 +228,15 @@ async function createOwnGroup(page: Page, name: string): Promise<string> {
   return id;
 }
 
-// The Group owner invites a co-member as Member; the recipient accepts through the one-time link.
+// The Group owner invites a co-member as Member; the recipient accepts through the one-time link. OS009 (Plan A6/I-14;
+// Beginify G120 shape A): bob, a plain Organization member, issues by address (the invite directory privacy change closed
+// the Organization member picker to Group-only managers); the link opens the enrollment entry.
 async function addMember(owner: Page, member: Page, groupId: string, name: string) {
-  await owner.goto(`/groups/${groupId}/members`);
-  const form = owner.getByTestId("invitation-form");
-  await chooseOption(form.getByLabel("Workspace member"), name);
-  await chooseOption(form.getByLabel("Role"), "Member");
-  await form.getByRole("button", { name: "Create invitation" }).click();
-  await expect(owner.getByRole("heading", { level: 1 })).toHaveText("Invitation created");
-  const m = LINK.exec(await owner.locator("main").innerText());
-  expect(m, "the one-time invitation link").not.toBeNull();
-  const [link, , token] = m as RegExpExecArray;
-  observe(token);
-  await member.goto(link);
-  await expect(member.getByLabel("Invitation code")).not.toHaveValue("");
-  await member.getByRole("button", { name: "Accept invitation" }).click();
-  await member.waitForURL((u) => u.pathname === `/groups/${groupId}` && u.searchParams.get("status") === "joined");
+  const who = seededRecipient(name);
+  const { link } = await issueGroupAddressInvitation(owner, `/groups/${groupId}/members`, who.email);
+  await acceptAddressInvitation(member, link, who);
+  await member.goto(`/groups/${groupId}`);
+  expect(new URL(member.url()).pathname, "the recipient opens the Group").toBe(`/groups/${groupId}`);
 }
 
 // --- E-LAB-1..6 ---------------------------------------------------------------------------------------------------------

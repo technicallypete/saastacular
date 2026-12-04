@@ -1918,12 +1918,13 @@ BROWSER_MATRIX_IDENTITY=("shell-light shell-dark|S-IDENTITY")
 # r5 SUP-15, §11): the root-host tenant signup scenarios E-SUP-1..6 in both signup projects (base https://localhost:543).
 # G020 (Plan r2 §5.2 T12, D-10): the label scenarios E-LAB-1..6 with the Organization labels page's landmark and
 # navigation checks in both labels projects. G069 r3 (owner finding): S-SELECT-KIT, the members page's role dropdown as
-# the kit Select, in both membership projects (the two appearances).
+# the kit Select, in both membership projects (the two appearances). OS009 (Plan r3 §6.3; binding r1 E2): E-MEM-11..15
+# (Group address invitations, the read-only roster and invite directory privacy) and S-MEM-A11Y in both membership projects.
 BROWSER_MATRIX_IDENTITY_E2E=(
   "identity-light identity-dark|E-LOGIN A-1 E-ORIGINS E-ATTR E-FIX E-CB-1 E-CB-2 E-CB-3 E-CB-4 E-CB-5 E-CB-6 E-CB-7 A-7 E-CB-8 E-CB-10 E-PKCE E-CT E-CSRF E-LO-1 E-LO-2 E-LO-3 E-LO-4 E-LO-6 E-LO-7 E-LO-8 E-CACHE E-A11Y A-3 E-NET-2 E-PRIVACY E-HANDOFF S-ERRORS"
   "mcp-light mcp-dark|M-NOAUTH M-NONMEMBER M-SETUP M-LIST M-A11Y M-HANDOFF M-RENAME M-ACCOUNT S-ERRORS"
   "onboarding-light onboarding-dark|E-ONB-1 E-ONB-2 E-ONB-3 E-ONB-4 E-ONB-5 E-ONB-6 E-ONB-7 E-ONB-8 S-LANDMARKS S-NAV S-ERRORS"
-  "membership-light membership-dark|E-MEM-1 E-MEM-2 E-MEM-3 E-MEM-4 E-MEM-5 E-MEM-6 E-MEM-7 E-MEM-8 E-MEM-9 E-MEM-10 S-SELECT-KIT S-LANDMARKS S-NAV S-ERRORS"
+  "membership-light membership-dark|E-MEM-1 E-MEM-2 E-MEM-3 E-MEM-4 E-MEM-5 E-MEM-6 E-MEM-7 E-MEM-8 E-MEM-9 E-MEM-10 E-MEM-11 E-MEM-12 E-MEM-13 E-MEM-14 E-MEM-15 S-MEM-A11Y S-SELECT-KIT S-LANDMARKS S-NAV S-ERRORS"
   "enrollment-light enrollment-dark|E-ENR-1 E-ENR-2 E-ENR-3 E-ENR-4 E-ENR-5 S-ERRORS"
   "signup-light signup-dark|E-SUP-1 E-SUP-2 E-SUP-3 E-SUP-4 E-SUP-5 E-SUP-6 S-ERRORS"
   "labels-light labels-dark|E-LAB-1 E-LAB-2 E-LAB-3 E-LAB-4 E-LAB-5 E-LAB-6 S-LANDMARKS S-NAV S-ERRORS")

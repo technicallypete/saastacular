@@ -2,11 +2,12 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import AxeBuilder from "@axe-core/playwright";
-import { type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { type Browser, type BrowserContext, type Locator, type Page, request as playwrightRequest, type Route, type TestInfo } from "@playwright/test";
 
 import { computedColor, cssToRgba, distance, hex, rgb } from "./support/color";
 import { box, expectAxeClean } from "./support/contrast";
 import { expectRadioOptions } from "./support/form-controls";
+import { acceptAddressInvitation, atEmulator, issueGroupAddressInvitation, issuedAddressLink } from "./support/invitation-link";
 import { chooseOption, SELECT_POPUP } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
@@ -204,6 +205,127 @@ async function accept(page: Page, link: string, expected: "joined" | "already_me
   await page.waitForURL((u) => u.pathname === `/groups/${groupId}` && u.searchParams.get("status") === expected);
 }
 
+// OS009 (Plan r3 §6.2; the port of Beginify G120/G124 E-MEM-16..20 as E-MEM-11..15, errata E2): a Group-only manager
+// issues by address in their own Group (the picker is closed to them); the link opens the enrollment entry. The token
+// is registered with the report sanitizer (support/invitation-link.ts); every check on it is a Boolean.
+async function inviteToGroupByAddress(page: Page, groupId: string, who: Credentials, role: "Admin" | "Member"): Promise<string> {
+  const { link } = await issueGroupAddressInvitation(page, membersOf(groupId), who.email, role);
+  expect(ORGANIZATION_LINK.test(link), "an address invitation opens the enrollment entry").toBe(true);
+  return link;
+}
+
+// The address recipient accepts through the enrollment entry and the emulator, then opens the Group.
+async function acceptByAddress(page: Page, link: string, who: Credentials, groupId: string) {
+  await acceptAddressInvitation(page, link, who);
+  await page.goto(`/groups/${groupId}`);
+  expect(new URL(page.url()).pathname, "the recipient opens the Group").toBe(`/groups/${groupId}`);
+}
+
+// A fresh emulator identity with a verified address and no account in the application.
+async function newcomer(testInfo: TestInfo, first: string): Promise<Credentials & { name: string }> {
+  const tag = suffix(testInfo);
+  const who = { email: `newcomer-${tag}@identity.test`, password: `Pw-${randomBytes(18).toString("base64url")}` };
+  observe(who.password);
+  const key = (JSON.parse(readFileSync("/identity/browser/users.json", "utf8")) as { emulator_api_key: string }).emulator_api_key;
+  const driver = await playwrightRequest.newContext();
+  try {
+    const r = await driver.post(`${EMULATOR}/user_management/users`, {
+      headers: { Authorization: `Bearer ${key}` },
+      data: { ...who, first_name: first, last_name: `Newcomer ${tag}`, email_verified: true },
+    });
+    expect(r.status(), "emulator user creation").toBe(201);
+  } finally {
+    await driver.dispose();
+  }
+  return { ...who, name: `${first} Newcomer ${tag}` };
+}
+
+// Neither secret is in the location or in the visible text of the given locator.
+async function expectNoSecret(page: Page, where: Locator, secrets: readonly string[], label: string) {
+  const url = page.url();
+  const text = await where.innerText();
+  for (const [i, s] of secrets.entries()) {
+    expect(url.includes(s) || url.includes(encodeURIComponent(s)), `${label}: secret ${i} is not in the location`).toBe(false);
+    expect(text.includes(s), `${label}: secret ${i} is not in the visible text`).toBe(false);
+  }
+}
+
+const tokenOf = (link: string) => (LINK.exec(link) as RegExpExecArray)[2];
+const RECIPIENT_INELIGIBLE = "That person cannot receive this role or invitation here (for example, they are not a current member or their account is disabled).";
+
+// The next auth callback of this page reaches web and core for real (the acceptance commits) and only its answer is
+// lost. Installed on the emulator's password step. Playwright never routes a redirect hop, so when the emulator answers
+// the submission with a redirect to /auth/callback, that submission is routed instead: route.fetch() sends it unchanged
+// (no redirect followed) and the callback it names is requested from web's own port with the tenant Host and the
+// context's tenant cookies (the test process cannot resolve the tenant host; identity.spec.ts WEB_DIRECT precedent).
+// The browser's navigation is aborted, so it keeps nothing of the answer. Resolves with web's status and Location.
+const WEB_DIRECT = "http://127.0.0.1:3000";
+type LostCallback = { status: number; location: string; failure: string };
+const isCallback = (u: URL) => u.origin === ORIGIN_A && u.pathname === "/auth/callback";
+async function towardWeb(context: BrowserContext, target: URL, from: Record<string, string>): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { ...from, host: target.host };
+  for (const name of ["content-length", "content-type", "origin", "accept-encoding", "cookie"]) delete headers[name];
+  const jar = await context.cookies(target.href);
+  if (jar.length > 0) headers.cookie = jar.map((c) => `${c.name}=${c.value}`).join("; ");
+  return headers;
+}
+async function loseCallbackOnce(context: BrowserContext, page: Page): Promise<{ lost: Promise<LostCallback> }> {
+  let settle: (lost: LostCallback) => void = () => undefined;
+  const settled = new Promise<LostCallback>((resolve) => {
+    settle = resolve;
+  });
+  let taken = false;
+  const match = (u: URL) => u.origin === EMULATOR || isCallback(u);
+  const handler = async (route: Route) => {
+    const req = route.request();
+    const u = new URL(req.url());
+    if (taken || !req.isNavigationRequest()) return route.continue();
+    const out: LostCallback = { status: 0, location: "", failure: "" };
+    try {
+      if (isCallback(u)) {
+        taken = true;
+        const response = await route.fetch({ url: `${WEB_DIRECT}${u.pathname}${u.search}`, headers: await towardWeb(context, u, req.headers()), maxRedirects: 0 });
+        out.status = response.status();
+        out.location = response.headers()["location"] ?? "";
+      } else {
+        const submitted = await route.fetch({ maxRedirects: 0 });
+        const hop = submitted.headers()["location"];
+        const next = hop === undefined ? undefined : new URL(hop, u);
+        if (next === undefined || !isCallback(next)) return route.fulfill({ response: submitted });
+        taken = true;
+        const from = { ...req.headers(), referer: `${u.origin}/`, "sec-fetch-site": "cross-site" };
+        const response = await context.request.get(`${WEB_DIRECT}${next.pathname}${next.search}`, { headers: await towardWeb(context, next, from), maxRedirects: 0 });
+        out.status = response.status();
+        out.location = response.headers()["location"] ?? "";
+        await response.dispose().catch(() => undefined);
+      }
+    } catch (error) {
+      taken = true;
+      // The first line only: Playwright's call log would print the headers, the cookie included.
+      out.failure = String((error as Error).message).split("\n")[0] || "the forwarded callback failed";
+    }
+    await route.abort("failed").catch(() => undefined);
+    settle(out);
+  };
+  await page.route(match, handler);
+  const lost = settled.then(async (out) => {
+    await page.unroute(match, handler);
+    return out;
+  });
+  return { lost };
+}
+
+// A fresh login opens a link and completes the provider sign-in as who; the callback's landing is the caller's.
+async function reopen(browser: Browser, testInfo: TestInfo, link: string, who: Credentials): Promise<Page> {
+  const again = await open(browser, testInfo);
+  await again.page.goto(link);
+  await expect(again.page.getByRole("heading", { level: 1 })).toHaveText(/^Join \S/);
+  await expect.poll(() => new URL(again.page.url()).hash === "", { message: "the fragment is removed" }).toBe(true);
+  await again.page.getByTestId("join-invitation-submit").click();
+  await atEmulator(again.page, who);
+  return again.page;
+}
+
 // A fresh Group owned by frank (default page) with alice as a Group admin who accepted through her own context.
 async function groupWithAdmin(page: Page, browser: Browser, testInfo: TestInfo, label: string): Promise<{ groupId: string; alice: Page }> {
   await signIn(page, FRANK);
@@ -317,7 +439,11 @@ test("[E-MEM-3] the owner promotes an admin, demotes the new owner and transfers
   await expect(page.getByTestId("invitation-form")).toHaveCount(0);
   await expect(page.getByTestId("self-card").getByRole("button", { name: "Leave" })).toBeVisible();
   await expect(page.getByTestId("override-admin-member-notice")).toHaveCount(0);
-  await expect(page.getByText("Only the administrators of this Group can see and manage its members.")).toBeVisible();
+  // OS009 (binding r1 E1; Beginify 4eed81d4, G120 roster): a plain Group member now reads the read-only roster instead of
+  // the withheld-list sentence; the roster carries his own "You" row.
+  await expect(page.getByText("Only the administrators of this Group can see and manage its members.")).toHaveCount(0);
+  await expect(page.getByTestId("roster-directory")).toBeVisible();
+  await expect(page.getByTestId("roster-self")).toBeVisible();
   await page.goto("/organization/members");
   await expect(page.getByTestId("member-table")).toBeVisible();
   await expect(page.getByTestId("self-card")).toContainText("Admin");
@@ -713,9 +839,11 @@ test("[E-MEM-9] with the override on an Organization admin administers a Group w
     await page.goto(membersOf(groupId));
     await expect(roleCell(page, ALICE_NAME)).toHaveText("Member");
 
-    // An actual member who also administers through the setting: bob invites frank as Member; frank's own card and
-    // Leave come from his real role, with the one-line notice beside the administration.
-    const frankLink = await inviteToGroup(bob.page, groupId, "Frank Example", "Member");
+    // An actual member who also administers through the setting: carol invites frank as Member; frank's own card and
+    // Leave come from his real role, with the one-line notice beside the administration. OS009 (Plan A6/I-14; Beginify
+    // G124): bob, a plain Organization member, may no longer pick Organization members, so carol (the Organization owner)
+    // issues it under the override, still on.
+    const frankLink = await inviteToGroup(carol.page, groupId, "Frank Example", "Member");
     await accept(page, frankLink, "joined", groupId);
     await page.goto(membersOf(groupId));
     await expect(page.getByTestId("self-card")).toContainText("Your role in this Group: Member");
@@ -777,6 +905,271 @@ test("[E-MEM-10] a wrong account, a nonexistent and a malformed invitation id sh
   await expect(alice.page.getByText("You joined this Group.")).toBeVisible();
   await page.goto(membersOf(groupId));
   await expect(roleCell(page, ALICE_NAME)).toHaveText("Member");
+});
+
+// --- OS009 (Plan r3 §6.2; errata E2): Group address invitations, the read-only roster and invite directory privacy -----
+// membership-dark is the focused project. Each case acts on a Group it creates, except E-MEM-11, which only reads
+// research and is refused a forged write. The destination renders the picker and the address form inline on the members
+// page (no separate invite view and no phone Back), and the issued link on the "Invitation created" page.
+
+test("[E-MEM-11] a Group-only manager's members page offers only the address form, reads no Organization directory and cannot issue by user id; an Organization admin keeps the picker", async ({ page, browser }, testInfo) => {
+  // bob: a plain member of Organization A and the seeded owner of research (infra/identity/mcp-seed.sql).
+  await signIn(page, BOB);
+  await page.goto(membersOf(RESEARCH));
+  const pendingRows = page.getByTestId("invitation-row").filter({ hasText: "Pending" });
+  const pendingBefore = await pendingRows.count();
+  const csrf = await csrfOf(page);
+  // Organization members outside research (research holds bob and dave): none of them may be named to bob.
+  const outside = [ALICE_NAME, "Carol Example", "Frank Example"];
+  const addressOnly = async (path: string, label: string): Promise<string> => {
+    await page.goto(path);
+    await expect(page.getByTestId("invitation-form"), `${label}: no picker form`).toHaveCount(0);
+    await expect(page.getByLabel("Workspace member"), `${label}: no Workspace member field`).toHaveCount(0);
+    await expect(page.locator('[name="intended_user_id"]'), `${label}: no user-id field`).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 2, name: "Invite by email address" }), label).toBeVisible();
+    const form = page.getByTestId("invitation-address-form");
+    await expect(form, `${label}: the address form`).toBeVisible();
+    await expect(form.getByLabel("Email address"), `${label}: Email address`).toBeVisible();
+    await expect(form.getByLabel("Role"), `${label}: Role`).toBeVisible();
+    await expect(form.getByRole("button", { name: "Create invitation" }), `${label}: Create invitation`).toBeVisible();
+    await expect(form.getByRole("option"), `${label}: no people listed`).toHaveCount(0);
+    const html = await page.content();
+    for (const name of outside) expect(html.includes(name), `${label}: ${name} is not disclosed`).toBe(false);
+    return form.innerText();
+  };
+  const plain = await addressOnly(membersOf(RESEARCH), "members page");
+  // A followed candidates cursor changes nothing: the page reads no candidates at all.
+  const cursored = await addressOnly(`${membersOf(RESEARCH)}?candidates_after=${ALICE_ID}`, "members page with a cursor");
+  expect(cursored, "the cursor answers the same form").toBe(plain);
+  // A forged issue by user id with bob's own valid token is refused before any recipient check: an Organization member's
+  // id and a random id answer the same refusal, so the write path is no membership oracle either.
+  const forged: Answer[] = [];
+  for (const userId of [ALICE_ID, randomUUID()]) {
+    const answer = await fromPage(
+      page.context(),
+      `${membersOf(RESEARCH)}/action`,
+      new URLSearchParams({ csrf_token: csrf, action: "invite", role: "group_member", intended_user_id: userId, expires_in_hours: "168" }).toString(),
+    );
+    expect(answer.status, "the forged issue is refused").toBe(403);
+    expect(answer.text).toContain("Nothing was changed.");
+    expect(answer.text.includes(RECIPIENT_INELIGIBLE), "no recipient answer").toBe(false);
+    forged.push(answer);
+  }
+  expect(forged[0].status, "member and random ids answer alike").toBe(forged[1].status);
+  await page.goto(membersOf(RESEARCH));
+  await expect(pendingRows, "no pending invitation was created").toHaveCount(pendingBefore);
+
+  // frank, an Organization admin, owns the Group he creates and keeps the picker with a current member in it.
+  const frank = await open(browser, testInfo);
+  await signIn(frank.page, FRANK);
+  const groupId = await createOwnGroup(frank.page, `Picker ${suffix(testInfo)}`);
+  await frank.page.goto(membersOf(groupId));
+  const form = frank.page.getByTestId("invitation-form");
+  await expect(form).toBeVisible();
+  await chooseOption(form.getByLabel("Workspace member"), ALICE_NAME);
+});
+
+test("[E-MEM-12] a Group owner issues an address invitation by keyboard only; the address appears nowhere after submission and the token only on the one-time result page", async ({ page }, testInfo) => {
+  // bob: a plain Organization member who owns the Group he creates.
+  await signIn(page, BOB);
+  const groupId = await createOwnGroup(page, `Address ${suffix(testInfo)}`);
+  const address = `invitee-${suffix(testInfo)}@identity.test`;
+  observe(address);
+  await page.goto(membersOf(groupId));
+  await expect(page.getByTestId("invitation-form"), "no picker for a Group-only manager").toHaveCount(0);
+  const form = page.getByTestId("invitation-address-form");
+  await tabTo(page, form.getByLabel("Email address"), "the Email address field");
+  await page.keyboard.type(address);
+  await expect(form.getByLabel("Role")).toHaveText(/Member/);
+  await tabTo(page, form.getByRole("button", { name: "Create invitation" }), "Create invitation");
+  await page.keyboard.press("Enter");
+  // The destination shows the link once on the "Invitation created" page (no clipboard or in-place panel).
+  const { link, token } = await issuedAddressLink(page);
+  expect(SECRET.test(token), "the token has the one-time shape").toBe(true);
+  expect(ORGANIZATION_LINK.test(link), "an address invitation opens the enrollment entry").toBe(true);
+  await expectNoSecret(page, page.locator("main"), [address], "created page");
+  expect((await page.title()).includes(token), "the title holds no token").toBe(false);
+  expect((await page.content()).includes(address), "the created page holds no address").toBe(false);
+  // The pending list: one row, recipient "Invited by email", no address or token.
+  await page.goto(membersOf(groupId));
+  const pending = page.getByTestId("invitation-row").filter({ hasText: "Pending" });
+  await expect(pending).toHaveCount(1);
+  await expect(pending).toContainText("Invited by email");
+  await expectNoSecret(page, page.locator("main"), [address, token], "members page");
+  expect((await page.content()).includes(address), "the members page holds no address").toBe(false);
+});
+
+test("[E-MEM-13] Invite only: a newcomer's Group address acceptance commits although its callback answer is lost; re-opening the link replays the accepted outcome with no new grant, and after the Group access is removed it reads as no longer current", async ({ page, browser }, testInfo) => {
+  // Organization A is Invite only (its seeded mode). bob owns the Group; the newcomer has no account in the app.
+  await signIn(page, BOB);
+  const groupId = await createOwnGroup(page, `Newcomer ${suffix(testInfo)}`);
+  const who = await newcomer(testInfo, "Nora");
+  const link = await inviteToGroupByAddress(page, groupId, who, "Member");
+  const token = tokenOf(link);
+  // The replayed, current outcome on /join/status; the ordinary sign-in then opens the Group; no second grant.
+  const replayAccepted = async (replayed: Page, label: string) => {
+    await replayed.waitForURL((u) => u.origin === ORIGIN_A && u.pathname === "/join/status" && u.searchParams.get("status") === "invitation_replayed");
+    await status(replayed, "You opened this invitation again. Nothing new was granted.");
+    const accepted = replayed.getByTestId("join-state-invitation-accepted");
+    await expect(accepted, label).toContainText("Your invitation was accepted. Sign in to continue.");
+    await expect(replayed.getByTestId("join-state-invitation-not-current"), label).toHaveCount(0);
+    await expectNoSecret(replayed, replayed.locator("main"), [who.email, token], label);
+    await accepted.getByTestId("join-sign-in").click();
+    await atEmulator(replayed, who);
+    await replayed.waitForURL((u) => u.origin === ORIGIN_A && u.pathname === "/" && u.searchParams.get("status") === "signed_in");
+    await replayed.goto(`/groups/${groupId}`);
+    expect(new URL(replayed.url()).pathname, `${label}: the Group is present`).toBe(`/groups/${groupId}`);
+    await page.goto(membersOf(groupId));
+    await expect(memberRow(page, who.name), `${label}: no second grant`).toHaveCount(1);
+    await expect(roleCell(page, who.name), label).toHaveText("Member");
+  };
+  // An ACTUAL lost success response: the callback reaches web and core and the acceptance commits, but the answer never
+  // reaches the browser (loseCallbackOnce).
+  const first = await open(browser, testInfo);
+  // The busy refusal's notice (B-2): core wrote nothing; the entry asks to open the link again.
+  await first.page.goto("/join?status=acceptance_busy");
+  await status(first.page, "Your invitation could not be completed just now. Nothing was changed. Open the invitation link again.");
+  await first.page.goto(link);
+  await expect(first.page.getByRole("heading", { level: 1 })).toHaveText(/^Join \S/);
+  await expect.poll(() => new URL(first.page.url()).hash === "", { message: "the fragment is removed" }).toBe(true);
+  await first.page.getByTestId("join-invitation-submit").click();
+  // atEmulator's steps, with the loss installed on the password step only.
+  await first.page.waitForURL((u) => u.origin === EMULATOR);
+  await first.page.locator("#email").fill(who.email);
+  await first.page.getByRole("button", { name: "Continue" }).click();
+  const password = first.page.locator('input[name="password"]');
+  await password.fill(who.password);
+  const { lost } = await loseCallbackOnce(first.context, first.page);
+  await password.press("Enter");
+  const answer = await lost;
+  expect(answer.failure, "the forwarded callback reached web").toBe("");
+  // callbackEnrollment answers an admission with seeOther (web/lib/session.ts): 303.
+  expect(answer.status, "web answered the callback with its redirect").toBe(303);
+  const landing = new URL(answer.location, ORIGIN_A);
+  expect([landing.pathname, landing.searchParams.get("status")], "the committed admission the browser never saw").toEqual(["/join/status", "admitted"]);
+  // The commit is real: the newcomer is a Member and the invitation is consumed; the list itself is readable.
+  await page.goto(membersOf(groupId));
+  await expect(roleCell(page, who.name)).toHaveText("Member");
+  await expect(page.getByTestId("invitation-row").filter({ hasText: "Pending" }), "the invitation is consumed").toHaveCount(0);
+  await expect(page.getByRole("main").getByText(/cannot be shown right now/), "the lists are shown").toHaveCount(0);
+  await expect(page.getByTestId("invitation-row").filter({ hasText: "Accepted" }), "the consumed address row is listed").toHaveCount(1);
+  // The same browser repeats the callback through the same link: the replay (nothing granted again), then the Group.
+  await first.page.goto(link);
+  await expect(first.page.getByRole("heading", { level: 1 })).toHaveText(/^Join \S/);
+  await first.page.getByTestId("join-invitation-submit").click();
+  await atEmulator(first.page, who);
+  await replayAccepted(first.page, "repeat after the lost response");
+  // A fresh login with the consumed link before its deadline: the same replay (expiry stays at the facade).
+  await replayAccepted(await reopen(browser, testInfo, link, who), "replay, access current");
+  // A manager removes the Group access only: the link re-opened states the accepted outcome as no longer current and
+  // creates no binding.
+  await memberRow(page, who.name).getByRole("button", { name: `Remove ${who.name}` }).click();
+  await page.waitForURL((u) => u.pathname === membersOf(groupId) && u.searchParams.get("status") === "removed");
+  const removed = await reopen(browser, testInfo, link, who);
+  await removed.waitForURL((u) => u.origin === ORIGIN_A && u.pathname === "/join/status" && u.searchParams.get("status") === "invitation_replayed");
+  await expect(removed.getByTestId("join-state-invitation-not-current")).toContainText("no longer current");
+  await expect(removed.getByTestId("join-state-invitation-accepted")).toHaveCount(0);
+  await expect(removed.getByTestId("join-sign-in"), "no Group step is offered").toHaveCount(0);
+  await expectNoSecret(removed, removed.locator("main"), [who.email, token], "replay, access not current");
+  await page.goto(membersOf(groupId));
+  await expect(memberRow(page, who.name), "no binding was created").toHaveCount(0);
+});
+
+// The wrong-account contract of a Group address invitation: on a pending link another account's acceptance is the
+// closed not_found (nothing written; /join/status?status=not_found, no invitation outcome); on the consumed link another
+// account is refused at T1 with the existing enrollment_closed (/join?status=closed).
+test("[E-MEM-14] an existing Organization member accepts while signed in and can then create a Group; another account gets not_found before acceptance and closed after it", async ({ page, browser }, testInfo) => {
+  await signIn(page, BOB);
+  const groupId = await createOwnGroup(page, `Existing ${suffix(testInfo)}`);
+  const link = await inviteToGroupByAddress(page, groupId, ALICE, "Member");
+  const token = tokenOf(link);
+  const wrong = await reopen(browser, testInfo, link, DAVE);
+  await wrong.waitForURL((u) => u.origin === ORIGIN_A && u.pathname === "/join/status" && u.searchParams.get("status") === "not_found");
+  await status(wrong, "That invitation or request is not available. Ask for a new invitation.");
+  for (const id of ["join-state-invitation-accepted", "join-state-invitation-not-current"]) {
+    await expect(wrong.getByTestId(id), `wrong account: no invitation outcome (${id})`).toHaveCount(0);
+  }
+  await expectNoSecret(wrong, wrong.locator("main"), [ALICE.email, token], "wrong account");
+  await page.goto(membersOf(groupId));
+  await expect(page.getByTestId("invitation-row").filter({ hasText: "Pending" }), "the invitation stays pending").toHaveCount(1);
+  // alice, signed in, accepts: the Group opens; then she creates her own Group.
+  const alice = await open(browser, testInfo);
+  await signIn(alice.page, ALICE);
+  await acceptByAddress(alice.page, link, ALICE, groupId);
+  await page.goto(membersOf(groupId));
+  await expect(roleCell(page, ALICE_NAME)).toHaveText("Member");
+  const own = await createOwnGroup(alice.page, `Own ${suffix(testInfo)}`);
+  expect(UUID.test(own), "alice created a Group").toBe(true);
+  const late = await reopen(browser, testInfo, link, DAVE);
+  await late.waitForURL((u) => u.origin === ORIGIN_A && u.pathname === "/join" && u.searchParams.get("status") === "closed");
+  await status(late, "This workspace is not accepting new members this way right now. Nothing was changed.");
+  await expectNoSecret(late, late.locator("main"), [ALICE.email, token], "consumed link, another account");
+  await page.goto(membersOf(groupId));
+  await expect(memberRow(page, "Dave Example"), "dave was not added").toHaveCount(0);
+});
+
+// The roster is server-rendered from core's internal roster read (web/lib/group-roster-client.ts); web exposes no roster
+// route to the browser, so the non-member refusal is asserted on the members page itself.
+test("[E-MEM-15] an ordinary Group member reads the roster: every member's name and role, a you marker on her own row, and no invite, pending or manage controls; an authenticated non-member reads no roster", async ({ page, browser }, testInfo) => {
+  await signIn(page, BOB);
+  const groupId = await createOwnGroup(page, `Roster ${suffix(testInfo)}`);
+  const link = await inviteToGroupByAddress(page, groupId, ALICE, "Member");
+  const alice = await open(browser, testInfo);
+  await signIn(alice.page, ALICE);
+  await acceptByAddress(alice.page, link, ALICE, groupId);
+  // A second invitation stays pending: an ordinary member must not see it.
+  await inviteToGroupByAddress(page, groupId, CAROL, "Member");
+  await alice.page.goto(membersOf(groupId));
+  const main = alice.page.getByRole("main");
+  await expect(main.getByTestId("roster-directory")).toBeVisible();
+  const roster = main.getByRole("table", { name: "Members" });
+  await expect(roster).toBeVisible();
+  const row = (name: string) => roster.getByTestId("roster-row").filter({ hasText: name });
+  await expect(roster.getByTestId("roster-row")).toHaveCount(2);
+  await expect(row("Bob Example").getByTestId("roster-role")).toContainText("Owner");
+  await expect(row(ALICE_NAME).getByTestId("roster-role")).toContainText("Member");
+  await expect(row(ALICE_NAME).getByTestId("roster-self")).toBeVisible();
+  await expect(row("Bob Example").getByTestId("roster-self")).toHaveCount(0);
+  for (const id of ["invitation-address-form", "invitation-form", "invitation-row", "member-table"]) await expect(main.getByTestId(id), `alice: no ${id}`).toHaveCount(0);
+  await expect(main.getByText("Invited by email"), "no pending invitation").toHaveCount(0);
+  await expect(main.getByText("Pending", { exact: true }), "no pending invitation").toHaveCount(0);
+  await expect(main.getByRole("button", { name: /^(Remove|Make|Change role|Revoke)/ }), "no manage controls").toHaveCount(0);
+  await expect(main.getByRole("combobox"), "no role menus").toHaveCount(0);
+
+  // dave (a plain Organization member, a member of research only): the members page is the fixed 404 with no roster
+  // markup or member name (read from an extra page).
+  const dave = await open(browser, testInfo);
+  await signIn(dave.page, DAVE);
+  const refused = await fromPage(dave.context, membersOf(groupId));
+  expect(refused.status, "dave: the fixed 404").toBe(404);
+  for (const marker of ['data-testid="roster-table"', 'data-testid="roster-row"', 'data-testid="member-table"', ALICE_NAME]) {
+    expect(refused.text.includes(marker), `dave: no ${marker}`).toBe(false);
+  }
+  // carol (the Organization owner, no binding in this Group, override off): the truthful not-administered notice and no
+  // roster or member list.
+  const carol = await open(browser, testInfo);
+  await signIn(carol.page, CAROL);
+  await carol.page.goto(membersOf(groupId));
+  await expect(carol.page.getByTestId("members-not-administered")).toBeVisible();
+  for (const id of ["roster-directory", "roster-row", "member-table", "member-row"]) await expect(carol.page.getByTestId(id), `carol: ${id}`).toHaveCount(0);
+});
+
+test("[S-MEM-A11Y] the address form and the read-only roster: keyboard reach, axe and no horizontal scroll at 1280 and 320", async ({ page, browser }, testInfo) => {
+  await signIn(page, BOB);
+  const groupId = await createOwnGroup(page, `A11y ${suffix(testInfo)}`);
+  const link = await inviteToGroupByAddress(page, groupId, ALICE, "Member");
+  await page.goto(membersOf(groupId));
+  const form = page.getByTestId("invitation-address-form");
+  await tabTo(page, form.getByLabel("Email address"), "Email address");
+  await tabTo(page, form.getByLabel("Role"), "Role");
+  await tabTo(page, form.getByRole("button", { name: "Create invitation" }), "Create invitation");
+  await audit(page, "address form");
+  const alice = await open(browser, testInfo);
+  await signIn(alice.page, ALICE);
+  await acceptByAddress(alice.page, link, ALICE, groupId);
+  await alice.page.goto(membersOf(groupId));
+  await expect(alice.page.getByRole("table", { name: "Members" })).toBeVisible();
+  await audit(alice.page, "roster");
 });
 
 // --- members-page landmarks and navigation (S-LANDMARKS and S-NAV with the Members area) ---------------------------------

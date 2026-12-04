@@ -359,7 +359,7 @@
                 "list_members", "self_member", "change_role", "remove_member", "promote_owner", "demote_owner", "leave_scope",
                 "transfer_ownership", "list_invitations", "issue_invitation", "my_invitations", "invitation_candidates",
                 "get_invitation", "revoke_invitation", "accept_invitation", "retirement_eligibility", "group_authority",
-                "set_group_authority", "method", "path"
+                "set_group_authority", "group_roster", "method", "path"
               ]
             },
             "outcome": { "enum": ["ok", "refused", "failed"] },
@@ -543,7 +543,7 @@
                 "organization.set_slug", "branding.get", "branding.update", "branding.reset", "branding.set_logo",
                 "branding.remove_logo", "group.suggest_slug", "group.create", "group.list", "group.onboarding.get",
                 "group.onboarding.complete_new", "group.onboarding.complete_existing", "business_profile.list",
-                "membership.list", "membership.self", "membership.change_role", "membership.remove", "membership.leave",
+                "membership.list", "membership.self", "membership.roster", "membership.change_role", "membership.remove", "membership.leave",
                 "ownership.promote", "ownership.demote", "ownership.transfer", "invitation.list", "invitation.mine",
                 "invitation.candidates", "invitation.issue", "invitation.revoke", "invitation.get", "invitation.accept",
                 "invitation.consume", "retirement.eligibility", "enrollment.admit", "enrollment.policy.get",
@@ -600,7 +600,7 @@
                     "enum": [
                       "access.begin_request", "access.resolve", "access.begin_verified_request", "mcp.connection.create",
                       "mcp.connection.list", "mcp.connection.activate", "mcp.connection.rename", "mcp.authorize", "mcp.get_context",
-                      "mcp.list_groups", "mcp.switch_group", "membership.self", "invitation.mine", "invitation.accept", "invitation.consume",
+                      "mcp.list_groups", "mcp.switch_group", "membership.self", "membership.roster", "invitation.mine", "invitation.accept", "invitation.consume",
                       "retirement.eligibility", "enrollment.admit", "enrollment.request", "enrollment.status",
                       "enrollment.abandon"
                     ]

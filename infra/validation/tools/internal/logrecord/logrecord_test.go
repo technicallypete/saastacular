@@ -308,6 +308,11 @@ func TestClassifyAccepts(t *testing.T) {
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"membership.request","service":"core","operation":"remove_member","outcome":"refused","reason":"conflict","host_tag":"0123456789ab"}`, "membership.request"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"membership.request","service":"core","operation":"path","outcome":"refused","reason":"not_found"}`, "membership.request"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"error","event":"membership.request","service":"core","operation":"accept_invitation","outcome":"failed","reason":"membership_unavailable","host_tag":"0123456789ab"}`, "membership.request"},
+		// OS009 (Beginify G120 E4; membership/api/http.go and the access ListGroupRoster): the Group roster's
+		// membership.request operation is group_roster; its access.decision operation is membership.roster (no capability).
+		{"core", `{"time":"2026-12-03T12:00:00.000Z","level":"warn","event":"membership.request","service":"core","operation":"group_roster","outcome":"refused","reason":"not_found","host_tag":"0123456789ab"}`, "membership.request"},
+		{"core", `{"time":"2026-12-03T12:00:00.000Z","level":"info","event":"access.decision","service":"core","operation":"membership.roster","outcome":"allow","reason":"allowed"}`, "access.decision"},
+		{"core", `{"time":"2026-12-03T12:00:00.000Z","level":"warn","event":"access.decision","service":"core","operation":"membership.roster","outcome":"deny","reason":"input_invalid"}`, "access.decision"},
 		// G020 Plan r2 §4.2: one labels.request per route (closed operations and reasons, the origin host only as its tag),
 		// the six labels route paths (seven pairs), and the seven label operations' access.decision records with the
 		// three label capabilities (the capability actually evaluated, absent for a call that ended before that decision).
@@ -524,6 +529,8 @@ func TestClassifyRejects(t *testing.T) {
 		// codes and recipient_ineligible stay on their own tenancy operations; retirement.retire carries no scope_type.
 		{"membership request with a token", "core", `{` + envelope + `,"level":"info","event":"membership.request","operation":"issue_invitation","outcome":"ok","token":"abc"}`, ClassEventKeys},
 		{"membership request with an address", "core", `{` + envelope + `,"level":"warn","event":"membership.request","operation":"issue_invitation","outcome":"refused","reason":"conflict","intended_address":"a@example.invalid"}`, ClassEventKeys},
+		// OS009 (Beginify G120 E4): the Group roster read never carries a capability.
+		{"membership.roster with a capability", "core", `{` + envelope + `,"level":"info","event":"access.decision","operation":"membership.roster","capability":"group.read","outcome":"allow","reason":"allowed"}`, ClassEventKeys},
 		{"membership request refused as onboarding unavailable", "core", `{` + envelope + `,"level":"warn","event":"membership.request","operation":"list_members","outcome":"refused","reason":"onboarding_unavailable"}`, ClassEventKeys},
 		{"membership request unknown operation", "core", `{` + envelope + `,"level":"info","event":"membership.request","operation":"retire_user","outcome":"ok"}`, ClassEventKeys},
 		// G020: labels.request is closed (no name, label or Group id, token or payload; no foreign unavailable code; no

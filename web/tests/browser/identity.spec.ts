@@ -7,6 +7,7 @@ import { request as playwrightRequest, type APIRequestContext, type Browser, typ
 
 import { expectAxeClean } from "./support/contrast";
 import { expectFocusMotion } from "./support/form-controls";
+import { issueGroupAddressInvitation } from "./support/invitation-link";
 import { expect, test } from "./support/page-errors";
 import { observe, sanitizeHtml, sanitizeUrl } from "./support/sanitize";
 
@@ -1497,6 +1498,45 @@ test("[E-DOM-10] Account shows the address to share: the friendly host while on,
   }
   await expect(await shown(page)).toHaveText("org-c.localhost:543");
   await expect(await shown(member.page)).toHaveText("org-c.localhost:543");
+});
+
+// OS009 (Plan r3 §4.2 M-11, §6.2): with C's friendly address on, an invitation link issued on the generated host stays
+// on the generated host (invitationLink takes the request's own origin), and the same path on the friendly host is the
+// fixed 404 with no Location and no cookie; the friendly root still answers 307.
+test("[E-DOM-11] with the friendly address on, an address invitation link is on the generated host; its path on the friendly host is the fixed 404 with no cookie @domain-platform", async ({ page, context }) => {
+  tracking.allowed.add(ORIGIN_C);
+  await signIn(page, CAROL, ORIGIN_C);
+  expect((await setAddressC(context, "friendly")).redirected).toBe(true);
+  try {
+    await expect.poll(async () => (await friendlyAnswer("/")).status, "the friendly root redirects").toBe(307);
+    // carol (owner of C) creates a Group on the generated host and issues an address invitation there.
+    await page.goto(`${ORIGIN_C}/groups/new`);
+    await page.getByRole("textbox", { name: "Group name" }).fill(`Shortcut ${randomBytes(4).toString("hex")}`);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose its address");
+    await page.getByRole("button", { name: "Create Group" }).click();
+    await page.waitForURL((u) => u.origin === ORIGIN_C && /^\/groups\/[0-9a-f-]{36}\/onboarding$/.test(u.pathname));
+    const groupId = new URL(page.url()).pathname.split("/")[2];
+    const address = `invitee-${randomBytes(6).toString("hex")}@identity.test`;
+    observe(address);
+    const { id, link } = await issueGroupAddressInvitation(page, `${ORIGIN_C}/groups/${groupId}/members`, address, "Member");
+    const issued = new URL(link);
+    expect(issued.origin === ORIGIN_C, "the link is on the generated host").toBe(true);
+    expect(issued.host === FRIENDLY_C_HOST, "the link is not on the friendly host").toBe(false);
+    expect(issued.pathname, "the enrollment entry").toBe(`/join/invitations/${id}`);
+    // The same path on the friendly host: the gate's fixed 404, no Location, no cookie (GET and HEAD).
+    const d = await driver();
+    for (const method of ["GET", "HEAD"] as const) {
+      const r = await d.fetch(`${WEB_DIRECT}${issued.pathname}`, { method, headers: { Host: FRIENDLY_C_HOST }, maxRedirects: 0 });
+      expect(r.status(), `${method} friendly ${issued.pathname}`).toBe(404);
+      expect(r.headers()["location"], `${method}: no Location`).toBeUndefined();
+      expect(r.headersArray().filter((h) => h.name.toLowerCase() === "set-cookie"), `${method}: no cookie`).toEqual([]);
+    }
+    // The root still answers 307 to the generated origin.
+    expect(await friendlyAnswer("/"), "the friendly root").toEqual({ status: 307, location: `${ORIGIN_C}/`, cacheControl: "no-store" });
+  } finally {
+    expect((await setAddressC(context, "generated")).redirected, "cleanup: C back to off").toBe(true);
+  }
 });
 
 // --- G017 Organization branding (Plan r2 §6.2 E-BRD-1..6) -------------------------------------------------------------

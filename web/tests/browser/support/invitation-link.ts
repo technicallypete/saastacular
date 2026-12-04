@@ -1,0 +1,90 @@
+import { readFileSync } from "node:fs";
+
+import { expect, type Page } from "@playwright/test";
+
+import { chooseOption } from "./modes";
+import { observe } from "./sanitize";
+
+// OS009 (Plan r3 §6.3; the port of Beginify G120 support/invitation-link.ts, adapted to SaaStacular's members page). A
+// Group-only manager (a Group owner or admin with no Organization management role) has no Organization member picker
+// after the invite directory privacy change; such issuers invite by address through the Group members page's address
+// section (W4: data-testid invitation-address-form, label "Email address", button "Create invitation"). An address
+// invitation's link opens the enrollment entry /join/invitations/<id>#<token>, not the picker invitation's
+// /invitations/<id>. Every check on the secret-bearing text is a Boolean or a pattern match: a failure message never
+// echoes the link, token or page text; the token is registered with the report sanitizer.
+
+const EMULATOR_ORIGIN = "http://emulator:4100";
+const ADDRESS_LINK = /https:\/\/[a-z0-9.-]+(?::\d+)?\/join\/invitations\/([0-9a-f-]{36})#([A-Za-z0-9_-]{43})/;
+const SECRET = /^[A-Za-z0-9_-]{43}$/;
+
+export type AddressRecipient = { email: string; password: string };
+export type IssuedAddressLink = { id: string; link: string; token: string };
+
+// A seeded recipient by its display name ("Dave Example" -> the seed user "dave", verified in the emulator seed), so a
+// spec wrapper that names its recipient keeps its signature.
+type SeedUser = AddressRecipient & { name: string };
+let seedUsers: SeedUser[] | undefined;
+export function seededRecipient(displayName: string): AddressRecipient {
+  seedUsers ??= (JSON.parse(readFileSync("/identity/browser/users.json", "utf8")) as { users: SeedUser[] }).users;
+  const key = displayName.split(" ")[0].toLowerCase();
+  const found = seedUsers.find((u) => u.name === key);
+  if (!found) throw new Error(`seed user ${key} missing`);
+  return { email: found.email, password: found.password };
+}
+
+// Reads the one-time address link from the invitation result ("Invitation created", the destination's direct result
+// page) and registers its token with the sanitizer.
+export async function issuedAddressLink(page: Page): Promise<IssuedAddressLink> {
+  await expect(page.getByRole("heading", { name: "Invitation created" })).toBeVisible();
+  const m = ADDRESS_LINK.exec(await page.locator("main").innerText());
+  expect(m !== null, "the one-time address invitation link").toBe(true);
+  const [link, id, token] = m as RegExpExecArray;
+  expect(SECRET.test(token), "the invitation secret's shape").toBe(true);
+  observe(token);
+  expect((await page.title()).includes(token), "the token is not in the title").toBe(false);
+  expect(new URL(page.url()).hash).toBe("");
+  return { id, link, token };
+}
+
+// A Group manager invites an address from the Group members page and returns the one-time link (id, link, token).
+export async function issueGroupAddressInvitation(page: Page, membersPath: string, email: string, role: "Admin" | "Member" = "Member"): Promise<IssuedAddressLink> {
+  await page.goto(membersPath);
+  const form = page.getByTestId("invitation-address-form");
+  await form.getByLabel("Email address").fill(email);
+  await chooseOption(form.getByLabel("Role"), role);
+  await form.getByRole("button", { name: "Create invitation" }).click();
+  return issuedAddressLink(page);
+}
+
+// The emulator's hosted sign-in with the given seeded or newcomer identity (verified address).
+export async function atEmulator(page: Page, who: AddressRecipient): Promise<void> {
+  await page.waitForURL((u) => u.origin === EMULATOR_ORIGIN);
+  await page.locator("#email").fill(who.email);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const password = page.locator('input[name="password"]');
+  await password.fill(who.password);
+  await password.press("Enter");
+}
+
+// The recipient of a Group address invitation opens the link on the enrollment entry (the fragment fills the code and is
+// removed), signs in at the emulator with the invited address and lands on /join/status with core's answer (admitted or
+// already a member); when the status page offers the ordinary sign-in, it takes it. The recipient ends signed in on the
+// tenant origin. Returns the /join/status outcome.
+export async function acceptAddressInvitation(page: Page, link: string, who: AddressRecipient): Promise<"admitted" | "already_member"> {
+  const origin = new URL(link).origin;
+  await page.goto(link);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Join \S/);
+  await expect(page.getByLabel("Invitation code")).not.toHaveValue("");
+  await expect.poll(() => new URL(page.url()).hash === "", { message: "the fragment is removed" }).toBe(true);
+  await page.getByTestId("join-invitation-submit").click();
+  await atEmulator(page, who);
+  await page.waitForURL((u) => u.origin === origin && u.pathname === "/join/status" && /^(admitted|already_member)$/.test(u.searchParams.get("status") ?? ""));
+  const outcome = new URL(page.url()).searchParams.get("status") as "admitted" | "already_member";
+  const signInAgain = page.getByTestId("join-sign-in");
+  if (await signInAgain.isVisible()) {
+    await signInAgain.click();
+    await atEmulator(page, who);
+    await page.waitForURL((u) => u.origin === origin && u.pathname === "/" && u.searchParams.get("status") === "signed_in");
+  }
+  return outcome;
+}
