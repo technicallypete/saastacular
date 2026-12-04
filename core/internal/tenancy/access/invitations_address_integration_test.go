@@ -529,7 +529,8 @@ func TestAddressInvitationFeasibility(t *testing.T) {
 		if _, err := rand.Read(hash); err != nil {
 			t.Fatal(err)
 		}
-		// The runtime write must commit (rlsTx always rolls back): its own runtime transaction, committed.
+		// The runtime write must commit: rlsTx and rlsStmt's savepoint always roll back, so it runs as a plain statement in
+		// its own runtime transaction, committed.
 		ctx := context.Background()
 		tx, err := e.rlsRuntime(t).Begin(ctx)
 		if err != nil {
@@ -539,10 +540,10 @@ func TestAddressInvitationFeasibility(t *testing.T) {
 		if err := rlsSet(ctx, tx, ptr(r.id.String()), ptr(""), ptr(""), nil); err != nil {
 			t.Fatal(err)
 		}
-		if st, n := rlsStmt(t, tx, `INSERT INTO app.enrollment_sessions (id, user_id, organization_id, origin, credential_hash, csrf_token,
+		if tag, err := tx.Exec(ctx, `INSERT INTO app.enrollment_sessions (id, user_id, organization_id, origin, credential_hash, csrf_token,
   provider_session_id, created_at, expires_at) VALUES (gen_random_uuid(), $1::text::uuid, $2::text::uuid, 'https://app.example.test',
-  $3, $3, $4, now(), now() + interval '20 minutes')`, r.id.String(), w.org.String(), hash, fmt.Sprintf("adr-a9-%d", itSeq.Add(1))); st != "" || n != 1 {
-			t.Fatalf("the runtime T1 write for a current member: %q %d", st, n)
+  $3, $3, $4, now(), now() + interval '20 minutes')`, r.id.String(), w.org.String(), hash, fmt.Sprintf("adr-a9-%d", itSeq.Add(1))); err != nil || tag.RowsAffected() != 1 {
+			t.Fatalf("the runtime T1 write for a current member: %v (SQLSTATE %s)", err, pgState(err))
 		}
 		if err := tx.Commit(ctx); err != nil {
 			t.Fatalf("commit the runtime T1 write: %v (SQLSTATE %s)", err, pgState(err))
