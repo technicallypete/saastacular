@@ -70,7 +70,10 @@ export async function atEmulator(page: Page, who: AddressRecipient): Promise<voi
 // removed), signs in at the emulator with the invited address and lands on /join/status with core's answer (admitted or
 // already a member); when the status page offers the ordinary sign-in, it takes it. The recipient ends signed in on the
 // tenant origin. Returns the /join/status outcome.
-export async function acceptAddressInvitation(page: Page, link: string, who: AddressRecipient): Promise<"admitted" | "already_member"> {
+// signedIn: the recipient already holds a live session on the tenant origin (Plan r3 §5 step 5, M-7). The acceptance
+// keeps that session and mints none; the status page's ordinary sign-in is then required, and its guard answers
+// /account?status=already_signed_in without a provider round trip (no second emulator sign-in).
+export async function acceptAddressInvitation(page: Page, link: string, who: AddressRecipient, opts: { signedIn?: boolean } = {}): Promise<"admitted" | "already_member"> {
   const origin = new URL(link).origin;
   await page.goto(link);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Join \S/);
@@ -81,7 +84,11 @@ export async function acceptAddressInvitation(page: Page, link: string, who: Add
   await page.waitForURL((u) => u.origin === origin && u.pathname === "/join/status" && /^(admitted|already_member)$/.test(u.searchParams.get("status") ?? ""));
   const outcome = new URL(page.url()).searchParams.get("status") as "admitted" | "already_member";
   const signInAgain = page.getByTestId("join-sign-in");
-  if (await signInAgain.isVisible()) {
+  if (opts.signedIn) {
+    await expect(signInAgain, "the status page offers the ordinary sign-in").toBeVisible();
+    await signInAgain.click();
+    await page.waitForURL((u) => u.origin === origin && u.pathname === "/account" && u.searchParams.get("status") === "already_signed_in");
+  } else if (await signInAgain.isVisible()) {
     await signInAgain.click();
     await atEmulator(page, who);
     await page.waitForURL((u) => u.origin === origin && u.pathname === "/" && u.searchParams.get("status") === "signed_in");

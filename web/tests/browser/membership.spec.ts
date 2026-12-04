@@ -214,9 +214,10 @@ async function inviteToGroupByAddress(page: Page, groupId: string, who: Credenti
   return link;
 }
 
-// The address recipient accepts through the enrollment entry and the emulator, then opens the Group.
+// The signed-in address recipient accepts through the enrollment entry and the emulator (admitted; the existing session
+// is kept, and the status page's ordinary sign-in answers already_signed_in), then opens the Group.
 async function acceptByAddress(page: Page, link: string, who: Credentials, groupId: string) {
-  await acceptAddressInvitation(page, link, who);
+  expect(await acceptAddressInvitation(page, link, who, { signedIn: true }), "the address invitation admits").toBe("admitted");
   await page.goto(`/groups/${groupId}`);
   expect(new URL(page.url()).pathname, "the recipient opens the Group").toBe(`/groups/${groupId}`);
 }
