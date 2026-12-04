@@ -59,7 +59,7 @@ export const D31_BADGE_TONE = {
 } as const;
 // G121 S2 (DESIGN R40/R50): the StatusBadge tones (controls/status-badge.tsx), built only from D31_BADGE and
 // D31_BADGE_TONE plus semantic tokens; the D31_* values above are unchanged. Blue (primary) is never a badge.
-export type StatusBadgeTone = "positive" | "neutral" | "outline" | "unavailable" | "attention" | "stopped" | "comingSoon";
+export type StatusBadgeTone = "positive" | "neutral" | "outline" | "unavailable" | "attention" | "stopped";
 export const STATUS_BADGE_TONE: Readonly<Record<StatusBadgeTone, string>> = {
   positive: D31_BADGE_TONE.ok,
   neutral: D31_BADGE_TONE.draft,
@@ -67,17 +67,11 @@ export const STATUS_BADGE_TONE: Readonly<Record<StatusBadgeTone, string>> = {
   unavailable: "border border-dashed border-border bg-transparent text-muted-foreground",
   attention: D31_BADGE_TONE.warn,
   stopped: "bg-destructive/10 text-destructive",
-  comingSoon: D31_BADGE_TONE.proposed,
 };
-export const STATUS_BADGE_TONES: readonly StatusBadgeTone[] = ["positive", "neutral", "outline", "unavailable", "attention", "stopped", "comingSoon"];
-// The fixed words of the Coming soon badge (the other tones carry the host's own status label).
-export const COMING_SOON_BADGE_TEXT = "Coming soon";
+export const STATUS_BADGE_TONES: readonly StatusBadgeTone[] = ["positive", "neutral", "outline", "unavailable", "attention", "stopped"];
 export function statusBadgeClass(tone: StatusBadgeTone): string {
   return `${D31_BADGE} ${STATUS_BADGE_TONE[tone]}`;
 }
-// A Coming soon item in a list (R50): a dimmed row (muted text, never opacity, so the approved contrast holds), the badge
-// trailing, no chevron.
-export const COMING_SOON_ROW = "text-muted-foreground";
 // A note box (frame .note, tones .n-*).
 export const D31_NOTE_BOX = "rounded-[14px] border border-border bg-panel px-3.5 py-3 text-sm";
 // A-States note tones (frame .n-bad / .n-warn / .n-info / .n-ok border and icon colours; light equivalents of the hue).
