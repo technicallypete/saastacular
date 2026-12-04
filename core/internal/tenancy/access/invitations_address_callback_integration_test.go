@@ -5,6 +5,7 @@ package access
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -568,12 +569,16 @@ func TestAddressInvitationExistingRecipient(t *testing.T) {
 		foreign, ftok := e.adrMustIssue(t, w2.bob, w2.org, g2, "group_member", r.addr)
 		var outcomes []string
 		for _, c := range []struct{ name, inv, tok string }{
-			{"random_id", rlsUUID(t), "cb-unknown-token"},
+			// A well-formed unknown token: a malformed one is refused as invalid_request before any read.
+			{"random_id", rlsUUID(t), base64.RawURLEncoding.EncodeToString(make([]byte, 32))},
 			{"foreign_organization_id", foreign, ftok},
 		} {
 			t.Run(c.name, func(t *testing.T) {
+				// A fresh same-subject session per case: the shared live credential was rotated (revoked) by the
+				// earlier same-subject sign-in, and each ordinary sign-in here rotates its own.
+				fresh := e.signInAt(t, e.id, w.org, w.dave.sub, w.dave.first, nil, "", "")
 				c0, b0 := creds(t, r.id), bindings(t, r.id)
-				out, err := e.cbCallback(t, w.org, r.sub, r.addr, c.inv, c.tok, live)
+				out, err := e.cbCallback(t, w.org, r.sub, r.addr, c.inv, c.tok, fresh)
 				cbOrdinary(t, c.name, out, err)
 				outcomes = append(outcomes, out.Outcome)
 				if n := creds(t, r.id); n != c0 {
