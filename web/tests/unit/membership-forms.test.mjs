@@ -278,6 +278,58 @@ describe("member action routes", () => {
     assert.equal(calls.length, before);
     assert.equal(orgRoute.GET().status, 405);
   });
+
+  it("OS005 §5.5: encodes an invite's same decision as closed no-store JSON only for exactly Accept: application/json", async () => {
+    // The JSON answer is a second encoding of the direct page's decision after the same form, session, CSRF and core
+    // checks: no new input, no Location, no retry. The full contract and the client module are in
+    // membership-invitation-json.test.mjs; this case pins it on the Organization route beside the direct-page cases.
+    const INVITE = { csrf_token: CSRF, action: "invite", role: "org_member", intended_address: "new@example.test", expires_in_hours: "168" };
+    const JSON_ACCEPT = { accept: "application/json" };
+    const invite = (fields, headers = JSON_ACCEPT) => orgRoute.POST(post("/organization/members/action", form(fields), headers));
+    const closed = async (res, status, body) => {
+      assert.equal(res.status, status);
+      assert.equal(res.headers.get("cache-control"), "no-store");
+      assert.equal(res.headers.get("location"), null);
+      assert.match(res.headers.get("content-type") ?? "", /^application\/json/);
+      const text = await res.text();
+      assert.ok(!text.includes("new@example.test"), text);
+      assert.deepEqual(JSON.parse(text), body);
+    };
+    // Created: the direct page's own invitationLink(form.origin, issued) value, the token in its fragment only.
+    reply = () => Response.json({ invitation: INV, token: TOKEN }, { status: 201 });
+    const link = `${ORIGIN}/join/invitations/${ID(10)}#${TOKEN}`;
+    await closed(await invite(INVITE), 200, { outcome: "created", link, expires_at: INV.expires_at });
+    assert.deepEqual(calls.at(-1).body, { origin: ORIGIN, csrf_token: CSRF, scope: "organization", role: "org_member", intended_address: "new@example.test", expires_in_hours: 168 });
+    // Any Accept value other than exactly application/json keeps the direct page, with that same link.
+    for (const accept of ["application/json, text/html", "text/html", "*/*", "application/json; charset=utf-8", "Application/JSON"]) {
+      const page = await invite(INVITE, { accept });
+      assert.equal(page.status, 200, accept);
+      assert.doesNotMatch(page.headers.get("content-type") ?? "", /json/, accept);
+      assert.ok((await page.text()).includes(link), accept);
+    }
+    // Refusals: closed statuses, sentences ending "Nothing was changed."; the form and session refusals never reach core.
+    const before = calls.length;
+    await closed(await invite({ ...INVITE, csrf_token: "" }), 400, { outcome: "refused", status: 400, message: "This request could not be read. Nothing was changed." });
+    await closed(await invite({ ...INVITE, expires_in_hours: "2" }), 400, { outcome: "refused", status: 400, message: "This request could not be read. Nothing was changed." });
+    await closed(await invite(INVITE, { ...JSON_ACCEPT, cookie: "" }), 401, { outcome: "refused", status: 401, message: "Sign in first, then try again. Nothing was changed." });
+    assert.equal(calls.length, before);
+    reply = () => Response.json({ error: "forbidden" }, { status: 403 });
+    await closed(await invite(INVITE), 403, { outcome: "refused", status: 403, message: "Your role does not permit this change. Nothing was changed." });
+    reply = () => Response.json({ error: "csrf_failed" }, { status: 403 });
+    await closed(await invite(INVITE), 403, { outcome: "refused", status: 403, message: "This form is no longer valid. Reload the page and try again. Nothing was changed." });
+    // Unknown: core may have committed; never success and never retried (one core call per request).
+    for (const r of [() => Response.json({ error: "membership_unavailable" }, { status: 503 }), () => new Response("{", { status: 201 })]) {
+      reply = r;
+      const at = calls.length;
+      await closed(await invite(INVITE), 503, { outcome: "unknown" });
+      assert.equal(calls.length, at + 1);
+    }
+    // A non-invite action keeps its 303 even with the JSON Accept.
+    reply = () => Response.json({}, { status: 200 });
+    const left = await orgRoute.POST(post("/organization/members/action", form({ csrf_token: CSRF, action: "leave" }), JSON_ACCEPT));
+    assert.equal(left.status, 303);
+    assert.equal(left.headers.get("location"), "/organization/members?status=left");
+  });
 });
 
 describe("accept route", () => {
