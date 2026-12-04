@@ -699,10 +699,11 @@ func TestEnrollCallbackAddressIntent(t *testing.T) {
 		}
 	})
 
-	// B2 (source review 2e6b2b94): with a live same-subject session the host is verified on this transaction before any
-	// Group classification. A host that routes nowhere or to another Organization reads no discriminator, creates nothing
-	// and keeps the unchanged ordinary sign-in exit (whose own host check answers host_changed); a current host is
-	// resolved before the single discriminator read.
+	// B2 (source reviews 2e6b2b94, e99850ec): with a live same-subject session and a matched invitation the host is
+	// verified on this transaction before any Group classification. A missing resolver or a host that routes nowhere or
+	// to another Organization answers host_changed at once: no discriminator read, no credential, nothing created, and no
+	// ordinary sign-in exit (whose already_signed_in answer precedes the issuance guard). A current host is resolved
+	// before the single discriminator read.
 	t.Run("same_subject_session_host_before_classification", func(t *testing.T) {
 		for _, c := range []struct {
 			name    string
@@ -728,11 +729,33 @@ func TestEnrollCallbackAddressIntent(t *testing.T) {
 					}
 					return
 				}
-				signsIn(t, db, res, err)
-				if db.intentReads != 0 || hosts.calls != 1 {
-					t.Errorf("a changed host classified the invitation: intent reads %d, host calls %d", db.intentReads, hosts.calls)
+				if !errors.Is(err, ErrHostChanged) || res.Next == enrollSignIn || len(res.Credential) != 0 ||
+					db.intentReads != 0 || db.inserts != 0 || db.commits != 0 || hosts.calls != 1 {
+					t.Fatalf("a changed host did not answer host_changed before classification: %+v %v (intent reads %d, "+
+						"inserts %d, commits %d, host calls %d)", res, err, db.intentReads, db.inserts, db.commits, hosts.calls)
 				}
 			})
+		}
+		// A missing resolver with a matched invitation is host_changed too, before any discriminator read.
+		db := address()
+		res, err := newStore(db).enroll(context.Background(), enrollParams{Identity: gateVI, Live: same, Now: gateNow,
+			Origin: gateOrigin, Organization: gateOrg, StoredInvitation: stored, ForwardedInvitation: &ref})
+		if !errors.Is(err, ErrHostChanged) || res.Next == enrollSignIn || len(res.Credential) != 0 ||
+			db.intentReads != 0 || db.inserts != 0 || db.commits != 0 {
+			t.Fatalf("missing resolver: %+v %v (intent reads %d)", res, err, db.intentReads)
+		}
+	})
+
+	// Without a matched invitation a live same-subject session keeps the ordinary sign-in exit, whatever the host: the
+	// host check belongs to that sign-in.
+	t.Run("same_subject_session_no_invitation_signs_in", func(t *testing.T) {
+		db := address()
+		hosts := &hostSpy{res: HostResolution{Kind: "platform", Routing: false}}
+		res, err := newStore(db).enroll(context.Background(), enrollParams{Identity: gateVI, Live: same, Now: gateNow,
+			Origin: gateOrigin, Organization: gateOrg, Hosts: hosts})
+		signsIn(t, db, res, err)
+		if db.intentReads != 0 || hosts.calls != 0 {
+			t.Errorf("no invitation: intent reads %d, host calls %d", db.intentReads, hosts.calls)
 		}
 	})
 
