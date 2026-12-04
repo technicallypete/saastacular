@@ -46,7 +46,7 @@ export default async function JoinInvitationPage({ params }: { params: Promise<{
           lead={signedIn ? undefined : "The invitation is checked after you sign in, and your account is created on first sign-in when the invitation allows it."}
           facts={facts}
         >
-          <InvitationJoinForm invitationId={id} />
+          <InvitationJoinForm invitationId={id} label={signedIn ? "Accept" : "Sign in to accept"} />
           {signedIn ? null : (
             <p className={RECIPIENT_NOTE} data-testid="join-invitation-note">
               Sign-in happens on a secure page, then you come straight back here. Use the invited address.
