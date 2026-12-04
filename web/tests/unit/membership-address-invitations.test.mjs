@@ -17,6 +17,8 @@ registerHooks({
 
 const mem = await import("../../lib/membership-client.ts");
 const { deriveContext } = await import("../../lib/request-context.ts");
+const { cookieName } = await import("../../lib/session.ts");
+const { readInviteAnswer } = await import("../../components/membership/invitation-submit.ts");
 
 const CORE = "http://core.internal:8180";
 const ORIGIN = "https://org-a.localhost:543";
@@ -167,5 +169,80 @@ describe("readMemberAction: the Group invite recipient", () => {
     ]) {
       assert.equal(mem.readMemberAction("group", getter(fields)), undefined, JSON.stringify(fields));
     }
+  });
+});
+
+// OS005 (Plan r5 §5.5): the hydrated Workspace invite form posts the same native body with exactly
+// "Accept: application/json" and gets the same decision as one closed no-store JSON object. For an address invitation
+// the created link is the direct page's own enrollment link; it never carries the address. The full contract and the
+// client module are in membership-invitation-json.test.mjs; these cases pin it for the OS009 address recipient.
+describe("OS005 §5.5: the JSON answer of a Workspace address invitation", () => {
+  const HOST = new URL(ORIGIN).host;
+  const PATH = `/groups/${ID(77)}/members`;
+  const FIELDS = { csrf_token: CSRF, action: "invite", role: "group_member", intended_address: "new@example.test", expires_in_hours: "168" };
+  const JSON_ACCEPT = { accept: "application/json" };
+  const send = (fields, headers = JSON_ACCEPT) =>
+    mem.memberActionRoute(
+      new Request(`${ORIGIN}${PATH}/action`, {
+        method: "POST",
+        headers: { host: HOST, origin: ORIGIN, "content-type": "application/x-www-form-urlencoded", cookie: `${cookieName("session", "https")}=${SECRET}`, ...headers },
+        body: new URLSearchParams(fields).toString(),
+      }),
+      GROUP,
+      PATH,
+    );
+  const closed = async (res, status, body) => {
+    assert.equal(res.status, status);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    assert.equal(res.headers.get("location"), null);
+    assert.match(res.headers.get("content-type") ?? "", /^application\/json/);
+    const text = await res.text();
+    assert.ok(!text.includes("new@example.test") && !text.includes("new%40"), text);
+    assert.deepEqual(JSON.parse(text), body);
+    return text;
+  };
+  let profile;
+  beforeEach(() => {
+    profile = process.env.IDENTITY_COOKIE_PROFILE;
+    process.env.IDENTITY_COOKIE_PROFILE = "https";
+  });
+  afterEach(() => {
+    if (profile === undefined) delete process.env.IDENTITY_COOKIE_PROFILE;
+    else process.env.IDENTITY_COOKIE_PROFILE = profile;
+  });
+
+  it("encodes the created address invitation as the direct page's enrollment link, with the same core body", async () => {
+    reply = () => Response.json({ invitation: AINV, token: TOKEN }, { status: 201 });
+    const link = `${ORIGIN}/join/invitations/${ID(12)}#${TOKEN}`;
+    const text = await closed(await send(FIELDS), 200, { outcome: "created", link, expires_at: AINV.expires_at });
+    // The client reads it as created only against the address entry; the member-page entry does not match.
+    assert.deepEqual(readInviteAnswer(200, text, ORIGIN, "address"), { outcome: "created", link, expiresAt: AINV.expires_at });
+    assert.deepEqual(readInviteAnswer(200, text, ORIGIN, "group"), { outcome: "unknown" });
+    // The native submission gets the direct page with the same link once; core received the same body both times.
+    const page = await send(FIELDS, {});
+    assert.equal(page.status, 200);
+    assert.doesNotMatch(page.headers.get("content-type") ?? "", /json/);
+    assert.equal((await page.text()).split(link).length - 1, 1);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(JSON.parse(calls[1].init.body), JSON.parse(calls[0].init.body));
+    assert.equal(JSON.parse(calls[0].init.body).intended_address, "new@example.test");
+  });
+
+  it("refuses with the closed table (400 and 401 before core, core's 400 and 403) and answers unknown 503", async () => {
+    const unreadable = { outcome: "refused", status: 400, message: "This request could not be read. Nothing was changed." };
+    await closed(await send({ ...FIELDS, csrf_token: "" }), 400, unreadable);
+    await closed(await send({ ...FIELDS, intended_user_id: ID(5) }), 400, unreadable);
+    await closed(await send(FIELDS, { ...JSON_ACCEPT, cookie: "" }), 401, { outcome: "refused", status: 401, message: "Sign in first, then try again. Nothing was changed." });
+    assert.equal(calls.length, 0);
+    reply = () => Response.json({ error: "invalid_request", field: "invalid_address" }, { status: 400 });
+    await closed(await send(FIELDS), 400, { outcome: "refused", status: 400, message: `${mem.refusalSentence("invalid_address")} Nothing was changed.` });
+    reply = () => Response.json({ error: "forbidden" }, { status: 403 });
+    await closed(await send(FIELDS), 403, { outcome: "refused", status: 403, message: "Your role does not permit this change. Nothing was changed." });
+    reply = () => Response.json({ error: "membership_unavailable" }, { status: 503 });
+    await closed(await send(FIELDS), 503, { outcome: "unknown" });
+    // A created answer core sent with the wrong recipient kind may still have committed: unknown, never success.
+    reply = () => Response.json({ invitation: UINV, token: TOKEN }, { status: 201 });
+    await closed(await send(FIELDS), 503, { outcome: "unknown" });
+    assert.equal(calls.length, 4);
   });
 });
