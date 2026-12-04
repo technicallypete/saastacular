@@ -107,7 +107,7 @@ export function DomainsForm(props: DomainsFormProps) {
       <input type="hidden" name="csrf_token" value={props.csrfToken} />
       <fieldset key={`${props.selected}:${round}`} className="m-0 grid min-w-0 gap-2 border-0 p-0">
         <legend id="domains-legend" className="mb-2 p-0 text-[0.8125rem] font-medium text-foreground">
-          Organization address
+          Workspace address
         </legend>
         <ul className={LIST_GROUP}>
           <li className={LIST_GROUP_ITEM}>

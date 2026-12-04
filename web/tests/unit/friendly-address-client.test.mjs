@@ -354,7 +354,8 @@ describe("Domains page, form and Account presentation (OS008)", () => {
     assert.match(page, /export const dynamic = "force-dynamic";/);
     assert.match(page, /self\.value\.role !== ROLES\.organization\.owner && self\.value\.role !== ROLES\.organization\.admin\) return r\.refused\("not_found"\)/);
     assert.match(page, /\{DOMAINS_EXPLANATION\}/);
-    assert.match(page, />\s*Domains\s*<\/Heading>/);
+    assert.match(page, /const DOMAINS_TITLE = "Domains";/);
+    assert.match(page, /<h1 id="domains-title" className=\{D31_TITLE\}>\s*\{DOMAINS_TITLE\}\s*<\/h1>/);
   });
 
   it("is one native POST form with two native radios sharing one name and no kit radio", () => {
@@ -369,7 +370,7 @@ describe("Domains page, form and Account presentation (OS008)", () => {
     assert.match(formSource, /disabled=\{!props\.friendlyAvailable\}/);
     assert.match(formSource, />Generated address</);
     assert.match(formSource, />Friendly address</);
-    assert.match(formSource, />Workspace address</);
+    assert.match(formSource, />\s*Workspace address\s*</);
     assert.doesNotMatch(formSource, /RadioGroup|RadioChoice|components\/ui\/radio/);
     assert.equal((formSource.match(/<PendingSubmit /g) ?? []).length, 1);
     assert.match(formSource, /label="Save"/);
@@ -380,7 +381,13 @@ describe("Domains page, form and Account presentation (OS008)", () => {
 
   it("imports no server-only module into the client components", () => {
     const imports = (src) => [...src.matchAll(/^import [^;]+ from "([^"]+)";$/gm)].map((m) => m[1]).sort();
-    assert.deepEqual(imports(formSource), ["@/components/controls/pending-submit", "@/components/ui/field", "next/navigation", "react"]);
+    assert.deepEqual(imports(formSource), [
+      "@/components/controls/pending-submit",
+      "@/components/layout/list-group",
+      "@/components/settings/draft-face",
+      "next/navigation",
+      "react",
+    ]);
     assert.match(address, /^"use client";/);
     assert.deepEqual(imports(address), ["@/components/ui/button", "lucide-react", "react"]);
   });
