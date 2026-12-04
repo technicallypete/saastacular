@@ -9,7 +9,7 @@ import { ButtonLink } from "@/components/controls/button-link";
 import { Button } from "@/components/ui/button";
 
 import { expiresDisplay, maskedParts, type InviteScope } from "./invitation-submit";
-import { canShare, createdNotice, SHARE_REASON_ID, useInviteSubmission, type Created } from "./invitation-submit-form";
+import { canShare, createdNotice, useInviteSubmission, type Created } from "./invitation-submit-form";
 import { FIELD_LABEL_GRID, FIELD_PLAIN, FIELD_STACK, VIEW, VIEW_ACTIONS as ACTIONS, VIEW_BACK, VIEW_CARD as CARD, VIEW_CARD_TOP as CARD_TOP, VIEW_INSET, VIEW_PILL as PILL, VIEW_PILL_OUTLINE as PILL_OUTLINE, VIEW_SUBTITLE as SUBTITLE, VIEW_TITLE as TITLE } from "./field-styles";
 import { setInvitationBarTitle } from "./invitation-bar-title";
 import { returnToPending } from "./members-arrival";
@@ -375,20 +375,12 @@ function CreatedView({ viewClass, cardCap, created, scope, scopeName, timeZone, 
         <Button type="button" className={PILL} onClick={done} data-testid="invitation-done">
           Done
         </Button>
+        {/* Codex 20a859db: Share… is offered only where the browser can share this link; otherwise Copy link is the action. */}
         {shareable ? (
           <Button type="button" variant="outline" className={PILL} onClick={() => void shareLink(created.link)} data-testid="invitation-share">
             Share…
           </Button>
-        ) : (
-          <>
-            <Button type="button" variant="outline" aria-disabled="true" aria-describedby={SHARE_REASON_ID} className={`cursor-not-allowed opacity-50 ${PILL}`} data-testid="invitation-share">
-              Share…
-            </Button>
-            <span id={SHARE_REASON_ID} className="basis-full font-sans text-xs text-muted-foreground" data-testid="invitation-share-reason">
-              Sharing is not available in this browser. Use Copy link.
-            </span>
-          </>
-        )}
+        ) : null}
       </div>
     </section>
   );

@@ -50,7 +50,6 @@ type Share = "idle" | "shared" | "failed";
 
 // The members page's pending-invitations heading (members-view.tsx), focused by Done and "Check pending invitations".
 export const PENDING_HEADING_ID = "invitation-list-title";
-export const SHARE_REASON_ID = "invitation-share-reason";
 
 // The browser's own share sheet, when it exists and accepts a bare URL. Read on the client only (the result view is never
 // server-rendered: it exists only after a scripted submission).
@@ -303,27 +302,12 @@ export function InvitationSubmitForm({ action, scope, labelledBy, submitLabel, p
           <Button type="button" variant="outline" onClick={() => done(view)}>
             Done
           </Button>
+          {/* Codex 20a859db: Share… is offered only where the browser can share this link; otherwise Copy link is the action. */}
           {shareable ? (
             <Button type="button" variant="ghost" onClick={() => void shareLink(view.link)} data-testid="invitation-share">
               Share…
             </Button>
-          ) : (
-            <>
-              <Button
-                type="button"
-                variant="ghost"
-                aria-disabled="true"
-                aria-describedby={SHARE_REASON_ID}
-                className="cursor-not-allowed opacity-50"
-                data-testid="invitation-share"
-              >
-                Share…
-              </Button>
-              <span id={SHARE_REASON_ID} className="font-sans text-sm text-muted-foreground" data-testid="invitation-share-reason">
-                Sharing is not available in this browser. Use Copy link.
-              </span>
-            </>
-          )}
+          ) : null}
         </div>
       </section>
     );
