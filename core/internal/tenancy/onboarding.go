@@ -92,16 +92,11 @@ func LinkGroupBusinessProfileTx(ctx context.Context, tx pgx.Tx, org Organization
 	return out, nil
 }
 
-// sqlReplaceAssociation is the in-place Business Profile replace (OS005 Plan r5, migration 00029): only the profile of
-// the Workspace's existing association changes, guarded by the expected current profile. The row keeps its id,
-// Organization, Workspace and created_at. It returns no row (the runtime update policy, not a RETURNING read, decides it).
-const sqlReplaceAssociation = `UPDATE app.group_business_profiles SET business_profile_id = $4 ` +
-	`WHERE organization_id = $1 AND group_id = $2 AND business_profile_id = $3`
-
 // ReplaceGroupBusinessProfileTx replaces the profile of g's association, which must currently be expected, with next
-// inside the caller's transaction (OS005 Plan r5). Exactly one row changes, or the association is no longer expected
-// (stale, competing, absent or invisible): association_not_found, with nothing written. The caller decides authority,
-// the no-op and the locked expected comparison first; the database policy and key trigger are the backstop.
+// inside the caller's transaction (OS005 Plan r5; the store.go statement sqlReplaceAssociation). Exactly one row
+// changes, or the association is no longer expected (stale, competing, absent or invisible): association_not_found,
+// with nothing written. The caller decides authority, the no-op and the locked expected comparison first; the database
+// policy and key trigger are the backstop.
 func ReplaceGroupBusinessProfileTx(ctx context.Context, tx pgx.Tx, org OrganizationID, g GroupID, expected, next BusinessProfileID) error {
 	if zero(org) || zero(g) || zero(expected) || zero(next) {
 		return newError(CodeInvalidID)

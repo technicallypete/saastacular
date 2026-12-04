@@ -71,6 +71,11 @@ const (
 		`WHERE a.organization_id = $1 AND a.group_id = $2`
 	sqlListProfileAssociations = `SELECT ` + associationColumns + ` FROM app.group_business_profiles ` +
 		`WHERE organization_id = $1 AND business_profile_id = $2 ORDER BY group_id`
+	// sqlReplaceAssociation is the OS005 in-place Business Profile replace (migration 00029): only the profile of the
+	// Workspace's existing association changes, guarded by the expected current profile. The row keeps its id,
+	// Organization, Workspace and created_at. It returns no row (the runtime update policy, not a RETURNING read, decides it).
+	sqlReplaceAssociation = `UPDATE app.group_business_profiles SET business_profile_id = $4 ` +
+		`WHERE organization_id = $1 AND group_id = $2 AND business_profile_id = $3`
 	sqlDeleteAssociation      = `DELETE FROM app.group_business_profiles WHERE organization_id = $1 AND group_id = $2 AND business_profile_id = $3`
 	accessPathColumns         = `user_id, organization_id, business_profile_id, group_id, group_role`
 	sqlListProfileAccessPaths = `SELECT ` + accessPathColumns + ` FROM app.business_profile_access_paths ` +
