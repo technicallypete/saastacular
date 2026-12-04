@@ -22,7 +22,7 @@ import (
 // one Organization (carol org_owner, frank org_admin, bob org_member and owner of `research`, alice and dave members) and
 // Groups of three members or fewer.
 //
-// Port deviations: SaaStacular has no personnel table or role (D2/D3). The personnel steps, the isolated-role catalog
+// Port deviations: the destination has no personnel table or role (D2/D3). The personnel steps, the isolated-role catalog
 // rows, adrSetActive and the personnel races are not ported. The retry-exhaustion row holds the recipient's credential
 // lock instead of a personnel row lock.
 //
@@ -824,7 +824,7 @@ func TestAddressInvitationFeasibility(t *testing.T) {
 		}
 	})
 
-	// Port deviation: Beginify held dave's personnel row; SaaStacular holds the recipient's credential row. 00027 keeps
+	// Port deviation: Beginify held dave's personnel row; the destination holds the recipient's credential row. 00027 keeps
 	// Beginify 00057's order (bindings, then the invitation, then the credential at step 7 FOR UPDATE NOWAIT, then the
 	// restrictions; every lock NOWAIT under lock_timeout 500ms), so the held credential row answers 55P03 at step 7.
 	t.Run("step7_retry_exhaustion_acceptance_busy", func(t *testing.T) {
