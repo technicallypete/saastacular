@@ -4,9 +4,10 @@ import { notFound } from "next/navigation";
 import { StatusMessage } from "@/components/account/status-message";
 import { shellBrand, tenantRequest, viewerSession } from "@/components/branding/tenant-frame";
 import { SignInAgain, StatusCard } from "@/components/enrollment/status-card";
+import { EntryCard } from "@/components/entry/entry-card";
+import { EntryFrame } from "@/components/entry/entry-frame";
 import { AppShell, type ShellNavItem } from "@/components/layout/app-shell";
-import { Section } from "@/components/vestive/layout";
-import { Heading, Kicker, TextLink } from "@/components/vestive/typography";
+import { Kicker, TextLink } from "@/components/vestive/typography";
 import { runtimeConfig } from "@/lib/config";
 import { enrollmentStatus, joinNotice, publicEnrollment } from "@/lib/enrollment-client";
 import { lookupContext } from "@/lib/host";
@@ -17,6 +18,9 @@ import { cookieProfile, readCookie } from "@/lib/session";
 // admission (the ?status=admitted notice or core's historical "admitted") leads to the ordinary sign-in, whose guards
 // decide. Without a live enrollment credential the page says so (a dead credential's cookie is cleared by the next
 // /join form, which starts again). Server-rendered and never cached; ?status= selects fixed text only.
+// OS005 (Plan r5 §5.1): the same states in the entry card composition (EntryFrame card band, EntryCard); forms,
+// notices, statuses and the OS009 invitation outcomes are unchanged. The entry chrome, the verified "linked" view and
+// the open-enrollment request columns come with the shared frame's contract (L2) and are not drawn here.
 export const dynamic = "force-dynamic";
 
 const NAV: ShellNavItem[] = [{ href: "#join-status", label: "Joining" }];
@@ -52,10 +56,10 @@ export default async function JoinStatusPage({ searchParams }: { searchParams: S
     const view = await enrollmentStatus(lookupContext(req.ctx), credential, req.origin);
     const invitation = view.ok ? view.value.invitation : undefined;
     if (invitation !== undefined) {
-      // OS009 (Plan §4.1, §4.2): a credential carrying a Group invitation's status continuation (the verified replay)
+      // OS009 (Plan §4.1, §4.2): a credential carrying a Workspace invitation's status continuation (the verified replay)
       // states core's committed outcome, whatever the applicant status (normally none with member true). With current
-      // access the next step is the ordinary sign-in, whose guards decide; otherwise no Group step is offered. Nothing
-      // names the Group, a role, the issuer or an address.
+      // access the next step is the ordinary sign-in, whose guards decide; otherwise no Workspace step is offered. Nothing
+      // names the Workspace, a role, the issuer or an address.
       body =
         invitation.access === "current" ? (
           <div data-testid="join-state-invitation-accepted">
@@ -64,7 +68,7 @@ export default async function JoinStatusPage({ searchParams }: { searchParams: S
           </div>
         ) : (
           <div data-testid="join-state-invitation-not-current">
-            <StatusMessage message="Your invitation was accepted, but your access to that Group is no longer current. Ask an administrator." className="mt-10" />
+            <StatusMessage message="Your invitation was accepted, but your access to that Workspace is no longer current. Ask an administrator." className="mt-10" />
           </div>
         );
     } else if (view.ok) {
@@ -87,14 +91,12 @@ export default async function JoinStatusPage({ searchParams }: { searchParams: S
   }
   return (
     <AppShell productName={productName} platformBaseDomain={platformBaseDomain} nav={NAV} brand={shellBrand(req, viewer, productName)}>
-      <Section id="join-status" aria-labelledby="join-status-title">
-        <Kicker>Joining</Kicker>
-        <Heading level={1} id="join-status-title" className="mt-6">
-          Your request to join
-        </Heading>
-        {notice === undefined ? null : <StatusMessage message={notice} className="mt-10" />}
-        {body}
-      </Section>
+      <EntryFrame id="join-status" labelledBy="join-status-title" layout="card">
+        <EntryCard titleId="join-status-title" title="Your request to join" header={<Kicker>Joining</Kicker>} data-testid="join-status-card">
+          {notice === undefined ? null : <StatusMessage message={notice} className="mt-10" />}
+          {body}
+        </EntryCard>
+      </EntryFrame>
     </AppShell>
   );
 }

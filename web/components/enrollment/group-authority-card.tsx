@@ -1,6 +1,5 @@
 import { StatusMessage } from "@/components/account/status-message";
 import { SwitchField } from "@/components/controls/switch-field";
-import { GROUP_AUTHORITY_LABELS, GROUP_AUTHORITY_SCOPE } from "@/components/membership/group-authority-form";
 import { D31_CARD, D31_CARD_TITLE, D31_HINT, D31_NOTE } from "@/components/settings/draft-face";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { GROUP_AUTHORITY_PATH, type GroupAuthority } from "@/lib/membership-client";
@@ -16,18 +15,28 @@ import { type Nav, withNav } from "@/lib/settings-model";
 // ids (group-authority-form, -readonly, -state, -scope) so the page's helpers keep working, and the remaining scope
 // sentences follow the control.
 
-// Visible Workspace and Organization wording; the canonical Group/Organization payloads and the meaning are unchanged.
+// Visible Workspace and Organization wording (Plan §9.2); the canonical payloads, route and meaning are unchanged. The
+// card owns all of its copy: the retired inline form (membership/group-authority-form) is not imported.
 const TITLE = "Workspace administration by Organization owners and admins";
+// The current choice's sentence, shown read-only and as the switch's description.
+const LABELS: Readonly<Record<"off" | "on", string>> = {
+  off: "Off: each Workspace is administered only by its own owners and admins",
+  on: "On: Organization owners and admins may also administer every Workspace",
+};
 // The shipped scope stays complete (invitations and Business Profile included) and the no-access guarantee is unchanged
 // in strength.
 const SCOPE =
   "When on, Organization owners and admins can manage any Workspace's members, invitations, details, onboarding and Business Profile without joining it. It never gives access to a Workspace's content or files.";
-// The setting's own trust sentence (group-authority-form.tsx GROUP_AUTHORITY_SCOPE[3]): shown beside the control and
-// part of the group's accessible description.
-const TRUST_WARNING = GROUP_AUTHORITY_SCOPE[3];
+// The setting's own trust sentence: shown beside the control and part of the fieldset's accessible description.
+const TRUST_WARNING =
+  "People who administer a Workspace this way can grant access to other people. Turn it on only if you trust every owner and admin with that.";
 // The rest of the scope text that the short SCOPE line does not restate (who it applies to, what it never allows,
 // turning it off).
-const MORE_SCOPE = [GROUP_AUTHORITY_SCOPE[0], GROUP_AUTHORITY_SCOPE[2], GROUP_AUTHORITY_SCOPE[4]];
+const MORE_SCOPE: readonly string[] = [
+  "This setting applies to every owner and admin of this Organization alike.",
+  "It never gives access to a Workspace's content or files, never makes anyone a Workspace owner and never lets them add themselves to a Workspace or raise their own role.",
+  "Turning it off takes effect immediately. Workspace roles that people actually hold are kept.",
+];
 // The switch's visible name (what On means); its description is the current choice's label.
 const SWITCH_LABEL = "Organization owners and admins manage every Workspace";
 
@@ -71,7 +80,7 @@ export function GroupAuthorityCard({ authority, owner, csrfToken, nav }: { autho
         </h2>
         <p className={D31_NOTE}>{SCOPE}</p>
         <p className="m-0 text-[0.9375rem] leading-normal" data-testid={`${ID}-state`}>
-          {`Current setting: ${GROUP_AUTHORITY_LABELS[current]}.`}
+          {`Current setting: ${LABELS[current]}.`}
         </p>
         <p className={D31_NOTE} data-testid={`${ID}-trust`}>
           {TRUST_WARNING}
@@ -99,7 +108,7 @@ export function GroupAuthorityCard({ authority, owner, csrfToken, nav }: { autho
         <SwitchField
           checked={current === "on"}
           label={SWITCH_LABEL}
-          description={GROUP_AUTHORITY_LABELS[current]}
+          description={LABELS[current]}
           action={withNav(`${GROUP_AUTHORITY_PATH}/action`, ga, PANE) as `/${string}`}
           hidden={{ csrf_token: csrfToken }}
           testId={`${ID}-form`}
