@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/time/rate"
 
 	"core/internal/config"
@@ -67,12 +68,25 @@ func (f *fakeDB) BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error) {
 }
 
 // statusTx is the read-only status transaction of a live credential with no request and no admission: the context
-// statement (seven columns) and the credential state (two NULL columns) answer, the own-request read finds no row.
-type statusTx struct{ pgx.Tx }
+// statement (seven columns) and the credential state (three columns, OS009: NULL unless replay sets the continuation)
+// answer, the recovery reader answers current, the own-request read finds no row.
+type statusTx struct {
+	pgx.Tx
+	replay, current bool
+}
 
-func (statusTx) QueryRow(context.Context, string, ...any) pgx.Row {
+func (s statusTx) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
 	return row{func(dest ...any) error {
-		if len(dest) == 7 || len(dest) == 2 {
+		switch {
+		case strings.Contains(sql, "rls_invitation_recovery") && len(dest) == 1:
+			*dest[0].(*bool) = s.current
+			return nil
+		case len(dest) == 3:
+			if s.replay {
+				*dest[2].(*pgtype.UUID) = pgtype.UUID{Bytes: [16]byte{1}, Valid: true}
+			}
+			return nil
+		case len(dest) == 7:
 			return nil
 		}
 		return pgx.ErrNoRows
@@ -696,6 +710,31 @@ func TestEnrollmentAnswerShapes(t *testing.T) {
 	for _, leak := range []string{uid, orgA, hostA, "org-a", "user_id", "organization_id", "origin", "address"} {
 		if strings.Contains(w.Body.String(), leak) {
 			t.Errorf("status envelope discloses %q: %s", leak, w.Body.String())
+		}
+	}
+	// OS009 (Plan §4, S8): a credential with a status continuation adds exactly {outcome, access}, access from the
+	// reader's `current` alone; no address, user, Group, role or deadline.
+	for _, cur := range []bool{true, false} {
+		mux, db := fixture(t, &fakeCred{info: liveCred(orgA), member: false}, nil)
+		db.tx = statusTx{replay: true, current: cur}
+		w := serve(mux, "GET", "/internal/v1/enrollment/status"+q(hostA), nil, "", enr)
+		var st map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil || w.Code != 200 {
+			t.Fatalf("status with a continuation: %d %q %v", w.Code, w.Body.String(), err)
+		}
+		access := "not_current"
+		if cur {
+			access = "current"
+		}
+		inv, _ := st["invitation"].(map[string]any)
+		if keys(st) != "csrf_token,invitation,member,request,status" || keys(inv) != "access,outcome" ||
+			inv["outcome"] != "accepted" || inv["access"] != access {
+			t.Errorf("status envelope with a continuation %v, want access %s", st, access)
+		}
+		for _, leak := range []string{uid, orgA, hostA, "org-a", "user_id", "organization_id", "origin", "address", "role", "group"} {
+			if strings.Contains(w.Body.String(), leak) {
+				t.Errorf("status envelope with a continuation discloses %q: %s", leak, w.Body.String())
+			}
 		}
 	}
 }

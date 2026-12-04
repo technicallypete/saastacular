@@ -105,6 +105,13 @@ describe("readMemberAction", () => {
       recipient: { userId: ID(5) },
       expiresInHours: 720,
     });
+    // OS009 (Plan r3 §4.2): the Group page's address section invites by email address.
+    assert.deepEqual(mem.readMemberAction("group", getter({ action: "invite", role: "group_member", intended_address: "a@b.test", expires_in_hours: "24" })), {
+      action: "invite",
+      role: "group_member",
+      recipient: { address: "a@b.test" },
+      expiresInHours: 24,
+    });
     assert.deepEqual(mem.readMemberAction("organization", getter({ action: "revoke", invitation_id: ID(10) })), { action: "revoke", invitationId: ID(10) });
     assert.deepEqual(mem.readMemberAction("organization", getter({ action: "change_role", user_id: ID(1), role: "org_member" })), { action: "change_role", userId: ID(1), role: "org_member" });
     assert.deepEqual(mem.readMemberAction("group", getter({ action: "demote", user_id: ID(1), role: "group_admin" })), { action: "demote", userId: ID(1), role: "group_admin" });
@@ -121,7 +128,12 @@ describe("readMemberAction", () => {
       ["organization", { action: "change_role", user_id: ID(1), role: "group_admin" }],
       ["organization", { action: "invite", role: "org_member", intended_address: "a@b.test", expires_in_hours: "5" }],
       ["organization", { action: "invite", role: "org_member", intended_address: "", expires_in_hours: "24" }],
-      ["group", { action: "invite", role: "group_member", intended_address: "a@b.test", expires_in_hours: "24" }],
+      // OS009 (Plan r3 §4.2): a Group invitation names exactly one recipient form; both, or neither, is no action. An
+      // Organization invitation is addressed only (a user id alone is no recipient there).
+      ["group", { action: "invite", role: "group_member", intended_address: "a@b.test", intended_user_id: ID(5), expires_in_hours: "24" }],
+      ["group", { action: "invite", role: "group_member", expires_in_hours: "24" }],
+      ["group", { action: "invite", role: "group_member", intended_address: "", expires_in_hours: "24" }],
+      ["organization", { action: "invite", role: "org_member", intended_user_id: ID(5), expires_in_hours: "24" }],
       ["organization", { action: "remove", user_id: "not-an-id" }],
       ["organization", { action: "transfer", user_id: ID(1), former_role: "org_owner" }],
       ["organization", [["action", "leave"], ["action", "leave"]]],

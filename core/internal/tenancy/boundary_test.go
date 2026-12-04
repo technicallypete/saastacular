@@ -48,15 +48,18 @@ var pinnedServiceMethods = []string{
 // and the account avatar primitives (avatars.go: the key derivation, the empty first-row insert, the own profile read and
 // lock, the reference move, the avatar insert, read and three lifecycle updates, the reconcile selection, the allocation
 // gate and the gated avatar projection read). G075 adds the Group member profile primitives (group_profiles.go: the role
-// label normalizer, the card projection read, and the label lock, first-row insert and version-guarded update).
+// label normalizer, the card projection read, and the label lock, first-row insert and version-guarded update). OS009
+// (Beginify G120) adds the Group address acceptance primitives (invitations_address.go: InvitationIntentTx, the trusted
+// discriminator read, and AcceptGroupAddressTx, the single acceptance entry) and the Workspace roster read (membership.go:
+// GroupRosterPage).
 var pinnedPackageFunctions = []string{
-	"AbandonEnrollmentTx", "AdmitEnrollmentTx", "AdmitRequestTx", "AvatarGateTx", "AvatarStorageKey", "ChangeGroupSlugTx", "ChangeRoleTx", "ClaimInvitationTx",
+	"AbandonEnrollmentTx", "AcceptGroupAddressTx", "AdmitEnrollmentTx", "AdmitRequestTx", "AvatarGateTx", "AvatarStorageKey", "ChangeGroupSlugTx", "ChangeRoleTx", "ClaimInvitationTx",
 	"CodeOf", "CreateBusinessProfileTx", "CreateGroupTx", "DecideEnrollmentRequestTx", "DeleteLabelAssignmentTx",
 	"DeleteLabelDefinitionAssignmentsTx", "DeleteLabelDefinitionTx", "DigestEqual", "EnrollmentRequestTx", "EnrollmentRequestsPage",
-	"EnrollmentStateTx", "FinalizeAvatarTx", "FinalizeObjectTx", "GroupMemberCardsTx", "GroupsPage", "InitContext", "InsertAvatarTx", "InsertBrandingTx",
+	"EnrollmentStateTx", "FinalizeAvatarTx", "FinalizeObjectTx", "GroupMemberCardsTx", "GroupRosterPage", "GroupsPage", "InitContext", "InsertAvatarTx", "InsertBrandingTx",
 	"InsertEmptyProfileTx", "InsertGroupMemberLabelTx", "InsertInvitationTx",
 	"InsertLabelAssignmentTx", "InsertLabelDefinitionTx", "InsertObjectTx", "InsertProfileNameTx", "InvitationCandidatesPage",
-	"InvitationDigest", "InvitationRoleValid", "InvitationTx", "InvitationsPage", "LabelAssignmentsByTarget", "LabelDefinitionTx",
+	"InvitationDigest", "InvitationIntentTx", "InvitationRoleValid", "InvitationTx", "InvitationsPage", "LabelAssignmentsByTarget", "LabelDefinitionTx",
 	"LabelDefinitionsPage", "LinkGroupBusinessProfileTx", "ListLogoUploadsTx", "LockAvatarProfileTx", "LockBrandingTx", "LockGroupMemberLabelTx", "LockLabelDefinitionTx",
 	"LockObjectTx", "LockOwnProfileTx", "LogRetirement", "MarkAvatarDeletedTx", "MarkAvatarDeletingTx", "MarkAvatarUploadRefusedTx", "MarkAvatarUploadStartedTx", "MarkObjectDeletedTx", "MarkObjectDeletingTx", "MembersPage", "MyInvitationsPage",
 	"NewInvitationToken", "NewService", "NormalizeAddress", "NormalizeLabelTx", "NormalizeProfileName", "NormalizeRoleLabel", "ObjectStorageKey",
@@ -117,11 +120,12 @@ func productionFiles(t *testing.T) (*token.FileSet, map[string]*ast.File) {
 		}
 		files[n] = f
 	}
-	if len(files) != 23 {
+	if len(files) != 24 {
 		t.Fatalf("production files: %d, want the 7 of G005 Plan r4 §4.1, the 3 of G006 Plan r2 §4.1, facts.go of G007 Plan r1 §3.7, "+
 			"objects.go of G009 Plan r1 §2, mcp.go of G014 Plan r8 §8, branding.go of G017 Plan r2 §5.1, onboarding.go of G018 Plan r5 §3, "+
 			"membership.go, invitations.go and fixture.go of G019 Plan r1 §3, enrollment.go of G058 Plan r3 §4.3, labels.go of G020 Plan r2 §2, "+
-			"profiles.go and avatars.go of G074 Plan r3.1 §3.5, §3.8 and group_profiles.go of G075 Plan r2 §3.4", len(files))
+			"profiles.go and avatars.go of G074 Plan r3.1 §3.5, §3.8, group_profiles.go of G075 Plan r2 §3.4 and "+
+			"invitations_address.go of OS009 Plan r3 D10", len(files))
 	}
 	return fset, files
 }
@@ -228,8 +232,8 @@ func TestSQLBoundary(t *testing.T) {
 			}
 		}
 	}
-	if n != 97 || writes != 30 {
-		t.Fatalf("statements: %d (%d writes), want 97 (30): G020 adds the eleven label statements of labels.go (six writes: the definition insert, update and its two-statement delete, the assignment insert and delete; five reads: the definition read and its two locks, the definition page and the assignments by target); G060 adds the owner-only override write sqlSetGroupManagementOverride and (amendment01) drops the Organization-departure lock sqlSubjectGroupBindingsLock (the guard cascades it); G058 adds the enrollment admission call sqlEnrollmentAdmit and (slice 1b) the policy read sqlReadEnrollmentPolicy and the mode write sqlSetEnrollmentMode and (request slice) the request call, the request read, the decision and revocation writes, the request page, the applicant's latest request, its credential state and its abandonment write and (HTTP slice) the public mode read sqlPublicEnrollmentMode; G008 adds the read-only context statement sqlInitContext, G014 the "+
+	if n != 101 || writes != 30 {
+		t.Fatalf("statements: %d (%d writes), want 101 (30): OS009 (Beginify G120) adds four reads: the trusted invitation discriminator sqlInvitationIntent, the Group address acceptance call sqlAcceptGroupAddress (00027), the status continuation reader sqlInvitationCurrent and the Workspace roster read sqlGroupRosterPage; G020 adds the eleven label statements of labels.go (six writes: the definition insert, update and its two-statement delete, the assignment insert and delete; five reads: the definition read and its two locks, the definition page and the assignments by target); G060 adds the owner-only override write sqlSetGroupManagementOverride and (amendment01) drops the Organization-departure lock sqlSubjectGroupBindingsLock (the guard cascades it); G058 adds the enrollment admission call sqlEnrollmentAdmit and (slice 1b) the policy read sqlReadEnrollmentPolicy and the mode write sqlSetEnrollmentMode and (request slice) the request call, the request read, the decision and revocation writes, the request page, the applicant's latest request, its credential state and its abandonment write and (HTTP slice) the public mode read sqlPublicEnrollmentMode; G008 adds the read-only context statement sqlInitContext, G014 the "+
 			"two selectable-Group page reads, G018 the two keyed onboarding inserts and the two onboarding list pages, G019 the "+
 			"subject lock, the two id-keyed binding writes, the owner count, the two member pages, the candidate page, the "+
 			"invitation insert and revoke, the invitation read and existence check, the two invitation pages, the pending count "+

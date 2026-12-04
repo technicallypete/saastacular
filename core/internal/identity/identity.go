@@ -276,7 +276,10 @@ var (
 	// G058 callback T1 (Plan r3 §1.3 step 2 (b)/(d), §5.2): the Organization admits no enrollment for this login (403), and
 	// the forwarded invitation does not match the one the login transaction stored (409). Both are consumed refusals with
 	// nothing created, recorded as access.denied enrollment.start (never auth.sign_in).
-	ErrEnrollmentClosed   = newError("enrollment_closed", http.StatusForbidden)
+	ErrEnrollmentClosed = newError("enrollment_closed", http.StatusForbidden)
+	// OS009 (Plan §4.1.2): the Group address acceptance's bounded retries are exhausted; nothing was written and no
+	// credential is answered.
+	ErrAcceptanceBusy     = newError("acceptance_busy", http.StatusServiceUnavailable)
 	ErrInvitationMismatch = newError("invitation_mismatch", http.StatusConflict)
 	// G062 (Plan r5 §4.2, §4.5): a consumed signup-intent callback whose origin is no longer the platform root origin; a
 	// pinned tenant callback whose verified principal is not the expected user (consumed; nothing issued); a tenant

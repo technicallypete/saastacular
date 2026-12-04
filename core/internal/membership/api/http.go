@@ -32,8 +32,8 @@ import (
 	"core/internal/tenancy/access"
 )
 
-// The eighteen method/path pairs on sixteen paths (r2 addendum §7; G060 adds the Group-authority read and owner-only
-// write on /internal/v1/organization/group-authority).
+// The nineteen method/path pairs on seventeen paths (r2 addendum §7; G060 adds the Group-authority read and owner-only
+// write on /internal/v1/organization/group-authority; OS009 the Group roster read).
 const (
 	RouteListMembers           = "GET /internal/v1/members"
 	RouteSelfMember            = "GET /internal/v1/members/self"
@@ -53,9 +53,12 @@ const (
 	RouteRetirementEligibility = "GET /internal/v1/account/retirement-eligibility"
 	RouteGetGroupAuthority     = "GET /internal/v1/organization/group-authority"
 	RouteSetGroupAuthority     = "POST /internal/v1/organization/group-authority"
+	// OS009 (Req 3; Beginify G120 E4): the Group roster (read: the members of the exact Group, for its own current members
+	// only).
+	RouteGroupRoster = "GET /internal/v1/groups/{id}/roster"
 )
 
-// Paths are the sixteen served paths: every other method on them is method_not_allowed.
+// Paths are the seventeen served paths: every other method on them is method_not_allowed.
 var Paths = []string{
 	"/internal/v1/members", "/internal/v1/members/self", "/internal/v1/members/{user_id}/role",
 	"/internal/v1/members/{user_id}/remove", "/internal/v1/members/{user_id}/promote",
@@ -63,6 +66,7 @@ var Paths = []string{
 	"/internal/v1/invitations", "/internal/v1/invitations/mine", "/internal/v1/invitations/candidates",
 	"/internal/v1/invitations/{id}", "/internal/v1/invitations/{id}/revoke", "/internal/v1/invitations/{id}/accept",
 	"/internal/v1/account/retirement-eligibility", "/internal/v1/organization/group-authority",
+	"/internal/v1/groups/{id}/roster",
 }
 
 // literalOfID are the literal segments matched before the /invitations/{id} template: their other methods reach that
@@ -124,6 +128,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc(RouteRetirementEligibility, h.retirementEligibility)
 	mux.HandleFunc(RouteGetGroupAuthority, h.groupAuthority)
 	mux.HandleFunc(RouteSetGroupAuthority, h.mutation("set_group_authority", h.setGroupAuthority))
+	mux.HandleFunc(RouteGroupRoster, h.groupRoster)
 	for _, p := range Paths {
 		if !literalOfID[p] {
 			mux.HandleFunc(p, h.closed("method", errMethod))
@@ -448,6 +453,11 @@ func invitationJSON(v access.Invitation) map[string]any {
 	if v.ConsumedBy != nil {
 		out["consumed_by"] = formatID(*v.ConsumedBy)
 	}
+	// OS009 (Req 2): a Group address invitation carries recipient_kind "address" and no recipient address, user ID or
+	// consumer (the facade drops them); every other shape is unchanged and has no recipient_kind key.
+	if v.RecipientKind != "" {
+		out["recipient_kind"] = v.RecipientKind
+	}
 	return out
 }
 
@@ -611,6 +621,49 @@ func (h *Handler) invitationCandidates(w http.ResponseWriter, r *http.Request) {
 		out["next"] = formatID(*p.Next)
 	}
 	writeJSON(rec, http.StatusOK, out)
+}
+
+// groupRoster answers the Group roster (OS009 Req 3; Beginify G120 E4): the exact Group's current members for one of
+// its own current members, each row exactly {user_id, display_name, role, self}; no address, capability or management
+// flag. An unparsable Group id is not_found after the session, like the invitation id.
+func (h *Handler) groupRoster(w http.ResponseWriter, r *http.Request) {
+	rec, origin := &recorder{ResponseWriter: w}, ""
+	defer h.event(r.Context(), "group_roster", rec, &origin)
+	s, q, ok := h.read(rec, r, &origin, "after", "limit")
+	if !ok {
+		return
+	}
+	defer s.end()
+	limit, ok := page(q)
+	if !ok {
+		h.refuse(rec, errInvalidRequest, "invalid_page_size")
+		return
+	}
+	var g access.GroupID
+	if !parseID(&g, r.PathValue("id")) {
+		h.fail(rec, errNotFound)
+		return
+	}
+	p, err := h.acc.ListGroupRoster(s.ctx, s.tc, g, q["after"], limit)
+	if err != nil {
+		h.refuseErr(rec, err)
+		return
+	}
+	writeJSON(rec, http.StatusOK, rosterPageJSON(p))
+}
+
+// rosterPageJSON renders a roster page: {members: [{user_id, display_name, role, self}], next}.
+func rosterPageJSON(p access.RosterPage) map[string]any {
+	rows := make([]map[string]any, 0, len(p.Members))
+	for _, m := range p.Members {
+		rows = append(rows, map[string]any{"user_id": formatID(m.UserID), "display_name": nullable(m.DisplayName),
+			"role": m.Role, "self": m.Self})
+	}
+	out := map[string]any{"members": rows, "next": nil}
+	if p.Next != nil {
+		out["next"] = formatID(*p.Next)
+	}
+	return out
 }
 
 func (h *Handler) getInvitation(w http.ResponseWriter, r *http.Request) {

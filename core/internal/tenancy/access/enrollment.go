@@ -2,8 +2,12 @@ package access
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"math/big"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"core/internal/identity"
 	"core/internal/tenancy"
@@ -184,7 +188,10 @@ func (s *Service) enrollmentTx(ctx context.Context, op string, write bool, h ide
 // IDENTITY-shape transaction runs identity's host guard, G019's claim (app.invitation_claim_organization, refusals
 // exactly as ConsumeOrganizationInvitation) and, for an invitation of h's Organization, app.enrollment_admit(digest,
 // org, 'lift', invitation); a host change, any refusal, a claim of another Organization (not_found) or the lift RAISE
-// (enrollment_restricted) rolls back the claim with everything else (the invitation stays pending).
+// (enrollment_restricted) rolls back the claim with everything else (the invitation stays pending). OS009 (Plan §4.1.2,
+// S9; ported from G120): after the host guard one discriminator read dispatches the Organization kind to that unchanged
+// path, the Group address kind to admitGroupAddress, and anything else to not_found; only the address kind retries, at
+// most three times after a known rollback on a retryable SQLSTATE, then fails acceptance_busy with nothing written.
 func (s *Service) admitInvitation(ctx context.Context, ev identity.VerifiedAddress, h identity.EnrollmentHandle, id tenancy.InvitationID,
 	token string) (tenancy.AdmitResult, error) {
 	var out tenancy.AdmitResult
@@ -205,40 +212,194 @@ func (s *Service) admitInvitation(ctx context.Context, ev identity.VerifiedAddre
 		}
 		user = u
 		claim := &tenancy.OrganizationClaim{Issuer: ev.Issuer(), Subject: ev.Subject(), Address: ev.Address()}
-		return s.inContextTx(ctx, true, dbContext{user: user}, cleanupUnbounded, func(tx *trackedTx) *failure {
-			if fl := s.checkEnrollmentHost(ctx, tx, h); fl != nil {
-				return fl
-			}
-			c, err := tenancy.ClaimInvitationTx(ctx, tx, id, token, claim)
-			if err != nil {
-				if consumed, fl := claimFailure(ctx, tx, err); !consumed {
-					return enrollmentClaimFailure(fl)
+		for attempt := 0; ; attempt++ {
+			busy := false
+			fl := s.inContextTx(ctx, true, dbContext{user: user}, cleanupUnbounded, func(tx *trackedTx) *failure {
+				if fl := s.checkEnrollmentHost(ctx, tx, h); fl != nil {
+					return fl
 				}
-				// A consumed replay without a qualifying binding admits nothing (nothing is restored).
-				return conflict(string(tenancy.CodeInvitationNotPending))
-			}
-			if c.OrganizationID != org || c.ScopeType != tenancy.ScopeOrganization {
+				// OS009 (Plan §4.1.2, S9; ported from G120): one read of the trusted discriminator before any write; the kind is re-read in every
+				// attempt and never carried from T1.
+				kind, _, err := tenancy.InvitationIntentTx(ctx, tx, org, id)
+				if err != nil {
+					return fail(CodeUnavailable, failureReason(ctx, tx.cause))
+				}
+				switch kind {
+				case tenancy.IntentOrganization:
+					return admitOrganizationInvitation(ctx, tx, h, org, id, token, claim, &out)
+				case tenancy.IntentGroupAddress:
+					fl := admitGroupAddress(ctx, tx, h, org, id, token, claim, &out)
+					busy = fl != nil && acceptanceRolledBack(ctx, tx)
+					return fl
+				}
 				return fail(CodeNotFound, reasonTargetNotFound)
-			}
-			r, err := tenancy.AdmitEnrollmentTx(ctx, tx, h.Digest, org, tenancy.AdmitKindLift, &id)
-			if err != nil {
-				return admitFailure(ctx, tx, err)
-			}
-			if fl := admitRefusal(r.Outcome); fl != nil {
+			})
+			if !busy {
 				return fl
 			}
-			if r.Outcome == tenancy.AdmitAdmitted && r.Binding != c.BindingID {
-				return fail(CodeInternal, reasonStoreUnavailable) // the admitted binding is the claimed one
+			if attempt == len(acceptanceBackoff) {
+				return &failure{code: CodeUnavailable, field: fieldAcceptanceBusy, reason: reasonAborted}
 			}
-			out = r
-			return nil
-		})
+			if fl := acceptancePause(ctx, acceptanceBackoff[attempt]); fl != nil {
+				return fl
+			}
+		}
 	}()
 	s.finishAdmission(ctx, user, f)
 	if f != nil {
 		return tenancy.AdmitResult{}, f.err()
 	}
 	return out, nil
+}
+
+// admitOrganizationInvitation is the unchanged G058 Organization path of admitInvitation, on its transaction tx: G019's
+// claim, then app.enrollment_admit(digest, org, 'lift', invitation).
+func admitOrganizationInvitation(ctx context.Context, tx *trackedTx, h identity.EnrollmentHandle, org tenancy.OrganizationID,
+	id tenancy.InvitationID, token string, claim *tenancy.OrganizationClaim, out *tenancy.AdmitResult) *failure {
+	c, err := tenancy.ClaimInvitationTx(ctx, tx, id, token, claim)
+	if err != nil {
+		if consumed, fl := claimFailure(ctx, tx, err); !consumed {
+			return enrollmentClaimFailure(fl)
+		}
+		// A consumed replay without a qualifying binding admits nothing (nothing is restored).
+		return conflict(string(tenancy.CodeInvitationNotPending))
+	}
+	if c.OrganizationID != org || c.ScopeType != tenancy.ScopeOrganization {
+		return fail(CodeNotFound, reasonTargetNotFound)
+	}
+	r, err := tenancy.AdmitEnrollmentTx(ctx, tx, h.Digest, org, tenancy.AdmitKindLift, &id)
+	if err != nil {
+		return admitFailure(ctx, tx, err)
+	}
+	if fl := admitRefusal(r.Outcome); fl != nil {
+		return fl
+	}
+	if r.Outcome == tenancy.AdmitAdmitted && r.Binding != c.BindingID {
+		return fail(CodeInternal, reasonStoreUnavailable) // the admitted binding is the claimed one
+	}
+	*out = r
+	return nil
+}
+
+// admitGroupAddress is OS009's Group address path (ported from G120) of admitInvitation (Plan r5 §4.3, §4.4 c; errata r5 B.1): one call
+// of app.invitation_accept_group_address with the handle's credential digest and the attested evidence, nothing else.
+// Success is accepted only for joined, upgraded or already_member with the host's Organization and a Group binding
+// (admitted for a new or upgraded Group binding, already_member otherwise; the result's binding is the Organization
+// binding the entry wrote as the admission proof); both verified replay outcomes commit the status continuation and
+// answer tenancy.OutcomeInvitationReplayed; enrollment_expired and not_found are the closed refusals; the entry's RAISEs
+// map onto the enrollment closed set as G019's claim failures do (issuer_authority_lost is not_found).
+func admitGroupAddress(ctx context.Context, tx *trackedTx, h identity.EnrollmentHandle, org tenancy.OrganizationID,
+	id tenancy.InvitationID, token string, claim *tenancy.OrganizationClaim, out *tenancy.AdmitResult) *failure {
+	a, err := tenancy.AcceptGroupAddressTx(ctx, tx, tenancy.AddressAcceptance{Credential: h.Digest[:], OrganizationID: org,
+		ID: id, Token: token, Issuer: claim.Issuer, Subject: claim.Subject, Address: claim.Address})
+	if err != nil {
+		return addressAcceptFailure(ctx, tx, err)
+	}
+	switch a.Outcome {
+	case tenancy.AddressExpired:
+		return admitRefusal(tenancy.AdmitEnrollmentExpired)
+	case tenancy.AddressReplayCurrent, tenancy.AddressReplayNotCurrent:
+		if a.Outcome == tenancy.AddressReplayCurrent && a.OrganizationID != org {
+			return fail(CodeInternal, reasonStoreUnavailable)
+		}
+		*out = tenancy.AdmitResult{Outcome: tenancy.AdmitOutcome(tenancy.OutcomeInvitationReplayed)}
+		return nil
+	}
+	if a.OrganizationID != org || zero(a.GroupID) || zero(a.GroupBinding) || zero(a.OrganizationBinding) {
+		return fail(CodeInternal, reasonStoreUnavailable)
+	}
+	// UNVERIFIED: the mapping of the entry's Group-level outcome onto the admission's closed pair (joined/upgraded ->
+	// admitted, already_member -> already_member; both answer Next: SignIn at the callback) is this writer's reading of
+	// Plan r5 §4.4 c, not a stated rule.
+	o := tenancy.AdmitAdmitted
+	if a.Outcome == tenancy.ClaimAlreadyMember {
+		o = tenancy.AdmitAlreadyMember
+	}
+	*out = tenancy.AdmitResult{Outcome: o, Binding: a.OrganizationBinding}
+	return nil
+}
+
+// addressAcceptFailure maps an error of tenancy.AcceptGroupAddressTx onto the enrollment closed set: the closed
+// not_found and issuer_authority_lost are not_found (target_not_found); enrollment_restricted is the restricted conflict; malformed evidence is invalid input; a store failure
+// is unavailable with the transaction's reason; anything else is internal.
+func addressAcceptFailure(ctx context.Context, tx *trackedTx, err error) *failure {
+	switch tenancy.CodeOf(err) {
+	case tenancy.CodeInvitationNotFound, tenancy.CodeIssuerAuthorityLost:
+		return fail(CodeNotFound, reasonTargetNotFound)
+	case tenancy.CodeEnrollmentRestricted:
+		return &failure{code: CodeConflict, field: fieldEnrollmentRestricted, reason: reasonEnrollmentRestricted}
+	case tenancy.CodeInvalidID, tenancy.CodeInvalidToken, tenancy.CodeInvalidAddress:
+		return invalid(fieldEvidence)
+	case tenancy.CodeUnavailable:
+		return fail(CodeUnavailable, failureReason(ctx, tx.cause))
+	}
+	if tx.cause != nil {
+		return fail(CodeUnavailable, failureReason(ctx, tx.cause))
+	}
+	return fail(CodeInternal, reasonStoreUnavailable)
+}
+
+// G120 bounded acceptance retry (errata r5 C.2). Where the SQLSTATE is still visible (C.1/C.2 open item, read for B1):
+// tenancy.classify keeps only a closed code (55P03, class 55, becomes internal; 40P01 and 40001, class 40, become
+// unavailable), so above the tenancy store the PostgreSQL code survives only as the first driver error the facade's
+// trackedTx recorded (tx.cause, a *pgconn.PgError). acceptanceRolledBack reads it there, in the address branch, on the
+// same transaction and before inTx's deferred rollback; nothing below the facade is changed for it.
+//
+// fieldAcceptanceBusy is the unavailable failure's field after exhaustion; admissionStatus answers it as the closed
+// status acceptance_busy (the identity adapter discards error types, so the busy result travels as an outcome value).
+const fieldAcceptanceBusy = "acceptance_busy"
+
+// The full-jitter pauses before the three retries (four attempts in all); each retry is a complete new T2 transaction
+// from context set-up on the same credential. Against the entry's 500 ms lock_timeout the worst case adds about 2.2 s.
+const (
+	acceptancePause1 = 25 * time.Millisecond
+	acceptancePause2 = 50 * time.Millisecond
+	acceptancePause3 = 100 * time.Millisecond
+)
+
+var acceptanceBackoff = [...]time.Duration{acceptancePause1, acceptancePause2, acceptancePause3}
+
+// retryableAcceptanceCodes are the only retryable SQLSTATEs: lock not available (NOWAIT or lock_timeout), deadlock
+// detected, serialization failure.
+var retryableAcceptanceCodes = map[string]bool{"55P03": true, "40P01": true, "40001": true}
+
+// acceptanceRolledBack reports whether the address entry's failure on tx is retryable: the failing statement returned one
+// of the retryable SQLSTATEs (tx.cause) AND the explicit ROLLBACK of tx returned without error, so the transaction is
+// known rolled back with nothing persisted. A COMMIT failure never reaches here (inTx classifies it after fn), a
+// connection error carries no such SQLSTATE, and a failed ROLLBACK answers false: none of them is retried. inTx's deferred
+// rollback is then a no-op.
+func acceptanceRolledBack(ctx context.Context, tx *trackedTx) bool {
+	var pg *pgconn.PgError
+	if !errors.As(tx.cause, &pg) || !retryableAcceptanceCodes[pg.Code] {
+		return false
+	}
+	return tx.Tx.Rollback(context.WithoutCancel(ctx)) == nil
+}
+
+// acceptancePause sleeps a uniformly random duration in [0, d] (full jitter); a canceled or expired request ends the
+// retry as the unavailable failure with the context's reason.
+func acceptancePause(ctx context.Context, d time.Duration) *failure {
+	t := time.NewTimer(acceptanceJitter(d))
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return fail(CodeUnavailable, failureReason(ctx, ctx.Err()))
+	case <-t.C:
+		return nil
+	}
+}
+
+// acceptanceJitter draws a uniform duration in [0, d] from crypto/rand (the access package's allowed randomness source;
+// math/rand is outside its import allow-list). A failed draw answers the full pause d, never a shorter one.
+func acceptanceJitter(d time.Duration) time.Duration {
+	if d <= 0 {
+		return 0
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(d)+1))
+	if err != nil {
+		return d
+	}
+	return time.Duration(n.Int64())
 }
 
 // AdmitInvitationAtCallback is the callback-time invitation admission (admitInvitation) with its access-owned result.
@@ -357,7 +518,13 @@ const (
 type EnrollmentStatus struct {
 	Status  string
 	Request *EnrollmentRequestView
+	// OS009 (Plan §4, S8): the Group address invitation continuation, present only when the credential carries one.
+	Invitation *EnrollmentInvitationStatus
 }
+
+// EnrollmentInvitationStatus is the closed projection of that continuation: outcome is always accepted; access is
+// current or not_current (the Group binding still held at or above the offered role), never gated by expiry.
+type EnrollmentInvitationStatus struct{ Outcome, Access string }
 
 // requestOutcomeFailure maps a refusal row of app.enrollment_request onto its failure: recipient_ineligible,
 // enrollment_closed and not_found as the admission's (recorded), enrollment_expired as unauthenticated session_invalid
@@ -444,6 +611,12 @@ func (s *Service) EnrollmentStatus(ctx context.Context, h identity.EnrollmentHan
 		}
 		if st.AdmittedBinding != nil {
 			out.Status = EnrollmentStatusAdmitted
+		}
+		if st.Invitation != nil {
+			out.Invitation = &EnrollmentInvitationStatus{Outcome: "accepted", Access: "not_current"}
+			if st.Invitation.Current {
+				out.Invitation.Access = "current"
+			}
 		}
 		return nil
 	})
@@ -744,6 +917,9 @@ func admissionStatus(err error) string {
 		return ""
 	}
 	switch {
+	case e.Code == CodeUnavailable && e.Field == fieldAcceptanceBusy:
+		// OS009 (Plan §4.1.2): bounded-retry exhaustion, nothing written; a status with a nil error.
+		return identity.AdmitAcceptanceBusy
 	case e.Code == CodeNotFound:
 		return identity.AdmitNotFound
 	case e.Code == CodeUnauthenticated && e.Field == fieldEnrollmentExpired:

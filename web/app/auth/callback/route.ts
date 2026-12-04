@@ -135,6 +135,9 @@ async function completed(
   if (result.error === "host_changed") return seeOther("/sign-in?status=host_changed");
   if (result.error === "enrollment_closed") return seeOther("/join?status=closed");
   if (result.error === "invitation_mismatch") return seeOther("/join?status=invitation_mismatch");
+  // OS009 (Plan §4.1.2): core wrote nothing and issued no credential, so this sets neither the session nor the
+  // enrollment cookie; the caller's clearedJoin drops the one-use join cookie and /join shows the retry notice.
+  if (result.error === "acceptance_busy") return seeOther("/join?status=acceptance_busy");
   return seeOther(`/sign-in?status=${SIGN_IN_STATUS[result.error] ?? "failed"}`);
 }
 

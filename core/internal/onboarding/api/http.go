@@ -369,10 +369,12 @@ func (h *Handler) refuseErr(w http.ResponseWriter, err error) {
 
 // groupJSON renders a Group with its onboarding state and the G060 display hints (Plan r0 §4.2, D-9): self_role (the
 // caller's own Group role or null), can_manage and management_source ("group_role", "organization_override" or null).
-// The hints authorize nothing; an override is never a self membership.
+// OS009: can_invite_organization_members (the Organization member picker, Req 1) and can_invite_by_address (the Group
+// address invitation, Req 2). The hints authorize nothing; an override is never a self membership.
 func groupJSON(g access.GroupOnboarding) map[string]any {
 	out := map[string]any{"id": g.Group.ID.String(), "name": g.Group.Name, "slug": g.Group.Slug, "business_profile_id": nil,
-		"complete": g.Complete, "self_role": nil, "can_manage": g.CanManage, "management_source": nil}
+		"complete": g.Complete, "self_role": nil, "can_manage": g.CanManage, "management_source": nil,
+		"can_invite_organization_members": g.CanInviteOrganizationMembers, "can_invite_by_address": g.CanInviteByAddress}
 	if g.BusinessProfileID != nil {
 		out["business_profile_id"] = g.BusinessProfileID.String()
 	}

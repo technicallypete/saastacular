@@ -235,7 +235,7 @@ func ffSetup(t *testing.T) *ffEnv {
 	var out bytes.Buffer
 	err = r.Up(ctx, &out)
 	_ = r.Close()
-	if err != nil || !strings.HasSuffix(out.String(), "current_version\t25\n") { // OS008: tip 25
+	if err != nil || !strings.HasSuffix(out.String(), "current_version\t27\n") { // OS009: tip 27
 		t.Fatalf("migrate up: %v %q", err, out.String())
 	}
 	e := &ffEnv{ctx: ctx, logs: &ffLog{}}

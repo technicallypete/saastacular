@@ -228,7 +228,9 @@ func TestOnboardingHTTP(t *testing.T) {
 
 	// G060 (Plan r0 §4.2, r1 C7): a Group row is exactly id, name, slug, business_profile_id, complete, self_role,
 	// can_manage and management_source; the four nonmember/member by override cases render truthfully, and an override
-	// is never a self membership.
+	// is never a self membership. OS009: the row also carries can_invite_organization_members and can_invite_by_address,
+	// rendered from the facade's hints as booleans (eight cases: the five G060 shapes, the Organization admin by override,
+	// the Group-only manager and the Organization admin who owns the Group).
 	gID, _ := tenancy.ParseGroupID(gid)
 	for _, c := range []struct {
 		name   string
@@ -236,16 +238,26 @@ func TestOnboardingHTTP(t *testing.T) {
 		self   any
 		manage bool
 		source any
+		pick   bool
+		addr   bool
 	}{
-		{"nonmember, override off", access.GroupOnboarding{Group: tenancy.Group{ID: gID, Name: "G", Slug: "g"}}, nil, false, nil},
+		{"organization admin, nonmember, override on", access.GroupOnboarding{Group: tenancy.Group{ID: gID, Name: "G", Slug: "g"},
+			CanManage: true, ManagementSource: "organization_override", CanInviteOrganizationMembers: true}, nil, true,
+			"organization_override", true, false},
+		{"Group-only manager", access.GroupOnboarding{Group: tenancy.Group{ID: gID, Name: "G", Slug: "g"}, SelfRole: tenancy.GroupOwner,
+			CanManage: true, ManagementSource: "group_role", CanInviteByAddress: true}, "group_owner", true, "group_role", false, true},
+		{"organization admin, Group owner", access.GroupOnboarding{Group: tenancy.Group{ID: gID, Name: "G", Slug: "g"},
+			SelfRole: tenancy.GroupOwner, CanManage: true, ManagementSource: "group_role", CanInviteOrganizationMembers: true,
+			CanInviteByAddress: true}, "group_owner", true, "group_role", true, true},
+		{"nonmember, override off", access.GroupOnboarding{Group: tenancy.Group{ID: gID, Name: "G", Slug: "g"}}, nil, false, nil, false, false},
 		{"nonmember, override on", access.GroupOnboarding{Group: tenancy.Group{ID: gID, Name: "G", Slug: "g"}, CanManage: true,
-			ManagementSource: "organization_override"}, nil, true, "organization_override"},
+			ManagementSource: "organization_override"}, nil, true, "organization_override", false, false},
 		{"member, override off", access.GroupOnboarding{Group: tenancy.Group{ID: gID, Name: "G", Slug: "g"},
-			SelfRole: tenancy.GroupMember}, "group_member", false, nil},
+			SelfRole: tenancy.GroupMember}, "group_member", false, nil, false, false},
 		{"member, override on", access.GroupOnboarding{Group: tenancy.Group{ID: gID, Name: "G", Slug: "g"}, SelfRole: tenancy.GroupMember,
-			CanManage: true, ManagementSource: "organization_override"}, "group_member", true, "organization_override"},
+			CanManage: true, ManagementSource: "organization_override"}, "group_member", true, "organization_override", false, false},
 		{"group admin", access.GroupOnboarding{Group: tenancy.Group{ID: gID, Name: "G", Slug: "g"}, SelfRole: tenancy.GroupAdmin,
-			CanManage: true, ManagementSource: "group_role"}, "group_admin", true, "group_role"},
+			CanManage: true, ManagementSource: "group_role"}, "group_admin", true, "group_role", false, false},
 	} {
 		out := groupJSON(c.in)
 		keys := make([]string, 0, len(out))
@@ -253,12 +265,16 @@ func TestOnboardingHTTP(t *testing.T) {
 			keys = append(keys, k)
 		}
 		slices.Sort(keys)
-		if strings.Join(keys, ",") != "business_profile_id,can_manage,complete,id,management_source,name,self_role,slug" {
+		if strings.Join(keys, ",") != "business_profile_id,can_invite_by_address,can_invite_organization_members,can_manage,complete,id,management_source,name,self_role,slug" {
 			t.Errorf("%s: group keys %v", c.name, keys)
 		}
 		if out["self_role"] != c.self || out["can_manage"] != c.manage || out["management_source"] != c.source {
 			t.Errorf("%s: hints self_role=%v can_manage=%v management_source=%v", c.name, out["self_role"], out["can_manage"],
 				out["management_source"])
+		}
+		if out["can_invite_organization_members"] != c.pick || out["can_invite_by_address"] != c.addr {
+			t.Errorf("%s: hints can_invite_organization_members=%v can_invite_by_address=%v, want %v and %v", c.name,
+				out["can_invite_organization_members"], out["can_invite_by_address"], c.pick, c.addr)
 		}
 	}
 }

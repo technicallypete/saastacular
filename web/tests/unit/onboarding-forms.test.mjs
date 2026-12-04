@@ -58,8 +58,20 @@ const ENV = {
   CORE_INTERNAL_URL: CORE,
 };
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-// G060 (Plan r0 §4.2): the caller's own Group-owner hints, as core answers its creator.
-const GROUP = { id: ID(1), name: "Field <Team>", slug: "field-team", business_profile_id: null, complete: false, self_role: "group_owner", can_manage: true, management_source: "group_role" };
+// G060 (Plan r0 §4.2): the caller's own Group-owner hints, as core answers its creator. OS009 (Plan r3 §4.1): with the
+// two invite hints (the owner's own address authority).
+const GROUP = {
+  id: ID(1),
+  name: "Field <Team>",
+  slug: "field-team",
+  business_profile_id: null,
+  complete: false,
+  self_role: "group_owner",
+  can_manage: true,
+  management_source: "group_role",
+  can_invite_organization_members: false,
+  can_invite_by_address: true,
+};
 const DONE = { ...GROUP, business_profile_id: ID(9), complete: true };
 const ASTRAL = "\u{1F600}";
 

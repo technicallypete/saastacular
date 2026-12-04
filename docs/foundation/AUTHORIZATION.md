@@ -303,6 +303,15 @@ Organization admin keeps ordinary management of the Organization's Groups but ne
 | `ConsumeOrganizationInvitation(ev, id, token)` | verified-address evidence; owner-role pool only (public admission is the enrollment model's) | one `invitation_claim_organization` call |
 | `RetirementEligibility(credential, origin)` | the session subject, IDENTITY-shape context | — |
 
+- **Group address acceptance.** Group address invitation acceptance runs only at the identity callback, in the
+  recipient's IDENTITY transaction, through `app.invitation_accept_group_address`. The entry re-checks the token digest,
+  the intended address, the verified principal (issuer and subject), the recipient's own live enrollment credential, the
+  issuer's current Group authority and any unlifted enrollment restriction. In one transaction it writes at most one
+  Organization binding (only when none exists), one Group binding (insert or upgrade), the consumption, and the
+  credential proof or replay continuation. Login start grants nothing. An explicit invitation start with a live session
+  only bypasses `already_authenticated`. The callback bypass requires the stored and forwarded intent to be of kind
+  `group_address`, the current host, and subject continuity. A busy entry is retried three times (25/50/100 ms) and then
+  answers `acceptance_busy` with nothing written.
 - **Failures.** `last_owner`, `dependent_bindings`, `recipient_ineligible` and `issuer_authority_lost` are `conflict`
   with that `Field`; `owner_authority`, `self_escalation` and (version 17) `owner_subject` are `forbidden`; a gone or invisible binding or invitation is `not_found`; an
   Organization departure or removal outside an Organization-only context is `invalid_input` (`context`). Every class-40

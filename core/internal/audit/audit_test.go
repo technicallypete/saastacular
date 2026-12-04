@@ -26,6 +26,42 @@ func readFile(t *testing.T, path string) string {
 	return string(b)
 }
 
+// mig27Operations returns the operation list 00027 (OS009) declares in its up section: the PL/pgSQL ops87 text literal
+// (doubled quotes) plus the names its ops88 assignment appends. The up section ends at "-- +goose Down", so the Down
+// section's own ops87 copy and its 87-operation restore are never read. It also requires the up-section constraint to
+// be built from ops88, so a list that never reaches the constraint fails here.
+func mig27Operations(t *testing.T, sql string) []string {
+	t.Helper()
+	down := strings.Index(sql, "-- +goose Down")
+	if down < 0 {
+		t.Fatal("00027: no -- +goose Down marker")
+	}
+	up := sql[:down]
+	const constraint = `ADD CONSTRAINT events_operation_valid CHECK (operation IS NULL OR operation IN (%s))', ops88)`
+	if strings.Count(up, constraint) != 1 {
+		t.Fatalf("00027 up section: want exactly one %q", constraint)
+	}
+	stmt := func(marker string) string {
+		i := strings.Index(up, marker)
+		if i < 0 {
+			t.Fatalf("00027 up section: %q not found", marker)
+		}
+		j := strings.Index(up[i:], ";")
+		if j < 0 {
+			t.Fatalf("00027 up section: %q is not terminated", marker)
+		}
+		return up[i : i+j]
+	}
+	quoted := regexp.MustCompile(`''([a-z_.]+)''`)
+	var out []string
+	for _, s := range []string{stmt("ops87 text :="), stmt("ops88 := ops87 ||")} {
+		for _, m := range quoted.FindAllStringSubmatch(s, -1) {
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
 // sqlList returns the quoted literals of the IN (...) list following marker in sql.
 func sqlList(t *testing.T, sql, marker string) []string {
 	t.Helper()
@@ -121,6 +157,10 @@ func TestCatalogParity(t *testing.T) {
 	// (the two reasons are trigger-owned organization.policy_changed rows); its up section is read first, so the reason
 	// list is the version-25 one. The other catalog lists keep their 00024 source.
 	mig25 := readFile(t, "../../migrations/00025_friendly_address.sql")
+	// 00027 (OS009) redeclares only the operation constraint (+ membership.roster, 88), built in PL/pgSQL from its ops87
+	// literal and the ops88 assignment; mig27Operations reads them from the up section only. 00026 touches no audit list,
+	// and the other catalog lists keep their 00024/00025 sources.
+	mig27 := readFile(t, "../../migrations/00027_group_address_invitations.sql")
 	all := append(slices.Clone(TriggerActions), CoreActions...)
 	if len(TriggerActions) != 47 || len(CoreActions) != 7 || len(all) != 54 || len(ResourceTypes) != 14 {
 		t.Fatalf("catalog: %d trigger + %d core actions, %d resource types, want 47 + 7 = 54 and 14", len(TriggerActions), len(CoreActions),
@@ -129,7 +169,7 @@ func TestCatalogParity(t *testing.T) {
 	for name, c := range map[string]struct{ goList, migList []string }{
 		"actions":        {sorted(all), sortedStrings(sqlList(t, mig24, "ADD CONSTRAINT events_action_valid"))},
 		"reasons":        {sorted(Reasons), sortedStrings(sqlList(t, mig25, "ADD CONSTRAINT events_reason_valid"))},
-		"operations":     {sorted(Operations), sortedStrings(sqlList(t, mig24, "ADD CONSTRAINT events_operation_valid"))},
+		"operations":     {sorted(Operations), sortedStrings(mig27Operations(t, mig27))},
 		"outcomes":       {sorted(Outcomes), sortedStrings(sqlList(t, mig, "CONSTRAINT events_outcome_valid"))},
 		"resource types": {sorted(ResourceTypes), sortedStrings(sqlList(t, mig24, "ADD CONSTRAINT events_resource_type_valid"))},
 		"trigger-owned":  {sorted(TriggerActions), sortedStrings(sqlList(t, mig24, "trig := NEW.action"))},
@@ -191,6 +231,15 @@ func TestCatalogParity(t *testing.T) {
 			t.Errorf("00025 trigger-owned list %v, want the version-24 list %v", v25, v24)
 		}
 	}
+	// The 00027 operation list is the reviewed version-24 source (00025 and 00026 leave it alone) plus exactly
+	// membership.roster.
+	{
+		prev, v27 := sortedStrings(sqlList(t, mig24, "ADD CONSTRAINT events_operation_valid")), sortedStrings(mig27Operations(t, mig27))
+		plus := []string{string(OpMembershipRoster)}
+		if want := sortedStrings(append(slices.Clone(prev), plus...)); !slices.Equal(v27, want) {
+			t.Errorf("00027 operation list %v, want the version-24 list plus exactly %v", v27, plus)
+		}
+	}
 	// The 00020 lists were the reviewed version-19 sources (actions and trigger-owned 00019, reasons and operations 00018,
 	// resource types 00016) plus exactly the label values; no value is dropped or reordered away.
 	labelActions := []string{string(LabelCreated), string(LabelUpdated), string(LabelDeleted), string(LabelAssigned), string(LabelUnassigned)}
@@ -231,8 +280,9 @@ func TestCatalogParity(t *testing.T) {
 	// G075: +1 reason (role_label_changed), +2 operations (profile.groups.list, profile.group_label.update).
 	// OS008: +2 reasons (friendly_address_enabled, friendly_address_disabled), no operation (the shortcut reuses
 	// organization.get_policy and organization.set_policy).
-	if len(Reasons) != 87 || len(Operations) != 87 {
-		t.Errorf("%d reasons, %d operations: want 87 and 87", len(Reasons), len(Operations))
+	// OS009 (00027): membership.roster is the 88th operation; the reasons are unchanged.
+	if len(Reasons) != 87 || len(Operations) != 88 {
+		t.Errorf("%d reasons, %d operations: want 87 and 88", len(Reasons), len(Operations))
 	}
 	// The 00017 lists stay the reviewed version-17 sources the 00018 lists extend (no value dropped).
 	for _, l := range []struct {

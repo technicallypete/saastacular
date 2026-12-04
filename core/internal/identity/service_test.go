@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -88,6 +89,81 @@ FROM app.login_transactions`, state, out.Binding).Scan(&hashed, &leaks, &ttlOK, 
 	if _, err := h.svc.Login(ctx, identity.LoginInput{Origin: originA, Credential: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}); err != nil {
 		t.Fatalf("dead credential: %v", err)
 	}
+
+	// OS009 (D11/S13, N1 option b; Plan AC2 M-6, M-7, M-7a, M-7d): an enrollment-intent start carrying an explicit
+	// invitation id is the one exception to already_authenticated. Nothing reads the invitation at start (this harness
+	// has no Admitter and the identity store holds no invitation reader), so an unknown id starts exactly like any other.
+	// Starting grants no authorization, admission or session.
+	liveCred := h.mustSignIn(originA, grant("user_01OS9START", "session_os9start")).Credential
+	invRef := func(t *testing.T) (*identity.InvitationRef, string) {
+		t.Helper()
+		var r identity.InvitationRef
+		if _, err := rand.Read(r[:]); err != nil {
+			t.Fatal(err)
+		}
+		return &r, fmt.Sprintf("%x-%x-%x-%x-%x", r[0:4], r[4:6], r[6:8], r[8:10], r[10:16])
+	}
+	txns := func() int { return count(t, `SELECT count(*)::int FROM app.login_transactions`) }
+	t.Run("no_invitation_with_live_session_already_authenticated", func(t *testing.T) {
+		n := txns()
+		if _, err := h.svc.Login(ctx, identity.LoginInput{Origin: originA, Credential: liveCred, EnrollmentIntent: true}); err != identity.ErrAlreadyAuthenticated {
+			t.Fatalf("enrollment intent without an invitation, live session: %v", err)
+		}
+		if txns() != n {
+			t.Fatal("an already_authenticated start stored a transaction")
+		}
+	})
+	for _, name := range []string{"invitation_start_with_live_session_starts", "unknown_invitation_id_with_live_session_starts"} {
+		t.Run(name, func(t *testing.T) {
+			ref, id := invRef(t)
+			out, err := h.svc.Login(ctx, identity.LoginInput{Origin: originA, Credential: liveCred, EnrollmentIntent: true, Invitation: ref})
+			if err != nil || out.AuthorizationURL == "" {
+				t.Fatalf("explicit invitation start with a live session: %+v %v", out, err)
+			}
+			// UNVERIFIED: the stored column is app.login_transactions.invitation_id (enroll.go names txn.invitation_id).
+			if n := count(t, `SELECT count(*)::int FROM app.login_transactions WHERE invitation_id::text = $1`, id); n != 1 {
+				t.Fatalf("stored transactions with the invitation intent: %d, want 1", n)
+			}
+		})
+	}
+	t.Run("invitation_start_unknown_origin_refused", func(t *testing.T) {
+		ref, _ := invRef(t)
+		n := txns()
+		if _, err := h.svc.Login(ctx, identity.LoginInput{Origin: "https://attacker.localhost:543", Credential: liveCred, EnrollmentIntent: true,
+			Invitation: ref}); err != identity.ErrOriginRejected {
+			t.Fatalf("explicit invitation start on an unknown origin: %v", err)
+		}
+		if txns() != n {
+			t.Fatal("a refused start stored a transaction")
+		}
+	})
+	t.Run("invitation_start_response_is_closed", func(t *testing.T) {
+		ref, id := invRef(t)
+		out, err := h.svc.Login(ctx, identity.LoginInput{Origin: originA, Credential: liveCred, EnrollmentIntent: true, Invitation: ref})
+		if err != nil || len(out.Binding) != 43 || out.BindingMaxAge != 600 {
+			t.Fatalf("start output %+v %v", out, err)
+		}
+		u, _ := url.Parse(out.AuthorizationURL)
+		hexID := fmt.Sprintf("%x", ref[:])
+		if u.Query().Get("redirect_uri") != originA+"/auth/callback" || slices.ContainsFunc([]string{out.AuthorizationURL, out.Binding},
+			func(s string) bool { return strings.Contains(s, id) || strings.Contains(s, hexID) }) {
+			t.Fatalf("the start response names the invitation or another redirect: %q", out.AuthorizationURL)
+		}
+	})
+	t.Run("invitation_start_grants_nothing", func(t *testing.T) {
+		const grants = `SELECT ((SELECT count(*) FROM app.role_bindings) + (SELECT count(*) FROM app.enrollment_sessions))::int`
+		before := count(t, grants)
+		ref, _ := invRef(t)
+		if _, err := h.svc.Login(ctx, identity.LoginInput{Origin: originA, Credential: liveCred, EnrollmentIntent: true, Invitation: ref}); err != nil {
+			t.Fatalf("explicit invitation start: %v", err)
+		}
+		if after := count(t, grants); after != before {
+			t.Fatalf("the start wrote bindings or enrollment credentials: %d -> %d", before, after)
+		}
+		if _, err := h.svc.Session(ctx, liveCred, originA); err != nil {
+			t.Fatalf("the live session must survive the start unchanged: %v", err)
+		}
+	})
 
 	// Unconfigured: provider operations are identity_unconfigured; session resolution still works.
 	off := newHarness(t, unconfigured())

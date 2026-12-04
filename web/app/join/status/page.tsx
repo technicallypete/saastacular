@@ -50,7 +50,24 @@ export default async function JoinStatusPage({ searchParams }: { searchParams: S
       );
   } else {
     const view = await enrollmentStatus(lookupContext(req.ctx), credential, req.origin);
-    if (view.ok) {
+    const invitation = view.ok ? view.value.invitation : undefined;
+    if (invitation !== undefined) {
+      // OS009 (Plan §4.1, §4.2): a credential carrying a Group invitation's status continuation (the verified replay)
+      // states core's committed outcome, whatever the applicant status (normally none with member true). With current
+      // access the next step is the ordinary sign-in, whose guards decide; otherwise no Group step is offered. Nothing
+      // names the Group, a role, the issuer or an address.
+      body =
+        invitation.access === "current" ? (
+          <div data-testid="join-state-invitation-accepted">
+            <StatusMessage message="Your invitation was accepted. Sign in to continue." className="mt-10" />
+            <SignInAgain />
+          </div>
+        ) : (
+          <div data-testid="join-state-invitation-not-current">
+            <StatusMessage message="Your invitation was accepted, but your access to that Group is no longer current. Ask an administrator." className="mt-10" />
+          </div>
+        );
+    } else if (view.ok) {
       const pub = view.value.status === "none" ? await publicEnrollment(lookupContext(req.ctx), req.origin) : undefined;
       body = <StatusCard view={view.value} mode={pub?.ok ? pub.value.mode : undefined} />;
     } else if (view.error === "unauthenticated") {

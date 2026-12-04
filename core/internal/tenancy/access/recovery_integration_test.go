@@ -97,7 +97,7 @@ func setupRecovery(t *testing.T, ids *recIDs) *objEnv {
 		t.Fatalf("open migrator: %v", err)
 	}
 	var out bytes.Buffer
-	if err := r.Up(ctx, &out); err != nil || !strings.HasSuffix(out.String(), "current_version\t25\n") { // OS008: tip 25
+	if err := r.Up(ctx, &out); err != nil || !strings.HasSuffix(out.String(), "current_version\t27\n") { // OS009: tip 27
 		t.Fatalf("migrate up: %v %q", err, out.String())
 	}
 	_ = r.Close()

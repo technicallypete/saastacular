@@ -74,7 +74,7 @@ var (
 		"type BrandingLogo", "type BrandingUpdate", "type BrandingView", "type BusinessContext", "type BusinessProfileID",
 		"type BusinessProfileSummary", "type Candidate", "type CandidatePage", "type Capability", "type Code",
 		"type ConnectionContext", "type DeleteOutcome", "type DeleteResult", "type DomainClaim", "type DomainView",
-		"type EnrollmentAdmission", "type EnrollmentPublic", "type EnrollmentRequestPage", "type EnrollmentRequestView", "type EnrollmentStatus", "type Error", "type Facts",
+		"type EnrollmentAdmission", "type EnrollmentInvitationStatus", "type EnrollmentPublic", "type EnrollmentRequestPage", "type EnrollmentRequestView", "type EnrollmentStatus", "type Error", "type Facts",
 		"type FriendlyAddressView", // OS008 (Plan r3 §4.1): the address shortcut state of the active Organization
 		"type GroupAuthorityView", "type GroupID",
 		// G075 (Plan r2 §3.4): the Group member card and the card list.
@@ -87,6 +87,7 @@ var (
 		"type ObjectInfo", "type OnboardingGroupPage", "type ProfilePage", "type PublicBrandingView", "type PublicLogo",
 		"type PutObjectRequest", "type Reason", "type Recipient", "type ResolveRequest", "type RetirementBlockers",
 		"type RetirementProgress",
+		"type RosterMember", "type RosterPage", // OS009 (Req 3): the Group roster row and page
 		"type Scope", "type ScopeRef", "type SelectableGroup", "type SelfMember", "type Service",
 		"type SignedGetURLRequest", "type SignedURL", "type Target", "type TargetKind", "type TenantContext",
 		"type ToolRequirement",
@@ -107,7 +108,9 @@ var (
 		"Service.GetGroup",
 		"Service.GetGroupAuthority", "Service.GetGroupOnboarding", "Service.GetInvitation", "Service.GetObject", "Service.GetOrganization",
 		"Service.GetOrganizationPolicy", "Service.GetOwnAccountProfile", "Service.IssueInvitation", "Service.LeaveScope", "Service.ListBusinessProfiles",
-		"Service.ListDomains", "Service.ListEnrollmentRequests", "Service.ListGroupMemberCards", "Service.ListGroups", "Service.ListInvitationCandidates", "Service.ListInvitations",
+		"Service.ListDomains", "Service.ListEnrollmentRequests", "Service.ListGroupMemberCards",
+		"Service.ListGroupRoster", // OS009 (Req 3): the Group roster read
+		"Service.ListGroups", "Service.ListInvitationCandidates", "Service.ListInvitations",
 		"Service.ListLabelAssignments", "Service.ListLabelDefinitions",
 		"Service.ListMCPConnections", "Service.ListMembers", "Service.ListMyInvitations", "Service.ListSelectableGroups",
 		"Service.ObjectMetadata", "Service.PromoteToOwner", "Service.PublicBranding", "Service.PublicBrandingLogo", "Service.PublicEnrollment",
@@ -728,9 +731,56 @@ func TestRLSBoundary(t *testing.T) {
 					strings.Count(code, "DROP FUNCTION app.friendly_address_target(text);") == 1 &&
 					strings.Count(code, "DROP FUNCTION audit.capture_organization_friendly_address();") == 1 &&
 					!regexp.MustCompile(`(?i)\bALTER\s+FUNCTION\b|\bOWNER\s+TO\b`).MatchString(code)
+				// OS009: 00026 declares exactly two DEFINER bodies: the policy reader's rls_group_invitation_candidates
+				// replaced in place under its name, owner and ACL on up (the Organization-member picker gate) and restored on
+				// down. CREATE OR REPLACE keeps the 00023 ACL, so it revokes, grants and drops nothing and re-owns nothing.
+				os009Privacy := e.Name() == "00026_invite_directory_privacy.sql" && strings.Count(code, "SECURITY DEFINER") == 2 &&
+					strings.Count(code, "CREATE OR REPLACE FUNCTION app.rls_group_invitation_candidates(p_group uuid, p_after uuid, p_limit integer)\n"+
+						"  RETURNS TABLE (user_id uuid, display_name text)\n"+
+						"  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$") == 2 &&
+					len(regexp.MustCompile(`(?i)\bCREATE\s+(OR\s+REPLACE\s+)?FUNCTION\b`).FindAllString(code, -1)) == 2 &&
+					!regexp.MustCompile(`(?i)\bREVOKE\b[^;]*\bFUNCTION\b|\bGRANT\s+EXECUTE\b|\bDROP\s+FUNCTION\b`).MatchString(code) &&
+					!regexp.MustCompile(`(?i)\bALTER\s+FUNCTION\b|\bOWNER\s+TO\b`).MatchString(code)
+				// OS009: 00027 declares exactly four DEFINER bodies, all created on up and dropped on down: the policy
+				// reader's rls_invitation_intent, rls_invitation_recovery and rls_group_roster and the IDENTITY-transaction
+				// entry invitation_accept_group_address, each with a pinned search_path, PUBLIC revoked and EXECUTE for the
+				// runtime and owner logins only. It declares no other function and alters or re-owns none.
+				os009Address := e.Name() == "00027_group_address_invitations.sql" && strings.Count(code, "SECURITY DEFINER") == 4 &&
+					strings.Count(code, "CREATE FUNCTION app.rls_invitation_intent(p_id uuid, p_org uuid)\n"+
+						"RETURNS TABLE (kind text, pending boolean)\n"+
+						"LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp\nAS $f$") == 1 &&
+					strings.Count(code, "CREATE FUNCTION app.rls_invitation_recovery(p_id uuid, p_org uuid)\n"+
+						"RETURNS TABLE (recoverable boolean, \"current\" boolean)\n"+
+						"LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp\nAS $f$") == 1 &&
+					strings.Count(code, "CREATE FUNCTION app.invitation_accept_group_address(p_hash bytea, p_org uuid, p_id uuid, p_digest bytea, p_issuer text,\n"+
+						"  p_subject text, p_address text)\n"+
+						"RETURNS TABLE (outcome text, organization_id uuid, group_id uuid, role text, organization_binding_id uuid,\n"+
+						"  group_binding_id uuid)\n"+
+						"LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '500ms'\nAS $f$") == 1 &&
+					strings.Count(code, "CREATE FUNCTION app.rls_group_roster(p_group uuid, p_after uuid, p_limit integer)\n"+
+						"RETURNS TABLE (user_id uuid, display_name text, role text)\n"+
+						"LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp\nAS $f$") == 1 &&
+					len(regexp.MustCompile(`(?i)\bCREATE\s+(OR\s+REPLACE\s+)?FUNCTION\b`).FindAllString(code, -1)) == 4 &&
+					len(regexp.MustCompile(`(?i)\bCREATE\s+FUNCTION\b[^$]*SECURITY\s+DEFINER`).FindAllString(code, -1)) == 4 &&
+					strings.Count(code, "REVOKE ALL ON FUNCTION app.rls_invitation_intent(uuid, uuid) FROM PUBLIC;") == 1 &&
+					strings.Count(code, "REVOKE ALL ON FUNCTION app.rls_invitation_recovery(uuid, uuid) FROM PUBLIC;") == 1 &&
+					strings.Count(code, "REVOKE ALL ON FUNCTION app.invitation_accept_group_address(bytea, uuid, uuid, bytea, text, text, text) FROM PUBLIC;") == 1 &&
+					strings.Count(code, "REVOKE ALL ON FUNCTION app.rls_group_roster(uuid, uuid, integer) FROM PUBLIC;") == 1 &&
+					len(regexp.MustCompile(`(?is)\bGRANT\s+EXECUTE\b`).FindAllString(code, -1)) == 4 &&
+					strings.Count(code, "EXECUTE format('GRANT EXECUTE ON FUNCTION app.rls_invitation_intent(uuid, uuid) TO %I, %I', rt, ow);") == 1 &&
+					strings.Count(code, "EXECUTE format('GRANT EXECUTE ON FUNCTION app.rls_invitation_recovery(uuid, uuid) TO %I, %I', rt, ow);") == 1 &&
+					strings.Count(code, "EXECUTE format('GRANT EXECUTE ON FUNCTION app.invitation_accept_group_address(bytea, uuid, uuid, bytea, text, text, text) '\n"+
+						"    || 'TO %I, %I', rt, ow);") == 1 &&
+					strings.Count(code, "EXECUTE format('GRANT EXECUTE ON FUNCTION app.rls_group_roster(uuid, uuid, integer) TO %I, %I', rt, ow);") == 1 &&
+					len(regexp.MustCompile(`(?i)\bDROP\s+FUNCTION\b`).FindAllString(code, -1)) == 4 &&
+					strings.Count(code, "DROP FUNCTION app.invitation_accept_group_address(bytea, uuid, uuid, bytea, text, text, text);") == 1 &&
+					strings.Count(code, "DROP FUNCTION app.rls_invitation_recovery(uuid, uuid);") == 1 &&
+					strings.Count(code, "DROP FUNCTION app.rls_invitation_intent(uuid, uuid);") == 1 &&
+					strings.Count(code, "DROP FUNCTION app.rls_group_roster(uuid, uuid, integer);") == 1 &&
+					!regexp.MustCompile(`(?i)\bALTER\s+FUNCTION\b|\bOWNER\s+TO\b`).MatchString(code)
 				if e.Name() != "00006_row_level_security.sql" && !replacedE1 && !g016Readers && !g016Binding && !g017Branding && !g018Eligible &&
 					!g019Membership && !g058Enrollment && !g060Authority && !g062Signup && !g057Platform && !g071DefaultTenant && !g074Profiles &&
-					!g075GroupProfiles && !os008Friendly {
+					!g075GroupProfiles && !os008Friendly && !os009Privacy && !os009Address {
 					t.Errorf("%s declares a SECURITY DEFINER function", e.Name())
 				}
 				found = true

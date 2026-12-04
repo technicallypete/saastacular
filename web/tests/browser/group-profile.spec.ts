@@ -5,6 +5,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 
 import { expectAxeClean } from "./support/contrast";
+import { acceptAddressInvitation, type AddressRecipient, issueGroupAddressInvitation, seededRecipient } from "./support/invitation-link";
 import { chooseOption } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
@@ -30,7 +31,6 @@ const ATTACKER = "https://attacker.localhost:543";
 const EMULATOR = "http://emulator:4100";
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const LINK = /https:\/\/org-a\.localhost:543\/invitations\/([0-9a-f-]{36})#([A-Za-z0-9_-]{43})/;
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 // Seeded rows (infra/identity/mcp-seed.sql).
@@ -259,28 +259,23 @@ const membersOf = (groupId: string) => `/groups/${groupId}/members`;
 const memberRow = (page: Page, name: string) => page.getByTestId("member-row").filter({ hasText: name });
 const roleCell = (page: Page, name: string) => memberRow(page, name).getByRole("cell").nth(1);
 
-// The Group owner invites a co-member as Member by the name its picker shows and returns the one-time link.
+// The Group owner invites a co-member as Member and returns the one-time link. OS009 (Plan A6/I-14; Beginify G120 shape
+// C): alice, a plain Organization member, issues by address (the invite directory privacy change closed the Organization
+// member picker to Group-only managers); the link's recipient is kept for accept below, so the callers stay unchanged.
+const recipients = new Map<string, AddressRecipient>();
 async function inviteToGroup(page: Page, groupId: string, name: string): Promise<string> {
-  await page.goto(membersOf(groupId));
-  const form = page.getByTestId("invitation-form");
-  await chooseOption(form.getByLabel("Workspace member"), name);
-  await chooseOption(form.getByLabel("Role"), "Member");
-  await form.getByRole("button", { name: "Create invitation" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invitation created");
-  const m = LINK.exec(await page.locator("main").innerText());
-  expect(m, "the one-time invitation link").not.toBeNull();
-  const [link, , token] = m as RegExpExecArray;
-  expect(token).toMatch(SECRET);
-  observe(token);
+  const who = seededRecipient(name);
+  const { link } = await issueGroupAddressInvitation(page, membersOf(groupId), who.email);
+  recipients.set(link, who);
   return link;
 }
 
 async function accept(page: Page, link: string, groupId: string) {
-  await page.goto(link);
-  await expect(page.getByLabel("Invitation code")).not.toHaveValue("");
-  await expect.poll(() => new URL(page.url()).hash).toBe("");
-  await page.getByRole("button", { name: "Accept invitation" }).click();
-  await page.waitForURL((u) => u.pathname === `/groups/${groupId}` && u.searchParams.get("status") === "joined");
+  const who = recipients.get(link);
+  if (who === undefined) throw new Error("accept: the link was not issued by inviteToGroup");
+  await acceptAddressInvitation(page, link, who);
+  await page.goto(`/groups/${groupId}`);
+  expect(new URL(page.url()).pathname, "the recipient opens the Group").toBe(`/groups/${groupId}`);
 }
 
 async function removeFromGroup(page: Page, groupId: string, name: string) {

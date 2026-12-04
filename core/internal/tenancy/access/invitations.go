@@ -35,6 +35,9 @@ type Invitation struct {
 	ExpiresAt         time.Time
 	Status            string
 	ConsumedBy        *tenancy.UserID
+	// RecipientKind (OS009) is tenancy.RecipientAddress for a Group address invitation, whose view never carries the
+	// address, a user ID or a display name of the recipient; empty for every other shape (unchanged views).
+	RecipientKind string
 }
 
 // InvitationPage is one keyset page of invitations; Next is the cursor of the following page (nil on the last page).
@@ -74,10 +77,16 @@ type CandidatePage struct {
 // fieldEvidence is the invalid_input field of a zero or malformed VerifiedAddress (refused before any statement).
 const fieldEvidence = "evidence"
 
-// invitationView maps a stored invitation for its reader; admin keeps the intended address.
+// invitationView maps a stored invitation for its reader; admin keeps the intended address. OS009 (Req 2): a Group
+// address invitation drops the address for every reader (the issue response included) and sets the kind.
 func invitationView(inv tenancy.Invitation, admin bool, now time.Time) Invitation {
 	v := Invitation{ID: inv.ID, Scope: Scope{Kind: inv.ScopeType, Group: inv.GroupID}, Role: inv.Role,
 		IntendedUserID: inv.IntendedUserID, ExpiresAt: inv.ExpiresAt, Status: inv.Status(now), ConsumedBy: inv.ConsumedByUserID}
+	if inv.GroupAddress() {
+		// No recipient user ID either: the consumer's ID would map the address to a user.
+		v.RecipientKind, v.ConsumedBy = tenancy.RecipientAddress, nil
+		return v
+	}
 	if admin {
 		v.IntendedAddress = inv.IntendedAddress
 	}
@@ -156,6 +165,9 @@ func (s *Service) ListMyInvitations(ctx context.Context, tc *TenantContext, afte
 
 // ListInvitationCandidates reads one keyset page of the Group recipient picker (group.manage_members): current
 // Organization members not yet in the Group, identifiers and display names only (D-13). limit 0 is MaxMembersPage.
+// OS009 (Req 1): the act's first statement is the picker authority (inviteOrganizationMembers: an Organization owner or
+// admin with G060 authority over the Group); a Group-only manager is refused role_not_permitted (forbidden) before the
+// reader runs, so the answer never varies with the directory or the cursor. The 00026 reader body repeats the admission.
 func (s *Service) ListInvitationCandidates(ctx context.Context, tc *TenantContext, group tenancy.GroupID, after string, limit int) (CandidatePage, error) {
 	var out CandidatePage
 	var from tenancy.UserID
@@ -172,7 +184,10 @@ func (s *Service) ListInvitationCandidates(ctx context.Context, tc *TenantContex
 	}
 	err := s.guard(ctx, tc, opInvitationCandidates, capGroupManageMembers, false, Target{Kind: kindGroup, Group: group},
 		groupQuery(group, false), pre,
-		func(tx *trackedTx, _ Facts) *failure {
+		func(tx *trackedTx, f Facts) *failure {
+			if fl := organizationMembersGate(tc, f, group); fl != nil {
+				return fl
+			}
 			rows, err := tenancy.InvitationCandidatesPage(ctx, tx, group, from, limit)
 			if err != nil {
 				return membershipFailure(ctx, tx, err)
@@ -198,6 +213,12 @@ func (s *Service) ListInvitationCandidates(ctx context.Context, tc *TenantContex
 // address. lifetime 0 is the default (7 days); 1 hour to 30 days otherwise. The scope row is locked at exclusive
 // strength before the pending count, so the bound (100 pending unexpired per scope) is serialized per scope
 // (invitation_limit); the insert trigger repeats it. The raw token is returned once.
+// OS009: a Group invitation names exactly one of a user ID (the picker shape) or an address (the Group address shape).
+// For a Group scope the act's first statement is the matching authority, before the pending count and the insert: the
+// picker authority (inviteOrganizationMembers, Req 1) for a user ID, so a Group-only manager is refused
+// role_not_permitted whether the posted user ID is a member, a non-member or unknown; the address sponsor authority
+// (sponsorByAddress, Req 2) for an address. The address is never a lookup key: the answer is the same for every
+// address. 00026 and 00027 repeat both rules in the invitations_insert Group branches.
 func (s *Service) IssueInvitation(ctx context.Context, tc *TenantContext, sc Scope, role string, r Recipient, lifetime time.Duration) (IssuedInvitation, error) {
 	var out IssuedInvitation
 	pre := scopePre(sc, func() *failure {
@@ -206,12 +227,20 @@ func (s *Service) IssueInvitation(ctx context.Context, tc *TenantContext, sc Sco
 		}
 		switch sc.Kind {
 		case tenancy.ScopeGroup:
-			if r.UserID == nil || zero(*r.UserID) || r.Address != nil {
+			// OS009: exactly one of a user ID or an address. The address is only format-checked here; no statement ever
+			// takes it as a lookup key.
+			switch {
+			case (r.UserID == nil) == (r.Address == nil):
 				return invalid(fieldRecipient)
-			}
-			// G060 (r1 C3): nobody invites itself into a Group, under any authority; its own Group role comes only from
-			// another authorized issuer (the claim body also never consumes such an invitation).
-			if tc != nil && *r.UserID == tc.subject {
+			case r.Address != nil:
+				if _, err := tenancy.NormalizeAddress(*r.Address); err != nil {
+					return inputFailure(err, reasonInputInvalid)
+				}
+			case zero(*r.UserID):
+				return invalid(fieldRecipient)
+			case tc != nil && *r.UserID == tc.subject:
+				// G060 (r1 C3): nobody invites itself into a Group, under any authority; its own Group role comes only from
+				// another authorized issuer (the claim body also never consumes such an invitation).
 				return invalid(fieldSelfTarget)
 			}
 		default:
@@ -229,6 +258,18 @@ func (s *Service) IssueInvitation(ctx context.Context, tc *TenantContext, sc Sco
 	})
 	err := s.guard(ctx, tc, opInvitationIssue, sc.manageMembers(), true, sc.target(), sc.query(true, nil, false, false), pre,
 		func(tx *trackedTx, f Facts) *failure {
+			// byAddress is the request shape (never a stored or looked-up fact): the Group address path.
+			byAddress := sc.Kind == tenancy.ScopeGroup && r.Address != nil
+			switch {
+			case byAddress:
+				if fl := sponsorByAddressGate(tc, f, sc.group()); fl != nil {
+					return fl
+				}
+			case sc.Kind == tenancy.ScopeGroup:
+				if fl := organizationMembersGate(tc, f, sc.group()); fl != nil {
+					return fl
+				}
+			}
 			n, err := tenancy.PendingInvitationCount(ctx, tx, f.Organization.ID, sc.group())
 			if err != nil {
 				return membershipFailure(ctx, tx, err)
@@ -253,6 +294,10 @@ func (s *Service) IssueInvitation(ctx context.Context, tc *TenantContext, sc Sco
 				return membershipFailure(ctx, tx, err)
 			}
 			out = IssuedInvitation{Invitation: invitationView(inv, true, time.Now()), Token: token}
+			if byAddress {
+				// sponsorByAddress allowed on the own Group binding only: no override was used.
+				return nil
+			}
 			return s.scopeOverrideUsed(ctx, tx, tc, f, sc, opInvitationIssue)
 		})
 	if err != nil {
@@ -337,6 +382,34 @@ func (s *Service) invitationAdmin(ctx context.Context, tx *trackedTx, tc *Tenant
 		return markDenied(denial(c, sel, f, t, r), sel, f, res, id, g)
 	}
 	evaluated.reason, evaluated.facts = r, f
+	return nil
+}
+
+// organizationMembersGate is the picker authority (OS009 Req 1) in the act of ListInvitationCandidates and of a
+// Group-scope IssueInvitation by user ID, decided by inviteOrganizationMembers on the guard's own facts after
+// group.manage_members allowed. A refusal is built exactly as invitationAdmin builds one, with the Group as target: the
+// reason is role_not_permitted and the caller, who reads its own Group, sees forbidden; the access.denied row names the
+// Group (an existing shape).
+func organizationMembersGate(tc *TenantContext, f Facts, g tenancy.GroupID) *failure {
+	sel := tc.selection()
+	t := Target{Kind: kindGroup, Organization: f.Organization.ID, Group: g}
+	if ok, r := inviteOrganizationMembers(sel, f, t); !ok {
+		res, id, grp := targetScope(t)
+		return markDenied(denial(capGroupManageMembers, sel, f, t, r), sel, f, res, id, grp)
+	}
+	return nil
+}
+
+// sponsorByAddressGate is the Group address authority (OS009 Req 2, sponsorByAddress) in the act of a Group-scope
+// IssueInvitation with an address, after group.manage_members allowed on the guard's facts. A refusal is built exactly
+// as organizationMembersGate builds one (role_not_permitted, the Group as target).
+func sponsorByAddressGate(tc *TenantContext, f Facts, g tenancy.GroupID) *failure {
+	sel := tc.selection()
+	t := Target{Kind: kindGroup, Organization: f.Organization.ID, Group: g}
+	if ok, r := sponsorByAddress(sel, f, t); !ok {
+		res, id, grp := targetScope(t)
+		return markDenied(denial(capGroupManageMembers, sel, f, t, r), sel, f, res, id, grp)
+	}
 	return nil
 }
 

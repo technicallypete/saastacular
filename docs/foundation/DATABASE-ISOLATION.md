@@ -180,6 +180,10 @@ parsers; R is `rls_org_role()`; MGR means R is `org_owner` or `org_admin`; GR(g)
 | `app.signup_slug_taken(text)` (version 21) | auth reader | runtime, owner | whether an Organization holds that exact slug (slug availability; never routing) |
 | `app.organization_id_by_slug(text)` (version 22) | auth reader | runtime, owner | the id of the Organization holding that exact slug (`C` collation), or NULL; called once per process at startup for `DEFAULT_TENANT_SLUG`, never from an HTTP route |
 | `app.friendly_address_target(text)` (version 25) | auth reader | runtime only | ≤ 1 `platform_label` of the Organization whose exact slug is the name, only while its friendly address is on, the label is set, the name is outside the generated-label shape and no Organization holds the name as its label; never an Organization id |
+| `app.rls_invitation_intent(uuid, uuid)` (version 27) | claim writer | runtime, owner | exactly one row: `kind` (`organization`, `group_address`, or NULL for a picker Group row or a foreign/unknown id) and `pending` (true only for a known kind that is unconsumed, unrevoked and unexpired); no address, role, issuer, Group or digest leaves the body; reads no context, so it answers in the enrollment gate's empty context |
+| `app.rls_invitation_recovery(uuid, uuid)` (version 27) | claim writer | runtime, owner | identity context only (context user, no context Organization), exactly one row: `recoverable` (the caller consumed that Group address invitation and its deadline has not passed) and `"current"` (the caller still holds an Organization binding and a binding of that Group at or above the offered role) |
+| `app.invitation_accept_group_address(bytea, uuid, uuid, bytea, text, text, text)` (version 27, VOLATILE, `lock_timeout = 500ms`) | claim writer | runtime, owner | the Group address acceptance outcome (joined, upgraded, already_member, replay_current, replay_not_current, enrollment_expired, not_found) for the caller's live enrollment credential; NOWAIT locks, `enrollment_restricted` P0001, `issuer_authority_lost` 23000 |
+| `app.rls_group_roster(uuid, uuid, integer)` (version 27) | policy reader | runtime, owner | a bounded keyset page of a Group's members (user id, display name, role); zero rows unless the context subject has an Organization role in the context Organization, any selected Group is that Group, and the subject holds its own current membership binding of it (the Organization owner/admin role and the override never qualify alone); the guard precedes the row source |
 | `app.signup_challenge_issue(bytea, text, uuid, bytea, bytea, timestamptz)` (version 18, VOLATILE) | provision writer | runtime, owner | consumes a continuation reference for an exact origin and Organization and stores the challenge and nonce digests (LOGIN shape only) |
 | `app.signup_challenge_complete(bytea, bytea, text, uuid, timestamptz)` (version 18, VOLATILE) | provision writer | runtime, owner | completes a generation whose challenge and proof digests belong to the same row (LOGIN shape only) |
 
@@ -628,3 +632,31 @@ reader 12, claim writer 7, auth reader **11**, provision writer 3. The down (dev
 friendly address audit reason is recorded. `TestFriendlyAddressCatalog` and `TestFriendlyAddressMigration`
 (B-PLATFORM-ADDRESS-CATALOG) pin the grants, owners, definer flags and bodies and prove the reader and I1 under the
 real roles.
+
+### Invitation directory privacy (migration 00026)
+
+Migration 00026 (OS009, ported from Beginify G124) adds no relation (still 97), grant or function. It replaces in place
+the body of the policy-reader-owned STABLE SECURITY DEFINER `app.rls_group_invitation_candidates(uuid, uuid, integer)`
+(owner, `search_path = pg_catalog, pg_temp` and ACL unchanged) so an Organization owner/admin reaches the candidate
+directory of a Group only with an actual Group owner/admin role or the Organization override, and re-states the
+`invitations_insert` Group branch as MGR AND (GMGR OR OVR). Reader inventories are unchanged: policy reader 12, claim
+writer 7, auth reader 11, provision writer 3. The down restores the 00023 body (md5 verified) and the 00017 policy text.
+`TestInviteDirectoryPrivacyMigration` (B-MEMBERSHIP-CATALOG, `invite-privacy-catalog`) pins the delta and the round trip.
+
+### Group address invitations (migration 00027)
+
+Migration 00027 (OS009, ported from Beginify G120 without the personnel elements) adds no relation (still 97). It
+widens `invitations_scope_consistent` to a Group invitation with no intended user and a normalized address, and adds
+the matching third `invitations_insert` branch (an actual Group owner/admin who is an Organization member). The column
+`app.enrollment_sessions.replay_invitation_id` (nullable, no foreign key) has exactly one column grant: claim writer
+`UPDATE (replay_invitation_id)`, so the claim writer updates exactly `admitted_at`, `admitted_binding_id` and this
+column; the runtime has no privilege on it. New SECURITY DEFINER bodies (readers table above), each with
+`search_path = pg_catalog, pg_temp`, PUBLIC EXECUTE revoked and EXECUTE to the runtime and owner only: claim-writer
+`app.rls_invitation_intent`, `app.rls_invitation_recovery` and the VOLATILE `app.invitation_accept_group_address`
+(`lock_timeout = 500ms`; every row lock NOWAIT, the caller's live enrollment credential at step 7), and policy-reader
+`app.rls_group_roster`, which checks the caller's own membership before reading any row. Audit adds only the operation
+`membership.roster`. No new role, table, BYPASSRLS or DELETE grant. Reader inventories: policy reader **13**, claim
+writer **10**, auth reader 11, provision writer 3. The down (development and test only) refuses while a Group address
+invitation or a `membership.roster` audit row exists, reading each under lifted FORCE inside the transaction only.
+`TestGroupAddressInvitationsMigration` (B-MEMBERSHIP-CATALOG, `address-invitations-catalog`) pins the grants, owners,
+definer flags, the guards and the refusals.

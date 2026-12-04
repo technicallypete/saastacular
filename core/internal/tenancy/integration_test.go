@@ -159,6 +159,23 @@ func setup(t *testing.T) *env {
 	if startVersion != topVersion && startVersion != "5" {
 		t.Fatalf("TENANCY-SETUP: starting version %s is neither the embedded top version %s nor 5", startVersion, topVersion)
 	}
+	if strings.HasSuffix(out.String(), "current_version\t27\n") {
+		// OS009: 00027's down refuses while a Group-scope address invitation exists (none on the fresh copy; a refusal
+		// fails here) or audit.events names membership.roster: the audit history is purged through the attested
+		// superuser, then 27 steps down to 26.
+		purgeAuditHistory(t, cfg)
+		out.Reset()
+		if err := full.Down(ctx, &out); err != nil || !strings.HasSuffix(out.String(), "current_version\t26\n") {
+			t.Fatalf("migrate down to 26: %v %q", err, out.String())
+		}
+	}
+	if strings.HasSuffix(out.String(), "current_version\t26\n") {
+		// OS009: 00026's down has no refusal; it restores the 00023 candidate reader and the 00017 policy text.
+		out.Reset()
+		if err := full.Down(ctx, &out); err != nil || !strings.HasSuffix(out.String(), "current_version\t25\n") {
+			t.Fatalf("migrate down to 25: %v %q", err, out.String())
+		}
+	}
 	if strings.HasSuffix(out.String(), "current_version\t25\n") {
 		// OS008: 00025's down refuses while audit.events holds an address shortcut reason (friendly_address_enabled or
 		// friendly_address_disabled): the audit history is purged through the attested superuser, then 25 steps down to 24

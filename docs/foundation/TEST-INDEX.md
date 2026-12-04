@@ -94,5 +94,26 @@ surface. The selection rule is implemented by `ci_controls_required()` in
   `friendly-address-catalog` (`TestFriendlyAddressCatalog`, 3, and
   `TestFriendlyAddressMigration`, 4) under `B-PLATFORM-ADDRESS-CATALOG`. Each
   check records once; a failure names the failing child.
+- `B-MEMBERSHIP-CATALOG`, `B-MEMBERSHIP-IT` and `B-ENROLLMENT-IT` belong to
+  `migrations`. Group address invitations, the read-only Group roster and
+  invite directory privacy add six Go invocations under them, each on its own
+  fresh database copy: `invite-privacy-catalog`
+  (`TestInviteDirectoryPrivacyMigration`) and `address-invitations-catalog`
+  (`TestGroupAddressInvitationsMigration`) under `B-MEMBERSHIP-CATALOG`;
+  `address-issue-it` (`TestAddressIssue`,
+  `TestAddressIssueIndistinguishable`), `address-accept-it`
+  (`TestAddressInvitationAcceptance`, `TestAddressInvitationRefusals`,
+  `TestAddressInvitationReplayRows`, `TestAddressInvitationFeasibility`) and
+  `group-roster-it` (`TestGroupRoster`) under `B-MEMBERSHIP-IT`; and
+  `address-callback-it` (`TestAddressInvitationBusy`,
+  `TestAddressInvitationDroppedSuccess`,
+  `TestAddressInvitationExistingRecipient`,
+  `TestAddressInvitationStatusAcrossDeadline`, `TestAddressInvitationPrivacy`,
+  `TestAddressInvitationConcurrentGroups`,
+  `TestAddressInvitationInviteOnlyCallbackAfterExpiry`) under
+  `B-ENROLLMENT-IT`. Each check records once; a failure names the failing
+  invocation. `B-IDENTITY-E2E` runs the browser scenarios `E-MEM-11`..`E-MEM-15`
+  and `S-MEM-A11Y` in both membership projects and `E-DOM-11` in
+  `domain-platform`.
 - `B-CI-CONTROLS` belongs to `ci-controls`; it qualifies the validation harness,
   not the application's feature behavior.

@@ -20,6 +20,8 @@ export function Expires({ iso }: { iso: string }) {
 
 function recipient(i: Invitation): string {
   if (i.intendedAddress !== null) return i.intendedAddress;
+  // OS009 (Plan r3 §4.2): a Group address invitation; core never returns its address, and no id or name stands in.
+  if (i.recipientKind === "address") return "Invited by email";
   return i.intendedUserId !== null ? "A current workspace member" : "Not shown";
 }
 

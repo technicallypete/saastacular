@@ -41,7 +41,7 @@ func TestEveryMigrationIsVersionedAndReversible(t *testing.T) {
 	}
 }
 
-// The migration set is exactly 00001-00025 (OS008 adds 00025_friendly_address.sql; G075 adds 00024_group_member_profiles.sql; G074 adds 00023_account_profiles.sql; G071 adds 00022_default_tenant.sql; G057 adds 00021_platform_labels.sql; G020 adds 00020_labels.sql; G063 adds 00019_mcp_connection_names.sql; G062 adds 00018_platform_signup.sql; G060 adds 00017_group_authority.sql; G008 adds 00006_row_level_security.sql, G009 00007_stored_objects.sql, G011
+// The migration set is exactly 00001-00027 (OS009 adds 00026_invite_directory_privacy.sql and 00027_group_address_invitations.sql; OS008 adds 00025_friendly_address.sql; G075 adds 00024_group_member_profiles.sql; G074 adds 00023_account_profiles.sql; G071 adds 00022_default_tenant.sql; G057 adds 00021_platform_labels.sql; G020 adds 00020_labels.sql; G063 adds 00019_mcp_connection_names.sql; G062 adds 00018_platform_signup.sql; G060 adds 00017_group_authority.sql; G008 adds 00006_row_level_security.sql, G009 00007_stored_objects.sql, G011
 // 00008_audit_events.sql, G013 00009_retention_maintenance.sql, G014 00010_mcp_connections.sql, G016
 // 00011_organization_domains.sql and its security amendment 00012_session_binding_and_claim_exclusivity.sql, G017
 // 00013_organization_branding.sql, G018 00014_group_onboarding.sql, G019 00015_membership_invitations.sql, G058 00016_organization_enrollment.sql after the
@@ -53,7 +53,8 @@ func TestMigrationSet(t *testing.T) {
 		"00010_mcp_connections.sql,00011_organization_domains.sql,00012_session_binding_and_claim_exclusivity.sql," +
 		"00013_organization_branding.sql,00014_group_onboarding.sql,00015_membership_invitations.sql,00016_organization_enrollment.sql," +
 		"00017_group_authority.sql,00018_platform_signup.sql,00019_mcp_connection_names.sql,00020_labels.sql,00021_platform_labels.sql," +
-		"00022_default_tenant.sql,00023_account_profiles.sql,00024_group_member_profiles.sql,00025_friendly_address.sql"
+		"00022_default_tenant.sql,00023_account_profiles.sql,00024_group_member_profiles.sql,00025_friendly_address.sql," +
+		"00026_invite_directory_privacy.sql,00027_group_address_invitations.sql"
 	if got := strings.Join(files(t), ","); got != want {
 		t.Fatalf("migrations = %s, want %s", got, want)
 	}

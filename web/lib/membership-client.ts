@@ -122,6 +122,10 @@ export type Invitation = {
   intendedUserId: string | null;
   // Present only in the issuing scope's administrator view; never in the recipient view.
   intendedAddress: string | null;
+  // OS009 (Plan r3 §4.1, §4.2): "address" for a Group invitation addressed to an email address, whose address core never
+  // returns to any reader (the row carries intended_user_id null and recipient_kind "address" only, also once consumed);
+  // null for every other row, which carries no recipient_kind key at all.
+  recipientKind: "address" | null;
   expiresAt: string;
   status: InvitationStatus;
   consumedBy: string | null;
@@ -281,9 +285,18 @@ function selfMember(kind: ScopeKind, value: unknown): SelfMember | undefined {
 const INVITATION_KEYS = ["id", "scope", "group_id", "role", "issuer_display_name", "intended_user_id", "expires_at", "status", "consumed_by"];
 const STATUSES: ReadonlySet<string> = new Set(["pending", "expired", "revoked", "consumed"]);
 
-function invitation(value: unknown): Invitation | undefined {
+function invitation(value: unknown, addressKind = false): Invitation | undefined {
   if (!isObject(value)) return undefined;
   const withAddress = Object.hasOwn(value, "intended_address");
+  // OS009 (Plan r3 §4.1): a Group address invitation carries recipient_kind "address" (its only value), a null
+  // intended_user_id and never an intended_address key (also after consumption); any other value or shape is malformed.
+  // Every other row keeps its exact earlier shape, without a recipient_kind key.
+  if (Object.hasOwn(value, "recipient_kind")) {
+    if (addressKind || value.recipient_kind !== "address" || withAddress || value.intended_user_id !== null || value.scope !== "group") return undefined;
+    if (!hasExactly(value, [...INVITATION_KEYS, "recipient_kind"])) return undefined;
+    const row = invitation(Object.fromEntries(Object.entries(value).filter(([k]) => k !== "recipient_kind")), true);
+    return row === undefined ? undefined : { ...row, recipientKind: "address" };
+  }
   if (!hasExactly(value, withAddress ? [...INVITATION_KEYS, "intended_address"] : INVITATION_KEYS)) return undefined;
   const { id, scope, group_id: groupId, issuer_display_name: issuer, intended_user_id: intended, expires_at: expiresAt, status, consumed_by: consumedBy } = value;
   if (scope !== "organization" && scope !== "group") return undefined;
@@ -292,7 +305,9 @@ function invitation(value: unknown): Invitation | undefined {
   if (!isId(id) || !isOrdinaryRole(scope, role) || !optionalId(groupId) || (scope === "group") !== (groupId !== null)) return undefined;
   if (!displayName(issuer) || !optionalId(intended) || !optionalId(consumedBy)) return undefined;
   if (typeof expiresAt !== "string" || !INSTANT.test(expiresAt) || Number.isNaN(Date.parse(expiresAt))) return undefined;
-  if (typeof status !== "string" || !STATUSES.has(status) || (status === "consumed") !== (consumedBy !== null)) return undefined;
+  // A Group address row never carries its consumer (core's view drops it so the id cannot map the address to a user),
+  // also once consumed; every other row keeps consumed_by present exactly when consumed.
+  if (typeof status !== "string" || !STATUSES.has(status) || (addressKind ? consumedBy !== null : (status === "consumed") !== (consumedBy !== null))) return undefined;
   let address: string | null = null;
   if (withAddress) {
     const a = value.intended_address;
@@ -312,6 +327,7 @@ function invitation(value: unknown): Invitation | undefined {
     issuerDisplayName: issuer,
     intendedUserId: intended,
     intendedAddress: address,
+    recipientKind: null,
     expiresAt,
     status: status as InvitationStatus,
     consumedBy,
@@ -460,7 +476,7 @@ export async function getInvitation(ctx: RequestContext, credential: string, ori
 }
 
 // POST /internal/v1/invitations: issue an invitation (201 with the one-time token; Organization: by address, Group: by
-// the candidate's user id). expiresInHours absent is core's default lifetime.
+// the candidate's user id or, OS009, by address). expiresInHours absent is core's default lifetime.
 export async function issueInvitation(
   ctx: RequestContext,
   credential: string,
@@ -480,7 +496,16 @@ export async function issueInvitation(
   if (!isObject(b) || !hasExactly(b, ["invitation", "token"]) || typeof b.token !== "string" || !TOKEN.test(b.token)) return { ok: false, error: "malformed" };
   const inv = invitation(b.invitation);
   const groupId = scope.kind === "group" ? scope.groupId : null;
-  if (inv === undefined || inv.scope !== scope.kind || inv.groupId !== groupId || inv.status !== "pending" || inv.role !== input.role) {
+  // OS009 (Plan r3 §4.2): a Group invitation issued to an address is exactly the address kind; every other issue is not.
+  const byAddress = scope.kind === "group" && "address" in input.recipient;
+  if (
+    inv === undefined ||
+    inv.scope !== scope.kind ||
+    inv.groupId !== groupId ||
+    inv.status !== "pending" ||
+    inv.role !== input.role ||
+    (inv.recipientKind === "address") !== byAddress
+  ) {
     return { ok: false, error: "malformed" };
   }
   return { ok: true, value: { invitation: inv, token: b.token } };
@@ -633,7 +658,8 @@ function one(get: Get, name: string): string | undefined {
 
 // The submitted action of a members form, validated for shape only (core decides authority and every rule). A repeated,
 // missing or malformed field is no action (the route answers "Request not understood"). An Organization invitation is
-// by address (passed as typed: core normalizes and validates it); a Group invitation is by a candidate's user id.
+// by address (passed as typed: core normalizes and validates it); a Group invitation is by a candidate's user id or,
+// OS009, by address (passed as typed the same way: core answers an invalid address as its invalid recipient refusal).
 export function readMemberAction(kind: ScopeKind, get: Get): MemberAction | undefined {
   const action = one(get, "action");
   const userId = one(get, "user_id");
@@ -643,8 +669,15 @@ export function readMemberAction(kind: ScopeKind, get: Get): MemberAction | unde
       const hours = Number(one(get, "expires_in_hours") ?? "");
       if (!isOrdinaryRole(kind, role) || !LIFETIME_HOURS.some((h) => h === hours)) return undefined;
       if (kind === "group") {
-        const id = one(get, "intended_user_id");
-        return isId(id) ? { action, role, recipient: { userId: id }, expiresInHours: hours } : undefined;
+        // OS009 (Plan r3 §4.2): a Group invitation names exactly one recipient form: a candidate's user id (the picker)
+        // or an email address (the address section). Both, or neither, is no action.
+        const byId = get("intended_user_id") !== undefined;
+        const byAddress = get("intended_address") !== undefined;
+        if (byId === byAddress) return undefined;
+        if (byId) {
+          const id = one(get, "intended_user_id");
+          return isId(id) ? { action, role, recipient: { userId: id }, expiresInHours: hours } : undefined;
+        }
       }
       const address = one(get, "intended_address");
       if (address === undefined || address === "" || Buffer.byteLength(address) > 4 * MAX_ADDRESS_BYTES) return undefined;
@@ -759,10 +792,17 @@ export function membershipUnknown(back: StatusLink): Response {
 // in its title, a URL this server receives, a Location header or a log. G058 (scope amendment04): the link follows the
 // invitation's own scope, never the recipient or an account: an Organization invitation opens the enrollment entry
 // /join/invitations/<id> (the recipient signs in, or creates an account, there and core admits them); a Group invitation
-// keeps the existing member page /invitations/<id>.
+// keeps the existing member page /invitations/<id>. OS009 (Plan r3 §4.2, §4.3): a Group invitation addressed to an email
+// address opens the same enrollment entry /join/invitations/<id> (its recipient may not have an account yet); the link is
+// the same whether or not the address belongs to someone and never carries the address. Its origin is the origin of the
+// issuing POST (memberActionRoute's form.origin), which on a friendly host never reaches the route.
+export function invitationLink(origin: string, issued: Issued): string {
+  const entry = issued.invitation.scope === "organization" || issued.invitation.recipientKind === "address" ? "/join/invitations/" : "/invitations/";
+  return `${origin}${entry}${issued.invitation.id}#${issued.token}`;
+}
+
 export function invitationIssuedPage(origin: string, issued: Issued, back: StatusLink): Response {
-  const entry = issued.invitation.scope === "organization" ? "/join/invitations/" : "/invitations/";
-  const link = `${origin}${entry}${issued.invitation.id}#${issued.token}`;
+  const link = invitationLink(origin, issued);
   const paragraphs = [
     "The invitation was created. Copy the link below now and send it to the person you invited: it is shown only once.",
     link,
@@ -771,6 +811,9 @@ export function invitationIssuedPage(origin: string, issued: Issued, back: Statu
   ];
   if (issued.invitation.scope === "organization") {
     paragraphs.push("The person opens the link, signs in (or creates an account with the invited address) and joins this workspace.");
+  } else if (issued.invitation.recipientKind === "address") {
+    // OS009: the same page for every address (core's answer does not say whether the address belongs to someone).
+    paragraphs.push("The person opens the link, signs in (or creates an account with the invited address) and joins this Group.");
   }
   return onboardingPage(200, "Invitation created", paragraphs, [back]);
 }

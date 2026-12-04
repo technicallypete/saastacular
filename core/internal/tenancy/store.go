@@ -206,6 +206,10 @@ const (
 	// The least-disclosing Group invitation picker (D-13): the definer reader returns enabled Organization members that
 	// hold no binding in the Group, after the cursor (NULL: from the start), at most least($3, 101) rows.
 	sqlInvitationCandidatesPage = `SELECT user_id, display_name FROM app.rls_group_invitation_candidates($1, $2, $3)`
+	// OS009 (00027; Beginify G120 E4): the Group roster through the policy reader's app.rls_group_roster, which answers
+	// only a caller holding its own current membership binding of the exact Group in the context Organization (zero rows
+	// otherwise): name and Group role per member after the cursor (NULL: from the start), at most least($3, 101) rows.
+	sqlGroupRosterPage = `SELECT user_id, display_name, role FROM app.rls_group_roster($1, $2, $3)`
 )
 
 // G019 invitations (00015; Plan r1 §1.4 "Invitations", r2 addendum D-14a). The runtime role reads every column except
@@ -243,6 +247,11 @@ const (
 		`FROM app.invitation_claim_group($1, $2)`
 	sqlClaimOrganizationInvitation = `SELECT outcome, organization_id, scope_type, scope_id, group_id, role, binding_id ` +
 		`FROM app.invitation_claim_organization($1, $2, $3, $4, $5)`
+	// OS009 (00027; invitations_address.go InvitationIntentTx and AcceptGroupAddressTx): the trusted discriminator
+	// (claim-writer definer reader, always one row, no context read) and the single Group address acceptance entry.
+	sqlInvitationIntent   = `SELECT coalesce(kind, ''), pending FROM app.rls_invitation_intent($1::uuid, $2::uuid)`
+	sqlAcceptGroupAddress = `SELECT outcome, organization_id, group_id, role, organization_binding_id, group_binding_id ` +
+		`FROM app.invitation_accept_group_address($1::bytea, $2::uuid, $3::uuid, $4::bytea, $5::text, $6::text, $7::text)`
 	// G058 enrollment admission (enrollment.go AdmitEnrollmentTx): the admission body (00016; cw-owned SECURITY DEFINER,
 	// EXECUTE runtime and owner) with the credential digest, the Organization, the kind and the request reference (the
 	// claimed invitation for lift, NULL for open).
@@ -280,8 +289,11 @@ const (
 	// The applicant's latest request for the Organization (enrollment_requests_user_idx).
 	sqlOwnEnrollmentRequest = `SELECT ` + enrollmentRequestColumns + ` FROM app.enrollment_requests ` +
 		`WHERE organization_id = $1 AND user_id = $2 ORDER BY created_at DESC, id DESC LIMIT 1`
-	sqlEnrollmentCredentialState = `SELECT admitted_at, admitted_binding_id FROM app.enrollment_sessions ` +
+	sqlEnrollmentCredentialState = `SELECT admitted_at, admitted_binding_id, replay_invitation_id FROM app.enrollment_sessions ` +
 		`WHERE organization_id = $1 AND user_id = $2 AND credential_hash = $3 AND revoked_at IS NULL AND expires_at > now()`
+	// OS009 (00027): the status continuation's current answer, read only when the credential's own replay_invitation_id
+	// is set, in the credential's IDENTITY context (the reader answers nothing elsewhere).
+	sqlInvitationCurrent = `SELECT r.current FROM app.rls_invitation_recovery($1::uuid, $2::uuid) AS r`
 	sqlAbandonEnrollment = `UPDATE app.enrollment_sessions SET revoked_at = now(), revoke_reason = 'abandoned' ` +
 		`WHERE organization_id = $1 AND user_id = $2 AND credential_hash = $3 AND revoked_at IS NULL`
 )

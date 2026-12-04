@@ -230,11 +230,12 @@ func setupIT(t *testing.T) *itEnv {
 		t.Fatalf("open migrator: %v", err)
 	}
 	var out bytes.Buffer
-	// G011: the audit triggers are active for B-POLICY-IT, B-RLS-IT and B-OBJ-IT. G013/G014/G016/G017/G018/G019/G058/G060/G062/G063/G020/G057/G071/G074/G075/OS008:
-	// the latest version is 25, so they (and G010's attack suite) also run with the retention policies and grants, the MCP connection objects,
+	// G011: the audit triggers are active for B-POLICY-IT, B-RLS-IT and B-OBJ-IT. G013/G014/G016/G017/G018/G019/G058/G060/G062/G063/G020/G057/G071/G074/G075/OS008/OS009:
+	// the latest version is 27, so they (and G010's attack suite) also run with the retention policies and grants, the MCP connection objects,
 	// the membership guard, policies and invitation table, the organization enrollment tables and functions, the platform labels, the
-	// account profiles, the Group member profiles and the Organization address shortcut present.
-	if err := r.Up(ctx, &out); err != nil || !strings.HasSuffix(out.String(), "current_version\t25\n") {
+	// account profiles, the Group member profiles, the Organization address shortcut, the narrowed invitation directory and the
+	// Group address invitations present.
+	if err := r.Up(ctx, &out); err != nil || !strings.HasSuffix(out.String(), "current_version\t27\n") {
 		t.Fatalf("migrate up: %v %q", err, out.String())
 	}
 	_ = r.Close()
