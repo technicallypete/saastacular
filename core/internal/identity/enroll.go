@@ -175,6 +175,19 @@ ON CONFLICT (provider) DO NOTHING`, vi.Issuer, vi.ClientID, p.Now); err != nil {
 				invitationString(*p.ForwardedInvitation) != p.StoredInvitation {
 				return false, nil
 			}
+			// B2: the current host is verified on this transaction before any Group classification. A missing resolver
+			// or a host that routes nowhere or to another Organization classifies nothing and keeps the ordinary sign-in
+			// exit, whose own host check then answers host_changed.
+			if p.Hosts == nil {
+				return false, nil
+			}
+			hr, err := p.Hosts.ResolveOrigin(ctx, tx, p.Origin)
+			if err != nil {
+				return false, unavailable(err)
+			}
+			if !hr.Routing || hr.OrganizationID != p.Organization {
+				return false, nil
+			}
 			var kind string
 			if err := tx.QueryRow(ctx, sqlInvitationIntentKind, p.Organization, p.StoredInvitation).Scan(&kind); err != nil {
 				return false, unavailable(err)

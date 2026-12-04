@@ -539,12 +539,13 @@ func TestEnrollmentCredential(t *testing.T) {
 
 // The fixed inputs of the address-intent gate cases.
 const (
-	gateIssuer = "https://issuer.test"
-	gateClient = "client_01GATE"
-	gateOrg    = "0f58b000-0000-4000-8000-000000000001"
-	gateUser   = "8c6f0a3e-1d2b-4c5a-9e7f-0a1b2c3d4e5f"
-	gateOther  = "8c6f0a3e-1d2b-4c5a-9e7f-0a1b2c3d4e60"
-	gateOrigin = "https://org-a.localhost:543"
+	gateIssuer   = "https://issuer.test"
+	gateClient   = "client_01GATE"
+	gateOrg      = "0f58b000-0000-4000-8000-000000000001"
+	gateOtherOrg = "0f58b000-0000-4000-8000-000000000002"
+	gateUser     = "8c6f0a3e-1d2b-4c5a-9e7f-0a1b2c3d4e5f"
+	gateOther    = "8c6f0a3e-1d2b-4c5a-9e7f-0a1b2c3d4e60"
+	gateOrigin   = "https://org-a.localhost:543"
 )
 
 var (
@@ -631,6 +632,20 @@ func gateHosts() *hostSpy {
 	return &hostSpy{res: HostResolution{Kind: "platform", Routing: true, OrganizationID: gateOrg}}
 }
 
+// orderedHosts records how many discriminator reads preceded the first host resolution (B2 ordering).
+type orderedHosts struct {
+	hostSpy
+	db               *addressGateDB
+	readsAtFirstCall int
+}
+
+func (h *orderedHosts) ResolveOrigin(ctx context.Context, q Querier, origin string) (HostResolution, error) {
+	if h.calls == 0 {
+		h.readsAtFirstCall = h.db.intentReads
+	}
+	return h.hostSpy.ResolveOrigin(ctx, q, origin)
+}
+
 // gateEnroll runs T1 for the mapped principal with the stored invitation and the forwarded one.
 func gateEnroll(db *addressGateDB, live *SessionInfo, stored string, fwd *InvitationRef) (enrollResult, error) {
 	return newStore(db).enroll(context.Background(), enrollParams{Identity: gateVI, Live: live, Now: gateNow, Origin: gateOrigin,
@@ -681,6 +696,43 @@ func TestEnrollCallbackAddressIntent(t *testing.T) {
 		continues(t, db, res, err)
 		if db.intentReads != 1 {
 			t.Errorf("exit (a) discriminator reads: %d, want 1", db.intentReads)
+		}
+	})
+
+	// B2 (source review 2e6b2b94): with a live same-subject session the host is verified on this transaction before any
+	// Group classification. A host that routes nowhere or to another Organization reads no discriminator, creates nothing
+	// and keeps the unchanged ordinary sign-in exit (whose own host check answers host_changed); a current host is
+	// resolved before the single discriminator read.
+	t.Run("same_subject_session_host_before_classification", func(t *testing.T) {
+		for _, c := range []struct {
+			name    string
+			res     HostResolution
+			current bool
+		}{
+			{"current_host", HostResolution{Kind: "platform", Routing: true, OrganizationID: gateOrg}, true},
+			{"stale_host", HostResolution{Kind: "platform", Routing: false}, false},
+			{"reassigned_host", HostResolution{Kind: "platform", Routing: true, OrganizationID: gateOtherOrg}, false},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				db := address()
+				hosts := &orderedHosts{hostSpy: hostSpy{res: c.res}, db: db, readsAtFirstCall: -1}
+				res, err := newStore(db).enroll(context.Background(), enrollParams{Identity: gateVI, Live: same, Now: gateNow,
+					Origin: gateOrigin, Organization: gateOrg, Hosts: hosts, StoredInvitation: stored, ForwardedInvitation: &ref})
+				if hosts.readsAtFirstCall != 0 {
+					t.Fatalf("the host was not resolved before the discriminator (reads at the first host call: %d)", hosts.readsAtFirstCall)
+				}
+				if c.current {
+					continues(t, db, res, err)
+					if db.intentReads != 1 {
+						t.Errorf("discriminator reads: %d, want 1", db.intentReads)
+					}
+					return
+				}
+				signsIn(t, db, res, err)
+				if db.intentReads != 0 || hosts.calls != 1 {
+					t.Errorf("a changed host classified the invitation: intent reads %d, host calls %d", db.intentReads, hosts.calls)
+				}
+			})
 		}
 	})
 
