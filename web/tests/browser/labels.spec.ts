@@ -234,9 +234,23 @@ async function createOwnGroup(page: Page, name: string): Promise<string> {
 async function addMember(owner: Page, member: Page, groupId: string, name: string) {
   const who = seededRecipient(name);
   const { link } = await issueGroupAddressInvitation(owner, `/groups/${groupId}/members`, who.email);
-  await acceptAddressInvitation(member, link, who);
+  // The only recipient here (E-LAB-4's dave) is a signIn() page with a live session on the link's origin (ORIGIN_A): the
+  // acceptance keeps it and the status page's sign-in answers already_signed_in without a second emulator round trip.
+  await acceptAddressInvitation(member, link, who, { signedIn: true });
   await member.goto(`/groups/${groupId}`);
   expect(new URL(member.url()).pathname, "the recipient opens the Group").toBe(`/groups/${groupId}`);
+}
+
+// Cleanup for a finally block: the Group owner removes name from the Group when a membership exists, whether or not the
+// scenario got as far as removing it (an acceptance can admit the recipient and still fail on its way back).
+async function removeIfMember(owner: Page, groupId: string, name: string) {
+  const members = `/groups/${groupId}/members`;
+  await owner.goto(members);
+  const remove = owner.getByRole("button", { name: `Remove ${name}` });
+  if ((await remove.count()) === 0) return;
+  await remove.click();
+  await owner.waitForURL((u) => u.pathname === members && u.searchParams.get("status") === "removed");
+  await expect(remove).toHaveCount(0);
 }
 
 // --- E-LAB-1..6 ---------------------------------------------------------------------------------------------------------
@@ -403,10 +417,10 @@ test("[E-LAB-4] narrowing a label's visibility empties the member's next load; r
   const groupId = await createOwnGroup(page, `Labels ${sfx}`);
   const dave = await open(browser, testInfo);
   await signIn(dave.page, DAVE);
-  await addMember(page, dave.page, groupId, DAVE_NAME);
   const carol = await open(browser, testInfo);
   await signIn(carol.page, CAROL);
   try {
+    await addMember(page, dave.page, groupId, DAVE_NAME);
     await createLabel(page, groupLabels(groupId), name, "Group members");
     await dave.page.goto(groupLabels(groupId));
     await expect(dave.page.getByTestId("labels-read-only").getByTestId("label-row")).toHaveText([name]);
@@ -436,8 +450,17 @@ test("[E-LAB-4] narrowing a label's visibility empties the member's next load; r
     expect(read.status).toBe(404);
     expect(read.text).not.toContain(name);
   } finally {
-    await setOverride(carol.page, "off");
-    await deleteIfPresent(page, groupLabels(groupId), name);
+    // dave's membership of bob's Group goes whether or not the scenario reached carol's removal (no flag: the members
+    // page is the record); each step runs even when an earlier one fails.
+    try {
+      await setOverride(carol.page, "off");
+    } finally {
+      try {
+        await deleteIfPresent(page, groupLabels(groupId), name);
+      } finally {
+        await removeIfMember(page, groupId, DAVE_NAME);
+      }
+    }
   }
 });
 
