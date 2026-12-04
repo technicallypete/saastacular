@@ -675,7 +675,8 @@ func (h *Handler) completeGroup(w *recorder, r *http.Request, s scope, in body) 
 // replaceGroup replaces the Business Profile of a completed Workspace (OS005 Plan r5): the body names mode,
 // expected_business_profile_id (the current profile) and either a new profile or business_profile_id. It shares
 // completion's bounded deadline and admission; the facade decides authority and the expected comparison on the locked
-// facts (conflict association_changed or association_missing, zero writes).
+// facts (conflict association_changed or association_missing, zero writes). The whole body shape (mode, the mode's
+// profile or candidate id, both ids' syntax) is decided before the admission, which grants nothing.
 func (h *Handler) replaceGroup(w *recorder, r *http.Request, s scope, in body) {
 	g, err := access.ParseGroupID(r.PathValue("id"))
 	if err != nil {
@@ -686,11 +687,25 @@ func (h *Handler) replaceGroup(w *recorder, r *http.Request, s scope, in body) {
 		h.fail(w, errInvalidRequest)
 		return
 	}
-	expected, perr := access.ParseBusinessProfileID(*in.ExpectedBusinessProfileID)
-	if perr != nil {
+	// new: a profile and no candidate id; existing: a candidate id and no profile; any other mode or mix is refused.
+	newProfile := *in.Mode == "new" && in.Profile != nil && in.BusinessProfileID == nil
+	if !newProfile && (*in.Mode != "existing" || in.Profile != nil || in.BusinessProfileID == nil) {
+		h.fail(w, errInvalidRequest)
+		return
+	}
+	expected, err := access.ParseBusinessProfileID(*in.ExpectedBusinessProfileID)
+	if err != nil {
 		h.refuse(w, errInvalidRequest, "invalid_id")
 		return
 	}
+	var p access.BusinessProfileID
+	if !newProfile {
+		if p, err = access.ParseBusinessProfileID(*in.BusinessProfileID); err != nil {
+			h.refuse(w, errInvalidRequest, "invalid_id")
+			return
+		}
+	}
+	// Admission: shared with completion (one exclusive Group write per verified subject), before the Group lock.
 	release, ok := h.admit.try([16]byte(s.tc.Subject()))
 	if !ok {
 		h.fail(w, errUnavailable)
@@ -698,19 +713,10 @@ func (h *Handler) replaceGroup(w *recorder, r *http.Request, s scope, in body) {
 	}
 	defer release()
 	var v access.GroupOnboarding
-	switch {
-	case *in.Mode == "new" && in.Profile != nil && in.BusinessProfileID == nil:
+	if newProfile {
 		v, err = h.acc.ReplaceGroupBusinessProfileWithNewProfile(s.ctx, s.tc, g, expected, in.Profile.context())
-	case *in.Mode == "existing" && in.Profile == nil && in.BusinessProfileID != nil:
-		p, perr := access.ParseBusinessProfileID(*in.BusinessProfileID)
-		if perr != nil {
-			h.refuse(w, errInvalidRequest, "invalid_id")
-			return
-		}
+	} else {
 		v, err = h.acc.ReplaceGroupBusinessProfileWithProfile(s.ctx, s.tc, g, expected, p)
-	default:
-		h.fail(w, errInvalidRequest)
-		return
 	}
 	if err != nil {
 		h.refuseErr(w, err)

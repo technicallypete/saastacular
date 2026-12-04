@@ -89,11 +89,11 @@ func fixture(t *testing.T) (*http.ServeMux, *fakeDB) {
 	return mux, db
 }
 
-// TestOnboardingReplaceBodies (OS005 Plan r5): the PUT replace's closed body shape, decided before its admission and
-// the facade (the scope carries no context, so reaching the admission would panic): a malformed path id is not_found;
-// a missing mode or expected profile, or a creation field, is invalid_request; a malformed expected id is
-// invalid_request field invalid_id. Initial completion still refuses the replace-only field before its admission. The
-// target handler takes its admission before the mode-shape and candidate-id checks, so those cases are not driven here.
+// TestOnboardingReplaceBodies (OS005 Plan r5): the PUT replace's closed body shape, decided entirely before its
+// admission and the facade (the scope carries no context, so reaching the admission would panic): a malformed path id
+// is not_found; a missing mode or expected profile, a creation field, a mixed or unknown mode is invalid_request; a
+// malformed expected or candidate id is invalid_request field invalid_id. Initial completion still refuses the
+// replace-only field before its admission.
 func TestOnboardingReplaceBodies(t *testing.T) {
 	h, db := fixtureHandler(t)
 	const pid = "0f18a000-0000-4000-8000-00000000c001"
@@ -123,8 +123,14 @@ func TestOnboardingReplaceBodies(t *testing.T) {
 		{"no expected", gid, body{Mode: s("existing"), BusinessProfileID: s(pid)}, 400, "invalid_request", nil},
 		{"name", gid, body{Mode: s("existing"), ExpectedBusinessProfileID: s(pid), BusinessProfileID: s(pid), Name: s("x")}, 400, "invalid_request", nil},
 		{"slug", gid, body{Mode: s("existing"), ExpectedBusinessProfileID: s(pid), BusinessProfileID: s(pid), Slug: s("x")}, 400, "invalid_request", nil},
+		{"existing with a profile", gid, body{Mode: s("existing"), ExpectedBusinessProfileID: s(pid), BusinessProfileID: s(pid), Profile: prof}, 400, "invalid_request", nil},
+		{"existing without an id", gid, body{Mode: s("existing"), ExpectedBusinessProfileID: s(pid)}, 400, "invalid_request", nil},
+		{"new with an id", gid, body{Mode: s("new"), ExpectedBusinessProfileID: s(pid), BusinessProfileID: s(pid), Profile: prof}, 400, "invalid_request", nil},
+		{"new without a profile", gid, body{Mode: s("new"), ExpectedBusinessProfileID: s(pid)}, 400, "invalid_request", nil},
+		{"unknown mode", gid, body{Mode: s("replace"), ExpectedBusinessProfileID: s(pid), BusinessProfileID: s(pid)}, 400, "invalid_request", nil},
 		{"malformed expected", gid, body{Mode: s("existing"), ExpectedBusinessProfileID: s("x"), BusinessProfileID: s(pid)}, 400, "invalid_request", "invalid_id"},
 		{"malformed expected, new", gid, body{Mode: s("new"), ExpectedBusinessProfileID: s("x"), Profile: prof}, 400, "invalid_request", "invalid_id"},
+		{"malformed candidate", gid, body{Mode: s("existing"), ExpectedBusinessProfileID: s(pid), BusinessProfileID: s("x")}, 400, "invalid_request", "invalid_id"},
 	} {
 		code, out := answer(c.name, c.id, h.replaceGroup, c.in)
 		if code != c.status || out["error"] != c.code || out["field"] != c.field {
