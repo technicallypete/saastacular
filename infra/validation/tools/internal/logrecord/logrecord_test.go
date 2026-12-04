@@ -276,6 +276,8 @@ func TestClassifyAccepts(t *testing.T) {
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"info","event":"access.decision","service":"core","operation":"group.onboarding.get","capability":"group.read","outcome":"allow","reason":"allowed"}`, "access.decision"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"access.decision","service":"core","operation":"group.onboarding.complete_new","capability":"group.complete_onboarding","outcome":"deny","reason":"write_conflict"}`, "access.decision"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"info","event":"access.decision","service":"core","operation":"group.onboarding.complete_existing","capability":"group.complete_onboarding","outcome":"allow","reason":"allowed"}`, "access.decision"},
+		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"info","event":"access.decision","service":"core","operation":"group.business_profile.replace_existing","capability":"group.complete_onboarding","outcome":"allow","reason":"allowed"}`, "access.decision"},
+		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"access.decision","service":"core","operation":"group.business_profile.replace_new","capability":"group.complete_onboarding","outcome":"deny","reason":"write_conflict"}`, "access.decision"},
 		// G060 (r1 C2): the Business Profile listing is a metadata read guarded by business_profile.profile.read; an
 		// override-based management allow carries reason allowed_override on its management capability only.
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"info","event":"access.decision","service":"core","operation":"business_profile.list","capability":"business_profile.profile.read","outcome":"allow","reason":"allowed"}`, "access.decision"},
