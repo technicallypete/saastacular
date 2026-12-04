@@ -41,6 +41,9 @@ type TransferViewProps = {
   // "Members of <scopeName>".
   backLabel?: string;
   search: Record<string, string | string[] | undefined>;
+  // G060 (as on the members page): true when the page's Group read says the caller holds no Group role (an override is
+  // never a self membership), so no own-membership read is issued and no ownership control is drawn.
+  nonMember?: boolean;
 };
 
 // Draft 3's top padding (the frame has no page level of its own; the page bar sits above).
@@ -68,7 +71,7 @@ function page(search: TransferViewProps["search"]): string | undefined {
   return typeof v === "string" && isId(v) ? v : undefined;
 }
 
-export async function transferView({ r, scope, membersHref, action, path, scopeName, backLabel, search }: TransferViewProps): Promise<ReactNode> {
+export async function transferView({ r, scope, membersHref, action, path, scopeName, backLabel, search, nonMember = false }: TransferViewProps): Promise<ReactNode> {
   const title = `Transfer ownership of ${scopeName}`;
   const membersLabel = backLabel ?? `Members of ${scopeName}`;
   const frame = (body: ReactNode) =>
@@ -86,10 +89,10 @@ export async function transferView({ r, scope, membersHref, action, path, scopeN
         </div>
       </Section>,
     );
-  const self = await selfMembership(r.lookup(), r.credential, r.origin, scope);
-  if (!self.ok) return r.refused(asOnboardingError(self.error));
+  const self = nonMember ? undefined : await selfMembership(r.lookup(), r.credential, r.origin, scope);
+  if (self !== undefined && !self.ok) return r.refused(asOnboardingError(self.error));
   // Ownership actions are own-only in core: only an actual owner reads the candidates or sees the form.
-  if (self.value.role !== ROLES[scope.kind].owner) {
+  if (self === undefined || self.value.role !== ROLES[scope.kind].owner) {
     return frame(
       <p className={`mt-4 ${VIEW_SUBTITLE} text-[0.9375rem]`} data-testid="transfer-not-owner">
         Only an owner of {scopeName} can transfer its ownership. <TextLink href={membersHref}>{membersLabel}</TextLink>
