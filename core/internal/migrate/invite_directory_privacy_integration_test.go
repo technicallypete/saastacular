@@ -86,8 +86,9 @@ func TestInviteDirectoryPrivacyMigration(t *testing.T) {
 			t.Errorf("candidate reader at 26 does not carry exactly the narrowed admission:\n%s", body)
 		}
 		// The Group branch: MGR, then (GMGR OR OVR); version 25 had (GMGR OR (MGR AND OVR)).
+		// pg_get_expr deparses an IN list as "= ANY (ARRAY[...])".
 		if pol26 == pol25 || strings.Count(pol26, "rls_org_role()") != 2 ||
-			!strings.Contains(pol26, "IN ('group_owner'::text, 'group_admin'::text)) OR COALESCE(") {
+			!strings.Contains(pol26, "= ANY (ARRAY['group_owner'::text, 'group_admin'::text])) OR COALESCE(") {
 			t.Errorf("invitations_insert at 26:\n%s\n(version 25:\n%s)", pol26, pol25)
 		}
 		if got := otherPolicies(t); got != others25 {
