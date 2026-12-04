@@ -2179,13 +2179,35 @@ func (e *itEnv) rlsProfile(t *testing.T, rt *pgx.Conn, w *rlsOracleWorld) {
 		membersA := []string{"ownerA", "adminA", "memberA", "gOwnerA1", "adminA2", "memberA2", "ownerA4", "crossUser"}
 		provider := func(l string) string { return "Oracle " + l }
 
-		// P-PICK-1 baseline: no profile row yet, exactly the version-22 candidates of A1 for its owner, on every page size.
+		// P-PICK-1 baseline: no profile row yet. Migration 00026 (OS009, Workspace invite directory privacy) admits an
+		// Organization owner or admin with authority over the Group (its own group_owner/group_admin role or the
+		// override) only: gOwnerA1, A1's owner and an ordinary Organization member (a Workspace-only manager), reads no
+		// candidate on any page size.
 		as("gOwnerA1", "A", "")
+		for _, limit := range []int{101, 2, 1} {
+			if got := pick("A1", limit); len(got) != 0 {
+				t.Errorf("P-PICK-1 baseline, Workspace-only owner (page %d): %q, want no candidates (00026)", limit, got)
+			}
+		}
+		// The eligible issuer under 00026: adminA, an Organization admin and an ordinary member of A1, with the override
+		// that ownerA enables inside a savepoint rolled back below, so the matrix that follows runs with the override off
+		// as before. Exactly the version-22 candidates of A1, order and cursor on every page size (no profile row yet,
+		// so every name is the provider's; adminA is bound in A1 and is not a candidate).
+		base, err := tx.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !w.applyOverride(t, base, rlsContext{Actor: "adminA", Org: "A", Shape: "valid", Override: true}, ptr(id("adminA")), ptr(id("A")), ptr("")) {
+			return
+		}
 		baseline := candidates("A1", membersA, provider)
 		for _, limit := range []int{101, 2, 1} {
 			if got := pick("A1", limit); !slices.Equal(got, baseline) {
 				t.Errorf("P-PICK-1 baseline (page %d): %q, want the version-22 candidates %q", limit, got, baseline)
 			}
+		}
+		if err := base.Rollback(ctx); err != nil {
+			t.Fatalf("P-PICK-1 baseline: rolling back the override savepoint: %v", err)
 		}
 
 		// The explicit names, each planted by its own user (IDENTITY shape; profile.updated name_changed is captured with
@@ -2351,7 +2373,7 @@ LEFT JOIN app.account_profiles ap ON ap.user_id = u.id WHERE u.id::text = ANY ($
 			// Organization administrator sees every row and every effective name.
 			{"memberA", names("memberA", "Z")},
 			{"adminA", names("memberA", "Z", "memberA2", "Override memberA2", "crossUser", "Override crossUser")},
-			// a Group owner's picker view (provider names for unrelated candidates) is proven below by P-PICK-1/2.
+			// a Workspace-only Group owner's picker reads no candidate at all (00026), proven below by P-PICK-1/2.
 		} {
 			as(c.viewer, "A", "")
 			if got := one(join, []string{id("memberA"), id("memberA2"), id("crossUser")}); got != c.want {
@@ -2359,23 +2381,18 @@ LEFT JOIN app.account_profiles ap ON ap.user_id = u.id WHERE u.id::text = ANY ($
 			}
 		}
 
-		// P-PICK-1/2: the same issuer after the edits: identical candidates, order and cursor on every page size; the
-		// effective name only for the shared-Group candidate (crossUser through A3), the provider name for every unrelated
-		// one (memberA, adminA2, memberA2, ownerA4).
+		// P-PICK-1/2: the same issuers after the edits. gOwnerA1 still reads no candidate (00026), so no name, edited or
+		// not, reaches a Workspace-only manager through the picker.
 		as("gOwnerA1", "A", "")
-		edited := candidates("A1", membersA, func(l string) string {
-			if l == "crossUser" {
-				return "Override crossUser"
-			}
-			return provider(l)
-		})
 		for _, limit := range []int{101, 2, 1} {
-			if got := pick("A1", limit); !slices.Equal(got, edited) {
-				t.Errorf("P-PICK-1/2 (page %d): %q, want %q", limit, got, edited)
+			if got := pick("A1", limit); len(got) != 0 {
+				t.Errorf("P-PICK-1/2 Workspace-only owner (page %d): %q, want no candidates (00026)", limit, got)
 			}
 		}
-		// P-PICK-3: an Organization-admin issuer (adminA through the override, enabled by ownerA in this transaction) sees
-		// every candidate's effective name; still no avatar field (the result columns are user_id and display_name only).
+		// The eligible issuer adminA (the override, enabled by ownerA in this transaction and kept for P-PICK-3 and the
+		// disable below): identical candidates, order and cursor on every page size. An Organization admin's relationship
+		// predicate admits every Organization member, so each candidate carries its effective name: the explicit one of
+		// memberA ("Z"), memberA2, adminA2, ownerA4 and crossUser, the provider's for ownerA, which has no row.
 		if !w.applyOverride(t, tx, rlsContext{Actor: "adminA", Org: "A", Shape: "valid", Override: true}, ptr(id("adminA")), ptr(id("A")), ptr("")) {
 			return
 		}
@@ -2383,11 +2400,26 @@ LEFT JOIN app.account_profiles ap ON ap.user_id = u.id WHERE u.id::text = ANY ($
 			switch l {
 			case "memberA":
 				return "Z"
-			case "memberA2", "adminA2", "crossUser":
+			case "memberA2", "adminA2", "crossUser", "ownerA4":
 				return "Override " + l
 			}
 			return provider(l)
 		}
+		edited := candidates("A1", membersA, effective)
+		for _, limit := range []int{101, 2, 1} {
+			if got := pick("A1", limit); !slices.Equal(got, edited) {
+				t.Errorf("P-PICK-1/2 (page %d): %q, want %q", limit, got, edited)
+			}
+		}
+		// The override does not admit an ordinary Organization member either (00026: Organization owner/admin AND (Group
+		// owner/admin OR override)).
+		as("gOwnerA1", "A", "")
+		if got := pick("A1", 101); len(got) != 0 {
+			t.Errorf("P-PICK-1/2 Workspace-only owner with the override: %q, want no candidates (00026)", got)
+		}
+		// P-PICK-3: the Organization-admin issuer (adminA through the override) on another Group sees every candidate's
+		// effective name; still no avatar field (the result columns are user_id and display_name only).
+		as("adminA", "A", "")
 		if got, want := pick("A4", 101), candidates("A4", membersA, effective); !slices.Equal(got, want) {
 			t.Errorf("P-PICK-3 Organization-admin issuer: %q, want %q", got, want)
 		}
@@ -2404,7 +2436,8 @@ LEFT JOIN app.account_profiles ap ON ap.user_id = u.id WHERE u.id::text = ANY ($
 		if got := one(`SELECT name FROM app.rls_account_profile($1::uuid)`, id("memberA2")); got != "Override memberA2" {
 			t.Errorf("disabled subject's projection: %s, want Override memberA2", got)
 		}
-		as("gOwnerA1", "A", "")
+		// The eligible issuer adminA (the override is still on) pages past the disabled candidate.
+		as("adminA", "A", "")
 		var withoutDisabled []string
 		for _, c := range edited {
 			if !strings.HasPrefix(c, "memberA2|") {
