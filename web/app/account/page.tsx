@@ -104,7 +104,7 @@ export default async function Account({ searchParams }: { searchParams: SearchPa
           <Heading level={1} id="account-title" className="mt-6">
             Your account
           </Heading>
-          <StatusMessage message="Your account details are unavailable right now. Please try again later." className="mt-10" />
+          <StatusMessage message="Your account details are unavailable right now. Please try again later." className="mt-10" tone="bad" />
         </Section>
       )}
     </AppShell>
