@@ -32,13 +32,14 @@ import (
 	"core/internal/tenancy/access"
 )
 
-// The eight method/path pairs on six paths.
+// The nine method/path pairs on six paths (OS005 Plan r5 adds the Business Profile replace beside completion).
 const (
 	RouteListGroups    = "GET /internal/v1/groups"
 	RouteSuggestSlug   = "POST /internal/v1/groups/slug-suggestion"
 	RouteCreateGroup   = "POST /internal/v1/groups"
 	RouteGetGroup      = "GET /internal/v1/groups/{id}"
 	RouteCompleteGroup = "POST /internal/v1/groups/{id}/business-profile"
+	RouteReplaceGroup  = "PUT /internal/v1/groups/{id}/business-profile"
 	RouteListProfiles  = "GET /internal/v1/business-profiles"
 	RouteGetProfile    = "GET /internal/v1/business-profiles/{id}"
 	RouteUpdateProfile = "PUT /internal/v1/business-profiles/{id}"
@@ -149,6 +150,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc(RouteCreateGroup, h.mutation("create_group", maxBody, h.createGroup))
 	mux.HandleFunc(RouteGetGroup, h.getGroup)
 	mux.HandleFunc(RouteCompleteGroup, bounded(completionRequestDeadline, h.mutation("complete_onboarding", maxProfileBody, h.completeGroup)))
+	// The replace locks the same target Workspace as completion, so it shares completion's deadline and admission.
+	mux.HandleFunc(RouteReplaceGroup, bounded(completionRequestDeadline, h.mutation("replace_business_profile", maxProfileBody, h.replaceGroup)))
 	mux.HandleFunc(RouteListProfiles, h.listProfiles)
 	mux.HandleFunc(RouteGetProfile, h.getProfile)
 	mux.HandleFunc(RouteUpdateProfile, h.mutation("update_profile", maxProfileBody, h.updateProfile))
@@ -554,6 +557,9 @@ type body struct {
 	Mode              *string      `json:"mode"`
 	Profile           *profileBody `json:"profile"`
 	BusinessProfileID *string      `json:"business_profile_id"`
+	// ExpectedBusinessProfileID is the replace route's guard (the Workspace's current profile); every other route
+	// refuses it.
+	ExpectedBusinessProfileID *string `json:"expected_business_profile_id"`
 }
 
 // mutation reads at most budget bytes (more is invalid_request before any decode, guard or write), decodes the body
@@ -596,7 +602,8 @@ func (h *Handler) mutation(op string, budget int64, act func(w *recorder, r *htt
 }
 
 func (h *Handler) suggestSlug(w *recorder, _ *http.Request, s scope, in body) {
-	if in.Name == nil || in.Slug != nil || in.Mode != nil || in.Profile != nil || in.BusinessProfileID != nil {
+	if in.Name == nil || in.Slug != nil || in.Mode != nil || in.Profile != nil || in.BusinessProfileID != nil ||
+		in.ExpectedBusinessProfileID != nil {
 		h.fail(w, errInvalidRequest)
 		return
 	}
@@ -609,7 +616,7 @@ func (h *Handler) suggestSlug(w *recorder, _ *http.Request, s scope, in body) {
 }
 
 func (h *Handler) createGroup(w *recorder, _ *http.Request, s scope, in body) {
-	if in.Name == nil || in.Mode != nil || in.Profile != nil || in.BusinessProfileID != nil {
+	if in.Name == nil || in.Mode != nil || in.Profile != nil || in.BusinessProfileID != nil || in.ExpectedBusinessProfileID != nil {
 		h.fail(w, errInvalidRequest)
 		return
 	}
@@ -631,7 +638,7 @@ func (h *Handler) completeGroup(w *recorder, r *http.Request, s scope, in body) 
 		h.fail(w, errNotFound)
 		return
 	}
-	if in.Mode == nil || in.Name != nil || in.Slug != nil {
+	if in.Mode == nil || in.Name != nil || in.Slug != nil || in.ExpectedBusinessProfileID != nil {
 		h.fail(w, errInvalidRequest)
 		return
 	}
@@ -665,13 +672,61 @@ func (h *Handler) completeGroup(w *recorder, r *http.Request, s scope, in body) 
 	writeJSON(w, http.StatusOK, map[string]any{"group": groupJSON(v)})
 }
 
+// replaceGroup replaces the Business Profile of a completed Workspace (OS005 Plan r5): the body names mode,
+// expected_business_profile_id (the current profile) and either a new profile or business_profile_id. It shares
+// completion's bounded deadline and admission; the facade decides authority and the expected comparison on the locked
+// facts (conflict association_changed or association_missing, zero writes).
+func (h *Handler) replaceGroup(w *recorder, r *http.Request, s scope, in body) {
+	g, err := access.ParseGroupID(r.PathValue("id"))
+	if err != nil {
+		h.fail(w, errNotFound)
+		return
+	}
+	if in.Mode == nil || in.ExpectedBusinessProfileID == nil || in.Name != nil || in.Slug != nil {
+		h.fail(w, errInvalidRequest)
+		return
+	}
+	expected, perr := access.ParseBusinessProfileID(*in.ExpectedBusinessProfileID)
+	if perr != nil {
+		h.refuse(w, errInvalidRequest, "invalid_id")
+		return
+	}
+	release, ok := h.admit.try([16]byte(s.tc.Subject()))
+	if !ok {
+		h.fail(w, errUnavailable)
+		return
+	}
+	defer release()
+	var v access.GroupOnboarding
+	switch {
+	case *in.Mode == "new" && in.Profile != nil && in.BusinessProfileID == nil:
+		v, err = h.acc.ReplaceGroupBusinessProfileWithNewProfile(s.ctx, s.tc, g, expected, in.Profile.context())
+	case *in.Mode == "existing" && in.Profile == nil && in.BusinessProfileID != nil:
+		p, perr := access.ParseBusinessProfileID(*in.BusinessProfileID)
+		if perr != nil {
+			h.refuse(w, errInvalidRequest, "invalid_id")
+			return
+		}
+		v, err = h.acc.ReplaceGroupBusinessProfileWithProfile(s.ctx, s.tc, g, expected, p)
+	default:
+		h.fail(w, errInvalidRequest)
+		return
+	}
+	if err != nil {
+		h.refuseErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"group": groupJSON(v)})
+}
+
 func (h *Handler) updateProfile(w *recorder, r *http.Request, s scope, in body) {
 	p, err := access.ParseBusinessProfileID(r.PathValue("id"))
 	if err != nil {
 		h.fail(w, errNotFound)
 		return
 	}
-	if in.Profile == nil || in.Name != nil || in.Slug != nil || in.Mode != nil || in.BusinessProfileID != nil {
+	if in.Profile == nil || in.Name != nil || in.Slug != nil || in.Mode != nil || in.BusinessProfileID != nil ||
+		in.ExpectedBusinessProfileID != nil {
 		h.fail(w, errInvalidRequest)
 		return
 	}

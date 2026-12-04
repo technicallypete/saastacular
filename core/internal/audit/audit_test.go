@@ -62,6 +62,41 @@ func mig27Operations(t *testing.T, sql string) []string {
 	return out
 }
 
+// mig29Operations returns the operation list 00029 (OS005) declares. 00029 does not redeclare the list: its up section
+// narrowly replaces the version-28 constraint's tail anchor c_old (membership.roster) with c_new, which appends the two
+// Business Profile replace operations after it. So the version-29 list is v27, the 00027 list (00028 leaves it alone),
+// whose last name must be the anchor, plus the names c_new adds after the anchor, in order. The up section ends at
+// "-- +goose Down"; it must hold exactly one c_old and one c_new declaration and exactly one constraint statement built
+// from replace(def, c_old, c_new), so a tail that never reaches the constraint fails here.
+func mig29Operations(t *testing.T, sql string, v27 []string) []string {
+	t.Helper()
+	down := strings.Index(sql, "-- +goose Down")
+	if down < 0 {
+		t.Fatal("00029: no -- +goose Down marker")
+	}
+	up := sql[:down]
+	const constraint = `EXECUTE 'ALTER TABLE audit.events ADD CONSTRAINT events_operation_valid ' || replace(def, c_old, c_new);`
+	if strings.Count(up, constraint) != 1 {
+		t.Fatalf("00029 up section: want exactly one %q", constraint)
+	}
+	decl := func(name string) []string {
+		m := regexp.MustCompile(name+` text := \$c\$(.*?)\$c\$;`).FindAllStringSubmatch(up, -1)
+		if len(m) != 1 {
+			t.Fatalf("00029 up section: want exactly one %s declaration, found %d", name, len(m))
+		}
+		var out []string
+		for _, q := range regexp.MustCompile(`'([a-z_.]+)'::text`).FindAllStringSubmatch(m[0][1], -1) {
+			out = append(out, q[1])
+		}
+		return out
+	}
+	anchor, tail := decl("c_old"), decl("c_new")
+	if len(v27) == 0 || !slices.Equal(anchor, []string{v27[len(v27)-1]}) || len(tail) < 2 || tail[0] != anchor[0] {
+		t.Fatalf("00029: anchor %v and tail %v do not extend the 00027 list after its last name", anchor, tail)
+	}
+	return append(slices.Clone(v27), tail[1:]...)
+}
+
 // sqlList returns the quoted literals of the IN (...) list following marker in sql.
 func sqlList(t *testing.T, sql, marker string) []string {
 	t.Helper()
@@ -161,6 +196,11 @@ func TestCatalogParity(t *testing.T) {
 	// literal and the ops88 assignment; mig27Operations reads them from the up section only. 00026 touches no audit list,
 	// and the other catalog lists keep their 00024/00025 sources.
 	mig27 := readFile(t, "../../migrations/00027_group_address_invitations.sql")
+	// 00029 (OS005) changes only the operation constraint (+ group.business_profile.replace_existing and replace_new, 90)
+	// by a narrow replace of its tail after membership.roster; mig29Operations derives the version-29 list from the 00027
+	// list and that tail. 00028 touches no audit list.
+	mig29 := readFile(t, "../../migrations/00029_group_business_profile_replace.sql")
+	v27Operations := mig27Operations(t, mig27)
 	all := append(slices.Clone(TriggerActions), CoreActions...)
 	if len(TriggerActions) != 47 || len(CoreActions) != 7 || len(all) != 54 || len(ResourceTypes) != 14 {
 		t.Fatalf("catalog: %d trigger + %d core actions, %d resource types, want 47 + 7 = 54 and 14", len(TriggerActions), len(CoreActions),
@@ -169,7 +209,7 @@ func TestCatalogParity(t *testing.T) {
 	for name, c := range map[string]struct{ goList, migList []string }{
 		"actions":        {sorted(all), sortedStrings(sqlList(t, mig24, "ADD CONSTRAINT events_action_valid"))},
 		"reasons":        {sorted(Reasons), sortedStrings(sqlList(t, mig25, "ADD CONSTRAINT events_reason_valid"))},
-		"operations":     {sorted(Operations), sortedStrings(mig27Operations(t, mig27))},
+		"operations":     {sorted(Operations), sortedStrings(mig29Operations(t, mig29, v27Operations))},
 		"outcomes":       {sorted(Outcomes), sortedStrings(sqlList(t, mig, "CONSTRAINT events_outcome_valid"))},
 		"resource types": {sorted(ResourceTypes), sortedStrings(sqlList(t, mig24, "ADD CONSTRAINT events_resource_type_valid"))},
 		"trigger-owned":  {sorted(TriggerActions), sortedStrings(sqlList(t, mig24, "trig := NEW.action"))},
@@ -234,10 +274,19 @@ func TestCatalogParity(t *testing.T) {
 	// The 00027 operation list is the reviewed version-24 source (00025 and 00026 leave it alone) plus exactly
 	// membership.roster.
 	{
-		prev, v27 := sortedStrings(sqlList(t, mig24, "ADD CONSTRAINT events_operation_valid")), sortedStrings(mig27Operations(t, mig27))
+		prev, v27 := sortedStrings(sqlList(t, mig24, "ADD CONSTRAINT events_operation_valid")), sortedStrings(v27Operations)
 		plus := []string{string(OpMembershipRoster)}
 		if want := sortedStrings(append(slices.Clone(prev), plus...)); !slices.Equal(v27, want) {
 			t.Errorf("00027 operation list %v, want the version-24 list plus exactly %v", v27, plus)
+		}
+	}
+	// The 00029 operation list is the reviewed version-28 list (00027) plus exactly the two replace operations, appended
+	// after membership.roster in this order.
+	{
+		v29 := mig29Operations(t, mig29, v27Operations)
+		plus := []string{string(OpGroupBusinessProfileReplaceExisting), string(OpGroupBusinessProfileReplaceNew)}
+		if want := append(slices.Clone(v27Operations), plus...); !slices.Equal(v29, want) {
+			t.Errorf("00029 operation list %v, want the version-28 list plus exactly %v", v29, plus)
 		}
 	}
 	// The 00020 lists were the reviewed version-19 sources (actions and trigger-owned 00019, reasons and operations 00018,
@@ -281,8 +330,10 @@ func TestCatalogParity(t *testing.T) {
 	// OS008: +2 reasons (friendly_address_enabled, friendly_address_disabled), no operation (the shortcut reuses
 	// organization.get_policy and organization.set_policy).
 	// OS009 (00027): membership.roster is the 88th operation; the reasons are unchanged.
-	if len(Reasons) != 87 || len(Operations) != 88 {
-		t.Errorf("%d reasons, %d operations: want 87 and 88", len(Reasons), len(Operations))
+	// OS005 (00029): group.business_profile.replace_existing and replace_new are the 89th and 90th operations; the
+	// reasons are unchanged.
+	if len(Reasons) != 87 || len(Operations) != 90 {
+		t.Errorf("%d reasons, %d operations: want 87 and 90", len(Reasons), len(Operations))
 	}
 	// The 00017 lists stay the reviewed version-17 sources the 00018 lists extend (no value dropped).
 	for _, l := range []struct {

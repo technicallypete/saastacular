@@ -300,6 +300,133 @@ func (s *Service) CompleteGroupOnboardingWithProfile(ctx context.Context, tc *Te
 	return out, nil
 }
 
+// The Business Profile replace conflict fields (OS005 Plan r5); neither is a tenancy code.
+const (
+	fieldAssociationChanged = "association_changed" // expected is not the locked current profile (stale or lost race)
+	fieldAssociationMissing = "association_missing" // the Workspace is not completed: initial completion is the only insert
+)
+
+// replaceable is the replace state check on the locked facts (the target Workspace row lock serializes competing
+// switches and initial completion): an incomplete Workspace is conflict association_missing, a current profile other
+// than expected is conflict association_changed, both with zero writes. It returns the current profile.
+func replaceable(f Facts, g tenancy.GroupID, expected tenancy.BusinessProfileID) (tenancy.BusinessProfileID, *failure) {
+	cur, ok := association(f, g)
+	if !ok {
+		return tenancy.BusinessProfileID{}, &failure{code: CodeConflict, field: fieldAssociationMissing, reason: reasonWriteConflict}
+	}
+	if cur != expected {
+		return cur, &failure{code: CodeConflict, field: fieldAssociationChanged, reason: reasonWriteConflict}
+	}
+	return cur, nil
+}
+
+// replaceFailure maps a replace write failure: an association that is no longer expected (the statement's guarded
+// predicate matched no row) is association_changed; everything else as writeFailure.
+func replaceFailure(ctx context.Context, tx *trackedTx, err error) *failure {
+	if tenancy.CodeOf(err) == tenancy.CodeAssociationNotFound {
+		return &failure{code: CodeConflict, field: fieldAssociationChanged, reason: reasonWriteConflict}
+	}
+	return writeFailure(ctx, tx, err)
+}
+
+// ReplaceGroupBusinessProfileWithProfile replaces the Business Profile of a completed Workspace g, currently expected,
+// with the existing profile p (OS005 Plan r5): group.complete_onboarding on g, the locked state check, then
+// business_profile.select_for_onboarding on p on the same facts, exactly as completion with an existing profile. A p
+// equal to the current profile is success with zero writes. The association keeps its id; the update capture records
+// the unlinked and linked rows; one access.override_used row per override-allowed decision (the Workspace, and the
+// candidate with that Workspace).
+func (s *Service) ReplaceGroupBusinessProfileWithProfile(ctx context.Context, tc *TenantContext, g tenancy.GroupID, expected, p tenancy.BusinessProfileID) (GroupOnboarding, error) {
+	var out GroupOnboarding
+	pre := func() *failure {
+		if f := targetID(g)(); f != nil {
+			return f
+		}
+		if f := targetID(expected)(); f != nil {
+			return f
+		}
+		return targetID(p)()
+	}
+	// act's ctx is the decision-bounded context (guardBounded): it shadows the caller's for the write below.
+	err := s.guardBounded(ctx, tc, opReplaceProfileExisting, capGroupCompleteOnboarding, Target{Kind: kindGroup, Group: g},
+		onboardingQuery(g, p), pre,
+		func(ctx context.Context, tx *trackedTx, f Facts) *failure {
+			cur, fl := replaceable(f, g, expected)
+			if fl != nil {
+				return fl
+			}
+			sel := tc.selection()
+			t := Target{Kind: kindProfile, Organization: tc.organization, Profile: p}
+			if ok, r := decide(capProfileSelect, sel, f, t); !ok {
+				res, id, grp := targetScope(t)
+				return markDenied(denial(capProfileSelect, sel, f, t, r), sel, f, res, id, grp)
+			}
+			if p == cur {
+				out = withAuthority(GroupOnboarding{Group: findGroup(f, g), BusinessProfileID: &cur, Complete: true}, sel, f)
+				return nil
+			}
+			if err := tenancy.ReplaceGroupBusinessProfileTx(ctx, tx, f.Organization.ID, g, cur, p); err != nil {
+				return replaceFailure(ctx, tx, err)
+			}
+			out = withAuthority(GroupOnboarding{Group: findGroup(f, g), BusinessProfileID: &p, Complete: true}, sel, f)
+			if fl := s.overrideUsed(ctx, tx, tc, f, capGroupCompleteOnboarding, Target{Kind: kindGroup, Group: g},
+				opReplaceProfileExisting, tenancy.GroupID{}); fl != nil {
+				return fl
+			}
+			return s.overrideUsed(ctx, tx, tc, f, capProfileSelect, t, opReplaceProfileExisting, g)
+		})
+	if err != nil {
+		return GroupOnboarding{}, err
+	}
+	return out, nil
+}
+
+// ReplaceGroupBusinessProfileWithNewProfile replaces the Business Profile of a completed Workspace g, currently
+// expected, with a new profile created from c (OS005 Plan r5; group.complete_onboarding on g and the locked state
+// check). The new profile and the replace commit together or not at all, so a failure at any step leaves the previous
+// association intact; the database admits the replace because the profile was inserted by this transaction. One
+// access.override_used row (the Workspace) when the override decided; never a profile row.
+func (s *Service) ReplaceGroupBusinessProfileWithNewProfile(ctx context.Context, tc *TenantContext, g tenancy.GroupID, expected tenancy.BusinessProfileID, c tenancy.BusinessContext) (GroupOnboarding, error) {
+	var out GroupOnboarding
+	pre := func() *failure {
+		if f := targetID(g)(); f != nil {
+			return f
+		}
+		if f := targetID(expected)(); f != nil {
+			return f
+		}
+		if _, err := tenancy.ValidateBusinessContext(c); err != nil {
+			return inputFailure(err, reasonInputInvalid)
+		}
+		return nil
+	}
+	// act's ctx is the decision-bounded context (guardBounded): it shadows the caller's for every write below.
+	err := s.guardBounded(ctx, tc, opReplaceProfileNew, capGroupCompleteOnboarding, Target{Kind: kindGroup, Group: g},
+		onboardingQuery(g, tenancy.BusinessProfileID{}), pre,
+		func(ctx context.Context, tx *trackedTx, f Facts) *failure {
+			cur, fl := replaceable(f, g, expected)
+			if fl != nil {
+				return fl
+			}
+			p, ok := newKey[tenancy.BusinessProfileID]()
+			if !ok {
+				return fail(CodeInternal, reasonStoreUnavailable)
+			}
+			if _, err := tenancy.CreateBusinessProfileTx(ctx, tx, f.Organization.ID, p, c); err != nil {
+				return writeFailure(ctx, tx, err)
+			}
+			if err := tenancy.ReplaceGroupBusinessProfileTx(ctx, tx, f.Organization.ID, g, cur, p); err != nil {
+				return replaceFailure(ctx, tx, err)
+			}
+			out = withAuthority(GroupOnboarding{Group: findGroup(f, g), BusinessProfileID: &p, Complete: true}, tc.selection(), f)
+			return s.overrideUsed(ctx, tx, tc, f, capGroupCompleteOnboarding, Target{Kind: kindGroup, Group: g}, opReplaceProfileNew,
+				tenancy.GroupID{})
+		})
+	if err != nil {
+		return GroupOnboarding{}, err
+	}
+	return out, nil
+}
+
 // G018 slice 2 (Plan r5 §1.5, §5.1): the identifier and context types of the onboarding surface, named here so that
 // its HTTP adapter (core/internal/onboarding/api) never imports the tenancy package (the importer boundary).
 type (
