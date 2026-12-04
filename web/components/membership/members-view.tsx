@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
 
 import { StatusMessage } from "@/components/account/status-message";
+import { SegmentedFilter } from "@/components/controls/segmented-filter";
+import { PageHeading } from "@/components/layout/page-heading";
+import { SETTINGS_PAGE_COLUMN, TITLE_BLOCK_END_14 } from "@/components/layout/surfaces";
 import { param, type OnboardingRequest } from "@/components/onboarding/onboarding-frame";
-import { Section } from "@/components/vestive/layout";
-import { Heading, Kicker, Text, TextLink } from "@/components/vestive/typography";
+import { D31_NOTE } from "@/components/settings/draft-face";
+import { Text, TextLink } from "@/components/vestive/typography";
 import {
   ACTION_STATUS,
   invitationCandidates,
@@ -48,6 +51,12 @@ import { RosterView } from "./roster-view";
 // the address section is shown only with can_invite_by_address; neither hint shows no invite form and no wording about
 // it. A current Group member who does not administer its members sees core's read-only roster (roster-view.tsx) in place
 // of the old "Only the administrators" sentence; the Organization page keeps that sentence and reads no roster.
+// OS005 L4i (Plan r5 §5.1 Members list, Pending invitations, Roster; §5.2; §5.3): presentation only. The page sits on the
+// shared Settings column under the page's settings-level bar (drawn by the page): the application-scale title, the
+// one-line subtitle, then for administrators a segmented "Members · n | Pending invitations · n" jump (in-page anchors to
+// the two collections; both stay listed, so no read, cursor or route changes) over one directory frame holding the member
+// rows (row "…" menus) and the invitation rows (inline Revoke). The invite and transfer forms stay where they were, below
+// the directory. Every read, hint, guard, form action, field and test id above is unchanged.
 
 type Ready = Extract<OnboardingRequest, { ready: true }>;
 type Search = Record<string, string | string[] | undefined>;
@@ -59,6 +68,20 @@ export const OVERRIDE_ADMIN_NOTICE =
 export const OVERRIDE_MEMBER_NOTICE = "You also administer this Group's members through the Organization setting.";
 export const NOT_ADMINISTERED_NOTICE =
   "You can see this Group as an owner or admin of this workspace, but you are not a member of it. Only this Group's own owners and admins can see and manage its members.";
+// OS005 L4i (Plan r5 §5.3): the one-sentence description under the Members title, passed by both members pages.
+export const MEMBERS_SUBTITLE = "People who can see and work in this Workspace.";
+
+// The directory's single frame around both collections (each row draws its own bottom hairline). It does not clip, so an
+// open row "…" menu floating below its trigger stays fully visible even on the last row. While "Pending invitations" has
+// moved focus to the visually hidden invitations heading, the frame carries the visible focus cue.
+const DIRECTORY =
+  "min-w-0 rounded-[18px] border border-solid border-border bg-background has-[#invitation-list-title:focus]:outline-2 has-[#invitation-list-title:focus]:outline-offset-4 has-[#invitation-list-title:focus]:outline-solid has-[#invitation-list-title:focus]:outline-ring";
+// Each collection's last row drops its border; when invitation rows follow, the last member row restores its bottom
+// hairline so it divides the two collections.
+const LAST_ROW_RULE =
+  "[&_[data-testid=invitation-row]:last-child]:border-b-0 [&:not(:has([data-testid=invitation-row]))_[data-testid=member-row]:last-child]:border-b-0 [&:has([data-testid=invitation-row])_[data-testid=member-row]:last-child]:border-b";
+const INSIDE = "px-[1.125rem] py-3.5";
+const PAGING = "flex flex-wrap gap-x-6 gap-y-2";
 
 // The frame's fixed refusal pages take the onboarding codes; membership's own unavailable code is the same case.
 export function asOnboardingError(e: MembershipError): OnboardingError {
@@ -82,29 +105,35 @@ type Props = {
   authority?: GroupAuthorityHints;
   // Links shown below the page to an Organization owner or admin only (G060: the Group-administration setting).
   staffLinks?: ReactNode;
+  // OS005 L4i: the one-sentence description under the title, composed by the page.
+  subtitle?: string;
 };
 
-export async function membersView({ r, scope, title, where, path, search, back, authority, staffLinks }: Props): Promise<ReactNode> {
+export async function membersView({ r, scope, title, where, path, search, back, authority, staffLinks, subtitle }: Props): Promise<ReactNode> {
   const status = param(search.status);
   // G060: no own-membership read without an actual Group role (an override is never a self membership).
   const nonMember = scope.kind === "group" && authority !== undefined && authority.selfRole === null;
   const self: MembershipResult<SelfMember> | undefined = nonMember ? undefined : await selfMembership(r.lookup(), r.credential, r.origin, scope);
   const heading = (
-    <>
-      <Kicker>Members</Kicker>
-      <Heading level={1} id="members-title" className="mt-6 [overflow-wrap:anywhere]">
+    <div className={`grid min-w-0 gap-1.5 ${TITLE_BLOCK_END_14}`}>
+      <PageHeading level={1} scale="app" id="members-title" className="m-0 [overflow-wrap:anywhere]">
         {title}
-      </Heading>
-    </>
+      </PageHeading>
+      {subtitle === undefined ? null : (
+        <p className={D31_NOTE} data-testid="members-subtitle">
+          {subtitle}
+        </p>
+      )}
+    </div>
   );
   if (self !== undefined && !self.ok) {
     // After a successful leave the caller is no longer a member: the closed "left" status is shown instead of a refusal.
     if (status === "left" && (self.error === "not_found" || self.error === "not_available" || self.error === "forbidden")) {
       return r.frame(
-        <Section id="members" aria-labelledby="members-title">
+        <section id="members" aria-labelledby="members-title" className={SETTINGS_PAGE_COLUMN}>
           {heading}
-          <StatusMessage message={`You have left ${where}.`} className="mt-10" />
-        </Section>,
+          <StatusMessage message={`You have left ${where}.`} />
+        </section>,
       );
     }
     return r.refused(asOnboardingError(self.error));
@@ -115,17 +144,17 @@ export async function membersView({ r, scope, title, where, path, search, back, 
     // G060 (D-10): a readable Group (metadata) whose members this caller does not administer: a truthful notice, no
     // table, no form and no self card; after a Leave the closed "left" status is shown instead.
     return r.frame(
-      <Section id="members" aria-labelledby="members-title">
+      <section id="members" aria-labelledby="members-title" className={SETTINGS_PAGE_COLUMN}>
         {heading}
         {status === "left" ? (
-          <StatusMessage message={`You have left ${where}.`} className="mt-10" />
+          <StatusMessage message={`You have left ${where}.`} />
         ) : (
-          <Text className="mt-10" data-testid="members-not-administered">
+          <Text className="m-0" data-testid="members-not-administered">
             {NOT_ADMINISTERED_NOTICE}
           </Text>
         )}
-        {back === undefined ? null : <div className="mt-12">{back}</div>}
-      </Section>,
+        {back === undefined ? null : <div>{back}</div>}
+      </section>,
     );
   }
   const viaOverride = scope.kind === "group" && authority?.managementSource === "organization_override";
@@ -144,9 +173,11 @@ export async function membersView({ r, scope, title, where, path, search, back, 
   if (administers) {
     // Ownership actions are own-only in core: only an actual owner reads the owner candidates.
     const owner = member !== undefined && member.role === ROLES[scope.kind].owner;
+    const membersAfter = cursor(search, "after");
+    const invitationsAfter = cursor(search, "invitations_after");
     const [members, invitations, owners, candidates] = await Promise.all([
-      listMembers(r.lookup(), r.credential, r.origin, scope, { after: cursor(search, "after") }),
-      listInvitations(r.lookup(), r.credential, r.origin, scope, { after: cursor(search, "invitations_after") }),
+      listMembers(r.lookup(), r.credential, r.origin, scope, { after: membersAfter }),
+      listInvitations(r.lookup(), r.credential, r.origin, scope, { after: invitationsAfter }),
       owner
         ? listMembers(r.lookup(), r.credential, r.origin, scope, {
             ownerCandidates: true,
@@ -157,45 +188,58 @@ export async function membersView({ r, scope, title, where, path, search, back, 
       scope.kind === "group" && picker ? invitationCandidates(r.lookup(), r.credential, r.origin, scope.groupId, { after: cursor(search, "candidates_after") }) : undefined,
     ]);
     const cand = candidates !== undefined && candidates.ok ? candidates.value : undefined;
-    const unavailable = (what: string) => <StatusMessage message={`The ${what} cannot be shown right now.`} className="mt-8" />;
+    const unavailable = (what: string, className?: string) => <StatusMessage message={`The ${what} cannot be shown right now.`} className={className} />;
+    // A count is shown only for a complete first page (no cursor requested, no next page); otherwise the bare label. The
+    // pending count counts only pending invitations; the list below keeps every state with its state pill.
+    const membersCount = members.ok && membersAfter === undefined && members.value.next === null ? members.value.members.length : null;
+    const pendingCount =
+      invitations.ok && invitationsAfter === undefined && invitations.value.next === null ? invitations.value.invitations.filter((i) => i.status === "pending").length : null;
     admin = (
       <>
-        <Heading level={2} id="member-list-title" className="mt-12">
-          Members
-        </Heading>
-        {members.ok ? (
-          <>
-            <MemberTable
-              kind={scope.kind}
-              members={members.value.members}
-              action={action}
-              csrfToken={r.csrfToken}
-              contextGroup={scope.kind === "group" ? scope.groupId : undefined}
-            />
-            {members.value.next === null ? null : (
-              <div className="mt-6">
-                <TextLink href={`${path}?after=${members.value.next}`}>Next members</TextLink>
-              </div>
+        <SegmentedFilter
+          label="Membership view"
+          testId="members-filter"
+          size="uniform"
+          selected="members"
+          items={[
+            { key: "members", label: "Members", href: "#member-list-title", count: membersCount, testId: "members-filter-members" },
+            { key: "pending", label: "Pending invitations", href: "#invitation-list-title", count: pendingCount, testId: "members-filter-pending" },
+          ]}
+        />
+        <div className={DIRECTORY} data-testid="members-directory">
+          <div className={`min-w-0 ${LAST_ROW_RULE}`}>
+            <h2 id="member-list-title" tabIndex={-1} className="sr-only scroll-mt-24 focus:outline-none">
+              Members
+            </h2>
+            {members.ok ? (
+              <MemberTable
+                kind={scope.kind}
+                members={members.value.members}
+                action={action}
+                csrfToken={r.csrfToken}
+                contextGroup={scope.kind === "group" ? scope.groupId : undefined}
+              />
+            ) : (
+              unavailable("member list", INSIDE)
             )}
-          </>
-        ) : (
-          unavailable("member list")
-        )}
-        <Heading level={2} id="invitation-list-title" className="mt-12">
-          Invitations
-        </Heading>
-        {invitations.ok ? (
-          <>
-            <InvitationList invitations={invitations.value.invitations} action={action} csrfToken={r.csrfToken} />
-            {invitations.value.next === null ? null : (
-              <div className="mt-6">
-                <TextLink href={`${path}?invitations_after=${invitations.value.next}`}>Next invitations</TextLink>
-              </div>
+            <h2 id="invitation-list-title" tabIndex={-1} className="sr-only scroll-mt-24 focus:outline-none">
+              Invitations
+            </h2>
+            {invitations.ok ? (
+              <InvitationList invitations={invitations.value.invitations} action={action} csrfToken={r.csrfToken} />
+            ) : (
+              unavailable("invitation list", INSIDE)
             )}
-          </>
-        ) : (
-          unavailable("invitation list")
-        )}
+          </div>
+        </div>
+        {(members.ok && members.value.next !== null) || (invitations.ok && invitations.value.next !== null) ? (
+          <div className={PAGING}>
+            {members.ok && members.value.next !== null ? <TextLink href={`${path}?after=${members.value.next}`}>Next members</TextLink> : null}
+            {invitations.ok && invitations.value.next !== null ? (
+              <TextLink href={`${path}?invitations_after=${invitations.value.next}`}>Next invitations</TextLink>
+            ) : null}
+          </div>
+        ) : null}
         {!picker ? null : candidates !== undefined && !candidates.ok ? (
           unavailable("list of workspace members to invite")
         ) : (
@@ -225,25 +269,25 @@ export async function membersView({ r, scope, title, where, path, search, back, 
   }
   const staff = member !== undefined && scope.kind === "organization" && (member.role === ROLES.organization.owner || member.role === ROLES.organization.admin);
   return r.frame(
-    <Section id="members" aria-labelledby="members-title">
+    <section id="members" aria-labelledby="members-title" className={SETTINGS_PAGE_COLUMN}>
       {heading}
-      <StatusMessage message={message} className="mt-10" />
+      <StatusMessage message={message} />
       {member === undefined ? (
-        <Text className="mt-10" data-testid="override-admin-notice">
+        <Text className="m-0" data-testid="override-admin-notice">
           {OVERRIDE_ADMIN_NOTICE}
         </Text>
       ) : (
         <SelfCard kind={scope.kind} action={action} csrfToken={r.csrfToken} self={member} where={where} />
       )}
       {member !== undefined && administers && viaOverride ? (
-        <Text className="mt-10" data-testid="override-admin-member-notice">
+        <Text className="m-0" data-testid="override-admin-member-notice">
           {OVERRIDE_MEMBER_NOTICE}
         </Text>
       ) : null}
       {admin}
-      {administers ? null : roster !== null ? roster : <Text className="mt-10">Only the administrators of {where} can see and manage its members.</Text>}
-      {staff && staffLinks !== undefined ? <div className="mt-12">{staffLinks}</div> : null}
-      {back === undefined ? null : <div className="mt-12">{back}</div>}
-    </Section>,
+      {administers ? null : roster !== null ? roster : <Text className="m-0">Only the administrators of {where} can see and manage its members.</Text>}
+      {staff && staffLinks !== undefined ? <div>{staffLinks}</div> : null}
+      {back === undefined ? null : <div>{back}</div>}
+    </section>,
   );
 }
