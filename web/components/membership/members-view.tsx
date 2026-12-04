@@ -9,7 +9,6 @@ import { D31_NOTE } from "@/components/settings/draft-face";
 import { Text, TextLink } from "@/components/vestive/typography";
 import {
   ACTION_STATUS,
-  invitationCandidates,
   isId,
   listInvitations,
   listMembers,
@@ -26,10 +25,11 @@ import {
 import { groupRoster } from "@/lib/group-roster-client";
 import type { GroupView, OnboardingError } from "@/lib/onboarding-client";
 
-import { AddressInvitationForm } from "./address-invitation-form";
-import { InvitationForm } from "./invitation-form";
+import { ButtonLink } from "@/components/controls/button-link";
+
 import { InvitationList } from "./invitation-list";
 import { MemberTable } from "./member-table";
+import { InviteAnchorRedirect, PendingArrival } from "./members-arrival";
 import { SelfCard, TransferForm } from "./ownership-forms";
 import { RosterView } from "./roster-view";
 
@@ -175,7 +175,8 @@ export async function membersView({ r, scope, title, where, path, search, back, 
     const owner = member !== undefined && member.role === ROLES[scope.kind].owner;
     const membersAfter = cursor(search, "after");
     const invitationsAfter = cursor(search, "invitations_after");
-    const [members, invitations, owners, candidates] = await Promise.all([
+    // OS005 L4j2: the Group invitation candidates are read by the dedicated Invite view (members/invite), not here.
+    const [members, invitations, owners] = await Promise.all([
       listMembers(r.lookup(), r.credential, r.origin, scope, { after: membersAfter }),
       listInvitations(r.lookup(), r.credential, r.origin, scope, { after: invitationsAfter }),
       owner
@@ -185,9 +186,7 @@ export async function membersView({ r, scope, title, where, path, search, back, 
             after: cursor(search, OWNER_CANDIDATE_CURSOR),
           })
         : undefined,
-      scope.kind === "group" && picker ? invitationCandidates(r.lookup(), r.credential, r.origin, scope.groupId, { after: cursor(search, "candidates_after") }) : undefined,
     ]);
-    const cand = candidates !== undefined && candidates.ok ? candidates.value : undefined;
     const unavailable = (what: string, className?: string) => <StatusMessage message={`The ${what} cannot be shown right now.`} className={className} />;
     // A count is shown only for a complete first page (no cursor requested, no next page); otherwise the bare label. The
     // pending count counts only pending invitations; the list below keeps every state with its state pill.
@@ -196,6 +195,9 @@ export async function membersView({ r, scope, title, where, path, search, back, 
       invitations.ok && invitationsAfter === undefined && invitations.value.next === null ? invitations.value.invitations.filter((i) => i.status === "pending").length : null;
     admin = (
       <>
+        {/* OS005 L4j2: Done and "Check pending invitations" on the Invite view hand the pending focus (and Done's sentence)
+            to this page once, in memory only (members-arrival.tsx). */}
+        <PendingArrival />
         <SegmentedFilter
           label="Membership view"
           testId="members-filter"
@@ -240,18 +242,18 @@ export async function membersView({ r, scope, title, where, path, search, back, 
             ) : null}
           </div>
         ) : null}
-        {!picker ? null : candidates !== undefined && !candidates.ok ? (
-          unavailable("list of workspace members to invite")
-        ) : (
-          <InvitationForm
-            kind={scope.kind}
-            action={action}
-            csrfToken={r.csrfToken}
-            candidates={cand?.candidates}
-            candidatesNext={cand === undefined || cand.next === null ? undefined : `${path}?candidates_after=${cand.next}`}
-          />
-        )}
-        {byAddress ? <AddressInvitationForm action={action} csrfToken={r.csrfToken} /> : null}
+        {/* OS005 L4j2 (Plan r5 §5.1 Invite rows, §5.2): under the same OS009 hint conditions as the former inline forms,
+            one Invite entry to the dedicated Invite view (members/invite), which draws the picker and address sections and
+            posts to the same action route. Its wrapper keeps the old in-page anchor id, so a bookmarked #invite-title lands
+            here without script and is replaced by the Invite view with it. */}
+        {picker || byAddress ? (
+          <div id="invite-title" className="scroll-mt-24" data-testid="members-invite-entry">
+            <ButtonLink href={`${path}/invite`} data-testid="members-invite">
+              Invite
+            </ButtonLink>
+            <InviteAnchorRedirect href={`${path}/invite`} />
+          </div>
+        ) : null}
         {owners === undefined ? null : owners.ok ? (
           <TransferForm
             kind={scope.kind}
