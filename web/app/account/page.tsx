@@ -92,6 +92,7 @@ export default async function Account({ searchParams }: { searchParams: SearchPa
         <AccountSections
           value={result.value}
           notice={notice}
+          noticeTone={status === "identity_conflict" ? "bad" : undefined}
           soleOwned={soleOwned}
           manages={manages}
           mcp={{ ctx: lookupContext(req.ctx), credential, origin, cursor: params.mcp_cursor, status: params.mcp_status }}
