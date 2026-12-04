@@ -50,7 +50,7 @@ export async function issuedAddressLink(page: Page): Promise<IssuedAddressLink> 
 export async function issueGroupAddressInvitation(page: Page, membersPath: string, email: string, role: "Admin" | "Member" = "Member"): Promise<IssuedAddressLink> {
   await page.goto(membersPath);
   const form = page.getByTestId("invitation-address-form");
-  await form.getByLabel("Email address").fill(email);
+  await form.getByLabel("Email address", { exact: true }).fill(email);
   await chooseOption(form.getByLabel("Role"), role);
   await form.getByRole("button", { name: "Create invitation" }).click();
   return issuedAddressLink(page);

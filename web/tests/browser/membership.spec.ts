@@ -347,7 +347,7 @@ test("[E-MEM-1] the Organization owner invites by address, sees the link once, a
   await page.goto("/organization/members");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Workspace members");
   const form = page.getByTestId("invitation-form");
-  await form.getByLabel("Email address").fill(address);
+  await form.getByLabel("Email address", { exact: true }).fill(address);
   await chooseOption(form.getByLabel("Role"), "Member");
   await form.getByRole("button", { name: "Create invitation" }).click();
   const { link, token } = await issuedLink(page);
@@ -929,7 +929,7 @@ test("[E-MEM-11] a Group-only manager's members page offers only the address for
     await expect(page.getByRole("heading", { level: 2, name: "Invite by email address" }), label).toBeVisible();
     const form = page.getByTestId("invitation-address-form");
     await expect(form, `${label}: the address form`).toBeVisible();
-    await expect(form.getByLabel("Email address"), `${label}: Email address`).toBeVisible();
+    await expect(form.getByLabel("Email address", { exact: true }), `${label}: Email address`).toBeVisible();
     await expect(form.getByLabel("Role"), `${label}: Role`).toBeVisible();
     await expect(form.getByRole("button", { name: "Create invitation" }), `${label}: Create invitation`).toBeVisible();
     await expect(form.getByRole("option"), `${label}: no people listed`).toHaveCount(0);
@@ -978,7 +978,7 @@ test("[E-MEM-12] a Group owner issues an address invitation by keyboard only; th
   await page.goto(membersOf(groupId));
   await expect(page.getByTestId("invitation-form"), "no picker for a Group-only manager").toHaveCount(0);
   const form = page.getByTestId("invitation-address-form");
-  await tabTo(page, form.getByLabel("Email address"), "the Email address field");
+  await tabTo(page, form.getByLabel("Email address", { exact: true }), "the Email address field");
   await page.keyboard.type(address);
   await expect(form.getByLabel("Role")).toHaveText(/Member/);
   await tabTo(page, form.getByRole("button", { name: "Create invitation" }), "Create invitation");
@@ -1160,7 +1160,7 @@ test("[S-MEM-A11Y] the address form and the read-only roster: keyboard reach, ax
   const link = await inviteToGroupByAddress(page, groupId, ALICE, "Member");
   await page.goto(membersOf(groupId));
   const form = page.getByTestId("invitation-address-form");
-  await tabTo(page, form.getByLabel("Email address"), "Email address");
+  await tabTo(page, form.getByLabel("Email address", { exact: true }), "Email address");
   await tabTo(page, form.getByLabel("Role"), "Role");
   await tabTo(page, form.getByRole("button", { name: "Create invitation" }), "Create invitation");
   await audit(page, "address form");
