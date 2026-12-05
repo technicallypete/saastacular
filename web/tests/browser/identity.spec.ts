@@ -1817,3 +1817,116 @@ test("[E-BRD-6] interleaved hosts and viewers get exactly their own pages; HTML 
   expect(await tenantColour(page, "primary")).toBe(SEED_COLOURS.dark.primary);
   expect(await logoAt(page, "/branding/logo?v=0123456789ab")).toMatchObject({ status: 404, cache: "no-store" });
 });
+
+// --- OS005 E4 signed-in Workspace shell (Plan r5 §10.2 E4) -----------------------------------------------------------
+// The Workspace shell of a signed-in member of the host's Organization (components/layout/workspace-shell.tsx and its
+// rail, drawer, launcher, profile menu, page bar and search): an expanded rail beside main from 1024px, a phone header
+// with a Sheet drawer below it, exactly one of the two drawn at each width. Ported from the Beginify workspace.spec.ts
+// and settings.spec.ts shell cases whose subject exists here; every selector, role, label and text is the L2 shell's own.
+// The seeded Research Group of Organization A (infra/identity/mcp-seed.sql) is the selected Workspace; bob holds a role
+// in it. These cases only read: no sign-out, Workspace or membership write is submitted. The anonymous frame cases above
+// are unchanged. The Light/Dark appearance is the project's.
+
+const SHELL_GROUP = "0f14a000-0000-4000-8000-0000000000a1"; // Organization A's Research Group (slug research)
+const SHELL_GROUP_NAME = "Research";
+const SHELL_DESKTOP = { width: 1440, height: 900 };
+const SHELL_PHONE = { width: 390, height: 844 };
+const SHELL_ROOT = '[data-testid="workspace-shell"]';
+const shellIn = (state: "selected" | "none" | "unavailable") => `${SHELL_ROOT}[data-workspace-state="${state}"]`;
+type ShellLocator = ReturnType<Page["getByTestId"]>;
+
+// Signs in on org-a at the viewport and opens path; any other answer than a completed sign-in and a 200 page stops the
+// case at once (setup, not the subject).
+async function shellAt(page: Page, who: Credentials, path: string, viewport: { width: number; height: number }) {
+  await page.setViewportSize(viewport);
+  await signIn(page, who);
+  expect(statusOf(page.url()), "setup: the sign-in completed").toBe("signed_in");
+  const r = await page.goto(path);
+  expect(r?.status(), `setup: ${path} answers`).toBe(200);
+}
+
+async function shellNoHorizontalScroll(page: Page, label: string) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no horizontal scroll (${label})`).toBe(true);
+}
+
+// Inside root (the drawer or the desktop rail) no element reaches past its right edge, and root and every scroll
+// container in it have scrollWidth <= clientWidth with an attempted horizontal scroll leaving scrollLeft at 0.
+async function shellNoSidewaysScroll(page: Page, root: ShellLocator, label: string) {
+  const found = await root.evaluate((r) => {
+    const rb = r.getBoundingClientRect();
+    const problems: string[] = [];
+    const name = (e: Element) => `${e.tagName.toLowerCase()}${e.getAttribute("data-testid") ? `[${e.getAttribute("data-testid")}]` : ""}`;
+    for (const e of [r, ...Array.from(r.querySelectorAll("*"))] as HTMLElement[]) {
+      const b = e.getBoundingClientRect();
+      if (e !== r && b.width > 0 && b.right > rb.right + 0.5) problems.push(`${name(e)} right ${Math.round(b.right)} past ${Math.round(rb.right)}`);
+      const ox = getComputedStyle(e).overflowX;
+      if (ox === "auto" || ox === "scroll") {
+        if (e.scrollWidth > e.clientWidth) problems.push(`${name(e)} scrollWidth ${e.scrollWidth} > clientWidth ${e.clientWidth}`);
+        e.scrollLeft = 400;
+        if (e.scrollLeft !== 0) problems.push(`${name(e)} scrolled sideways to ${e.scrollLeft}`);
+        e.scrollLeft = 0;
+      }
+    }
+    return problems;
+  });
+  expect(found, `no sideways scroll (${label})`).toEqual([]);
+  await shellNoHorizontalScroll(page, label);
+}
+
+// The selected Workspace's rail body (desktop rail or drawer): the Workspace named, its one Home destination current.
+async function expectSelectedRail(body: ShellLocator, label: string) {
+  const areas = body.getByRole("navigation", { name: "Workspace areas" });
+  await expect(areas, label).toBeVisible();
+  await expect(areas.getByTestId("workspace-name"), label).toHaveText(SHELL_GROUP_NAME);
+  const destinations = areas.getByTestId("workspace-destinations").locator("a[data-destination]");
+  await expect(destinations, `${label}: one destination`).toHaveCount(1);
+  await expect(destinations, label).toHaveAttribute("data-destination", "home");
+  await expect(destinations, label).toHaveText("Home");
+  await expect(destinations, label).toHaveAttribute("href", `/groups/${SHELL_GROUP}`);
+  await expect(destinations, `${label}: Home is the current page`).toHaveAttribute("aria-current", "page");
+  await expect(body.getByTestId("workspace-none"), `${label}: no no-Workspace layout`).toHaveCount(0);
+}
+
+test("[E-WSH-RAIL] desktop: a selected Workspace draws the expanded rail beside main, naming the Workspace with Home current; no phone header", async ({ page }) => {
+  await shellAt(page, BOB, `/groups/${SHELL_GROUP}`, SHELL_DESKTOP);
+  await expect(page.locator(shellIn("selected"))).toHaveCount(1);
+  const rail = page.getByTestId("workspace-rail");
+  await expect(rail).toBeVisible();
+  await expectSelectedRail(rail.getByTestId("workspace-rail-body"), "desktop rail");
+  // Exactly one banner per width: the phone header's drawer toggle is not drawn from 1024px.
+  await expect(page.getByTestId("workspace-drawer-toggle")).toBeHidden();
+  await expect(page.getByTestId("workspace-drawer")).toBeHidden();
+  // The retained skip link targets the one main landmark.
+  await expect(page.getByRole("link", { name: "Skip to main content" })).toHaveAttribute("href", "#main");
+  await expect(page.locator("main#main")).toHaveCount(1);
+  await expect(page.getByTestId("platform-attribution")).toBeVisible();
+  await shellNoSidewaysScroll(page, rail, "desktop rail");
+});
+
+test("[S-DRAWER] 390: Open navigation opens the drawer with the same Workspace rail; Close and Escape dismiss it and return focus to the toggle", async ({ page }) => {
+  await shellAt(page, BOB, `/groups/${SHELL_GROUP}`, SHELL_PHONE);
+  await expect(page.locator(shellIn("selected"))).toHaveCount(1);
+  // Exactly one banner per width: the desktop rail is not drawn at 390.
+  await expect(page.getByTestId("workspace-rail")).toBeHidden();
+  const toggle = page.getByRole("button", { name: "Open navigation", exact: true });
+  await expect(toggle).toHaveCount(1);
+  await expect(toggle).toHaveAttribute("data-testid", "workspace-drawer-toggle");
+  await expect(toggle).toBeVisible();
+  const drawer = page.getByTestId("workspace-drawer");
+  await expect(drawer).toBeHidden();
+  for (const dismiss of ["close", "escape"] as const) {
+    await toggle.click();
+    await expect(drawer, dismiss).toBeVisible();
+    await expect(page.getByRole("dialog", { name: `${SHELL_GROUP_NAME} navigation` }), `${dismiss}: the drawer is the named dialog`).toBeVisible();
+    await expectSelectedRail(drawer.getByTestId("workspace-drawer-body"), `drawer (${dismiss})`);
+    const close = drawer.getByTestId("workspace-drawer-close");
+    await expect(close, `${dismiss}: one visible Close`).toBeVisible();
+    await expect(close).toHaveAccessibleName("Close");
+    await shellNoSidewaysScroll(page, drawer, `drawer (${dismiss})`);
+    if (dismiss === "close") await close.click();
+    else await page.keyboard.press("Escape");
+    await expect(drawer, `${dismiss} closes the drawer`).toBeHidden();
+    await expect(toggle, `${dismiss}: focus returns to the toggle`).toBeFocused();
+  }
+  expect(new URL(page.url()).pathname, "opening and closing navigates nowhere").toBe(`/groups/${SHELL_GROUP}`);
+});
