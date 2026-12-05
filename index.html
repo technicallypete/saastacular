@@ -169,7 +169,7 @@
           <span class="card-index" aria-hidden="true">03</span>
           <h3>Ownership continuity, invitations and enrollment</h3>
           <p>A database authority guard keeps at least one owner on every Organization and Group, and ordinary admin authority cannot grant ownership to itself.</p>
-          <p>Invitations are scoped, expire within 30 days, are revocable and are consumed once; delivery e-mail or token possession alone is not authority. New Organizations start invite-only; owners can switch to request-access or open enrollment.</p>
+          <p>Invitations are scoped, expire within 30 days, are revocable and are consumed once; delivery e-mail or token possession alone is not authority. New Organizations start with open enrollment; owners can switch to request-access or invite-only.</p>
           <p class="card-links"><a href="https://github.com/technicallypete/saastacular/blob/main/docs/foundation/TENANCY.md#membership-ownership-and-invitations">Membership, ownership and invitations</a></p>
         </li>
         <li class="card">
@@ -349,7 +349,7 @@
         </figure>
         <figure class="shot">
           <img src="assets/screenshots/02-enrollment-open-join.png" alt="Join page of a synthetic Organization that uses open enrollment." width="1280" height="800" loading="lazy" decoding="async">
-          <figcaption>Open enrollment mode. New Organizations start invite-only; owners can switch to request-access or open enrollment.</figcaption>
+          <figcaption>Open enrollment mode. New Organizations start with open enrollment; owners can switch to request-access or invite-only.</figcaption>
         </figure>
         <figure class="shot">
           <img src="assets/screenshots/03-invitation-landing.png" alt="Workspace invitation landing page in dark appearance, with the join heading, hint text and an empty invitation code field." width="1280" height="800" loading="lazy" decoding="async">
@@ -370,6 +370,70 @@
         <figure class="shot">
           <img src="assets/screenshots/07-organization-group-authority.png" alt="Organization settings page for the Group-management override, seen by the Organization owner." width="1280" height="800" loading="lazy" decoding="async">
           <figcaption>Organization settings: the owner-only Group-management override, off by default and separate from access to Group content.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/screenshots/08-workspace-onboarding-desktop.png" alt="Onboarding page for a new Workspace named Spring Catalogue: Skip, Choose existing and Create new choices above a Create a new Business Profile form, partly filled in and not submitted, with the Workspace rail on the left." width="1280" height="800" loading="lazy" decoding="async">
+          <figcaption>Workspace onboarding: a new Workspace is completed with one Business Profile, chosen from existing ones or created here. Shown partly filled in, before submission.</figcaption>
+        </figure>
+        <figure class="shot shot-mobile">
+          <img src="assets/screenshots/08-workspace-onboarding-phone.png" alt="The same onboarding at phone width, with the page bar's Back control above the form." width="390" height="844" loading="lazy" decoding="async">
+          <figcaption>Workspace onboarding, phone width.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/screenshots/09-settings-hub-desktop.png" alt="Settings hub of the synthetic Organization Alder &amp; Finch Studio: Your account, Workspace and Organization sections listing Profile, Appearance, AI, Accessibility, Organization membership, General, Members and Workspaces, beside the Organization rail." width="1280" height="800" loading="lazy" decoding="async">
+          <figcaption>Settings hub: account, Workspace and Organization settings in one place, each row opening its own page.</figcaption>
+        </figure>
+        <figure class="shot shot-mobile">
+          <img src="assets/screenshots/09-settings-hub-phone.png" alt="The Settings hub at phone width, with the menu button and No Workspace in the top bar." width="390" height="844" loading="lazy" decoding="async">
+          <figcaption>Settings hub, phone width.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/screenshots/10-workspace-navigation-desktop.png" alt="Research Workspace Home on desktop: the Workspace rail with search and the Home destination, and a Start with a challenge panel, Workspace details card and Members, Labels and All Workspaces links." width="1280" height="800" loading="lazy" decoding="async">
+          <figcaption>Workspace navigation: a selected Workspace has a rail on desktop and an open/close drawer on phones, with the Workspace switcher at the foot.</figcaption>
+        </figure>
+        <figure class="shot shot-mobile">
+          <img src="assets/screenshots/10-workspace-navigation-phone.png" alt="The Workspace navigation drawer open at phone width, with search, the Research Home destination, Close and the Workspace switcher." width="390" height="844" loading="lazy" decoding="async">
+          <figcaption>Workspace navigation, phone width.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/screenshots/11-workspace-member-invite-desktop.png" alt="Invite to Research form, seen by the Workspace owner before submission: email address, role and expiry fields with Create invitation and Cancel. No link or code is shown." width="1280" height="800" loading="lazy" decoding="async">
+          <figcaption>Workspace invitation, before submission: no email is sent; the next page shows the one-time link once for the owner to copy.</figcaption>
+        </figure>
+        <figure class="shot shot-mobile">
+          <img src="assets/screenshots/11-workspace-member-invite-phone.png" alt="The Workspace invitation form at phone width, with Create invitation and Cancel in the bottom bar." width="390" height="844" loading="lazy" decoding="async">
+          <figcaption>Workspace invitation, before submission, phone width.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/screenshots/12-organization-member-invite-desktop.png" alt="Invite a member form for the Organization, seen by the Organization owner before submission: email address, role and expiry fields with Create invitation and Cancel, beside the Organization rail." width="1280" height="800" loading="lazy" decoding="async">
+          <figcaption>Organization invitation, before submission: the same one-time-link flow at Organization level, with no link or code shown.</figcaption>
+        </figure>
+        <figure class="shot shot-mobile">
+          <img src="assets/screenshots/12-organization-member-invite-phone.png" alt="The Organization invitation form at phone width." width="390" height="844" loading="lazy" decoding="async">
+          <figcaption>Organization invitation, before submission, phone width.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/screenshots/13-account-profile-desktop.png" alt="Your account page: the Profile card with initials avatar CA, avatar upload and the name Carol Adeyemi, above the Session card with provider, sign-in times and Workspace address." width="1280" height="800" loading="lazy" decoding="async">
+          <figcaption>Account profile: a name and avatar shared across every Workspace the person belongs to; email and sign-in details are never shown to others.</figcaption>
+        </figure>
+        <figure class="shot shot-mobile">
+          <img src="assets/screenshots/13-account-profile-phone.png" alt="The Account profile page at phone width, with the Profile card and its name field." width="390" height="844" loading="lazy" decoding="async">
+          <figcaption>Account profile, phone width.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/screenshots/14-organization-domains-desktop.png" alt="Domains settings page for the Organization owner: a Workspace address choice between the generated address and the friendly address alder-finch, with a Save button." width="1280" height="800" loading="lazy" decoding="async">
+          <figcaption>Organization domains: owners choose between the harder-to-guess generated address and a friendly address built from the Organization's short name.</figcaption>
+        </figure>
+        <figure class="shot shot-mobile">
+          <img src="assets/screenshots/14-organization-domains-phone.png" alt="The Domains settings page at phone width." width="390" height="844" loading="lazy" decoding="async">
+          <figcaption>Organization domains, phone width.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/screenshots/15-workspace-members-readonly-desktop.png" alt="Members of Research seen by an ordinary member: their own membership card with Leave, and a read-only roster of three people with Member, Owner and Admin role badges and no management controls." width="1280" height="800" loading="lazy" decoding="async">
+          <figcaption>Workspace members, ordinary member's view: their own membership and Leave action, and a read-only roster with no management controls. Names are synthetic.</figcaption>
+        </figure>
+        <figure class="shot shot-mobile">
+          <img src="assets/screenshots/15-workspace-members-readonly-phone.png" alt="The read-only members roster at phone width." width="390" height="844" loading="lazy" decoding="async">
+          <figcaption>Workspace members, ordinary member's view, phone width.</figcaption>
         </figure>
 <!-- END gallery captions -->
       </div>
