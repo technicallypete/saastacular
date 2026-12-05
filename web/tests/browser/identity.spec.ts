@@ -1790,7 +1790,9 @@ test("[E-BRD-5] the owner manages the logo: PNG accepted, SVG refused, replaceme
     expect(first.size).not.toBe(readFileSync("tests/fixtures/branding/logo-teal.png").byteLength);
     await page.goto(`${ORIGIN_A}/`);
     expect(await page.getByTestId("brand-logo").getAttribute("src")).toBe(`/branding/logo?v=${v1}`);
-    expect(await page.getByTestId("brand-logo").getAttribute("alt")).toBe(SEED_LABEL);
+    // OS005 (Plan r5 §3.1, brand-mark.tsx): the logo is decorative; the visible label beside it names the brand once.
+    expect(await page.getByTestId("brand-logo").getAttribute("alt")).toBe("");
+    await expect(page.getByTestId("brand-mark").getByTestId("brand-label")).toHaveText(SEED_LABEL);
     // OS002: a tenant logo replaces the default product mark.
     await expect(page.getByTestId("product-mark")).toHaveCount(0);
     // A replacement changes v; the old v is refused at the origin (no-store) and the old object is listed as an upload.

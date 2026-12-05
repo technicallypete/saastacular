@@ -35,13 +35,20 @@ export function seededRecipient(displayName: string): AddressRecipient {
 // The Created view's sentence after a Copy link press the clipboard refused (invitation-submit-form.tsx useInviteSubmission).
 const COPY_FAILED = "The link could not be copied automatically. Use Show link to copy it by hand.";
 
-// Reads the one-time address link from the invitation result ("Invitation created") and registers its token with the
+// OS005 (invitation-page.tsx CreatedView, ported with Plan r5 §5.2): after a successful copy the copy button reads
+// "Copied" (check mark, outline) until the next copy, share or reset; any other state reads "Copy link". The button is
+// the same control in both states, so a later press (the simulated denial below, after copiedAddressLink) finds it by
+// either name.
+const COPY_BUTTON = /^(?:Copy link|Copied)$/;
+
+// Reads the one-time link from the hydrated Created view ("Invitation created") and registers its token with the
 // sanitizer. OS005 L4m4: the Created view draws the link masked only (invitation-link-masked); the full link is drawn only
 // in the read-only manual-copy field (invitation-link-manual) that the person's own Show link reveals, and Show link is
 // offered only after Copy link fails. No clipboard permission is granted: before the Copy link press this document's
 // clipboard write is made to refuse (navigator.clipboard.writeText rejects; an absent clipboard already fails), so every
-// browser takes the drawn fallback: the failure sentence, Show link, then the manual field.
-export async function issuedAddressLink(page: Page): Promise<IssuedAddressLink> {
+// browser takes the drawn fallback: the failure sentence, Show link, then the manual field. pattern names the link's
+// shape (capturing its id, then its token); each caller asserts its own path.
+export async function revealedLink(page: Page, pattern: RegExp, label: string): Promise<IssuedAddressLink> {
   await expect(page.getByRole("heading", { name: "Invitation created" })).toBeVisible();
   const created = page.getByTestId("invitation-created");
   await expect(created, "the hydrated Created view (the direct page is read by directAddressLink)").toBeVisible();
@@ -49,13 +56,15 @@ export async function issuedAddressLink(page: Page): Promise<IssuedAddressLink> 
     const refuse = () => Promise.reject(new DOMException("The clipboard write was refused.", "NotAllowedError"));
     if (navigator.clipboard) Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: refuse });
   });
-  await created.getByRole("button", { name: "Copy link", exact: true }).click();
+  // OS005: "Copied" after an earlier successful copy (COPY_BUTTON); the refused press returns it to "Copy link".
+  await created.getByRole("button", { name: COPY_BUTTON }).click();
   await expect(created.getByTestId("invitation-copy-status")).toHaveText(COPY_FAILED);
+  await expect(created.getByRole("button", { name: "Copy link", exact: true }), "a refused copy reads Copy link again").toBeVisible();
   await created.getByRole("button", { name: "Show link", exact: true }).click();
   const manual = created.getByTestId("invitation-link-manual");
   await expect(manual).toBeVisible();
-  const m = ADDRESS_LINK.exec(await manual.inputValue());
-  expect(m !== null, "the one-time address invitation link").toBe(true);
+  const m = pattern.exec(await manual.inputValue());
+  expect(m !== null, label).toBe(true);
   const [link, id, token] = m as RegExpExecArray;
   expect(SECRET.test(token), "the invitation secret's shape").toBe(true);
   observe(token);
@@ -63,6 +72,11 @@ export async function issuedAddressLink(page: Page): Promise<IssuedAddressLink> 
   expect((await page.title()).includes(token), "the token is not in the title").toBe(false);
   expect(new URL(page.url()).hash).toBe("");
   return { id, link, token };
+}
+
+// The one-time address link (the enrollment entry /join/invitations/<id>) from the hydrated Created view.
+export async function issuedAddressLink(page: Page): Promise<IssuedAddressLink> {
+  return revealedLink(page, ADDRESS_LINK, "the one-time address invitation link");
 }
 
 // OS005 r5 (Plan §5.6 J5; Codex 44aeb36a): the direct no-script receipt. Without script the native POST is answered by the
@@ -97,6 +111,8 @@ export async function copiedAddressLink(page: Page): Promise<void> {
   });
   await created.getByRole("button", { name: "Copy link", exact: true }).click();
   await expect(created.getByTestId("invitation-copy-status")).toHaveText("Link copied.");
+  // OS005 (CreatedView): the successful copy's own feedback, the same button now reading "Copied".
+  await expect(created.getByRole("button", { name: "Copied", exact: true }), "the copy button confirms the copy").toBeVisible();
   await expect(created.getByRole("button", { name: "Show link", exact: true })).toHaveCount(0);
   await expect(created.getByTestId("invitation-link-manual")).toHaveCount(0);
   const written = await page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? "");

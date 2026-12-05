@@ -7,7 +7,7 @@ import { type Browser, type BrowserContext, type Locator, type Page, request as 
 import { computedColor, cssToRgba, distance, hex, rgb } from "./support/color";
 import { box, expectAxeClean } from "./support/contrast";
 import { expectRadioOptions } from "./support/form-controls";
-import { acceptAddressInvitation, atEmulator, copiedAddressLink, directAddressLink, issueGroupAddressInvitation, issuedAddressLink } from "./support/invitation-link";
+import { acceptAddressInvitation, atEmulator, copiedAddressLink, directAddressLink, issueGroupAddressInvitation, issuedAddressLink, revealedLink } from "./support/invitation-link";
 import { chooseOption, SELECT_POPUP } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
@@ -180,17 +180,12 @@ async function openInvite(page: Page, membersPath: string): Promise<void> {
 }
 
 // Reads the one-time link from the invitation result page; the token is registered with the report sanitizer.
+// OS005 L4m4: the hydrated Created view draws the link masked only, so main's text no longer carries it; the link is read
+// from the manual-copy field that Show link reveals after a refused Copy link (support/invitation-link.ts revealedLink,
+// which also checks the token's shape, the masked text, the title and the empty hash). Each caller asserts its path.
 async function issuedLink(page: Page): Promise<{ id: string; link: string; token: string }> {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invitation created");
-  const text = await page.locator("main").innerText();
-  const m = LINK.exec(text);
-  expect(m, "the one-time invitation link").not.toBeNull();
-  const [link, id, token] = m as RegExpExecArray;
-  expect(token).toMatch(SECRET);
-  observe(token);
-  expect(await page.title()).not.toContain(token);
-  expect(new URL(page.url()).hash).toBe("");
-  return { id, link, token };
+  return revealedLink(page, LINK, "the one-time invitation link");
 }
 
 // The Group owner invites a co-member of the Organization by candidate and returns the one-time link.
@@ -366,7 +361,9 @@ test("[E-MEM-1] the Organization owner invites by address, sees the link once, a
   await form.getByRole("button", { name: "Create invitation" }).click();
   const { link, token } = await issuedLink(page);
   expect(link, "an Organization invitation opens the enrollment entry").toMatch(ORGANIZATION_LINK);
-  expect(await page.locator("main").innerText()).toContain("it is shown only once");
+  // OS005 (invitation-page.tsx CreatedView): the hydrated view states it in its once-warning note ("Shown only once."); the
+  // direct page's sentence "... it is shown only once." is read by E-MEM-J5.
+  await expect(page.getByTestId("invitation-once-warning")).toContainText("Shown only once.");
   // The Created view's Done returns to the members page.
   await page.getByTestId("invitation-done").click();
   await page.waitForURL((u) => u.pathname === "/organization/members");
@@ -1112,7 +1109,10 @@ test("[E-MEM-13] Invite only: a newcomer's Group address acceptance commits alth
   await replayAccepted(await reopen(browser, testInfo, link, who), "replay, access current");
   // A manager removes the Group access only: the link re-opened states the accepted outcome as no longer current and
   // creates no binding.
+  // OS005 L4i: Remove sits in the row menu and asks first in its confirm sheet; the confirm sends the unchanged POST.
+  await openRowMenu(page, who.name);
   await memberRow(page, who.name).getByRole("button", { name: `Remove ${who.name}` }).click();
+  await page.getByTestId("member-remove-submit").click();
   await page.waitForURL((u) => u.pathname === membersOf(groupId) && u.searchParams.get("status") === "removed");
   const removed = await reopen(browser, testInfo, link, who);
   await removed.waitForURL((u) => u.origin === ORIGIN_A && u.pathname === "/join/status" && u.searchParams.get("status") === "invitation_replayed");

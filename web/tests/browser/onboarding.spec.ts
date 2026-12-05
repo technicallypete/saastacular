@@ -519,9 +519,13 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
   }
   // A signed-in viewer's Settings carrier for a Workspace core does not answer (its path Group, so the hint counts by
   // syntax) is refused before any view: no Settings Back and no echo of that Workspace.
-  await page.goto(`/groups/${ABSENT}/onboarding?workspace=${ABSENT}`);
-  await expect(page.getByTestId("onboarding-settings-back")).toHaveCount(0);
-  expect(await page.locator("body").innerHTML()).not.toContain(`/settings?workspace=${ABSENT}`);
+  // OS005: opened on its own page of the same context, so the fixed 404 document's console error stays out of this
+  // page's S-ERRORS record (as membership.spec.ts and default-tenant.spec.ts do).
+  const absent = await page.context().newPage();
+  expect((await absent.goto(`/groups/${ABSENT}/onboarding?workspace=${ABSENT}`))?.status(), "core's not_found is the fixed 404").toBe(404);
+  await expect(absent.getByTestId("onboarding-settings-back")).toHaveCount(0);
+  expect(await absent.locator("body").innerHTML()).not.toContain(`/settings?workspace=${ABSENT}`);
+  await absent.close();
   await page.goto(profilePath);
 
   // dave, a member of research: the Group page offers View, the profile page is read-only, and a forged update is
