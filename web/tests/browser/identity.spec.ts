@@ -799,6 +799,9 @@ test("[E-LO-6] [E-LO-7] a failed provider revocation never redirects to the prov
   await signOutButton(page, "provider").click();
   await page.waitForURL((u) => u.origin === ORIGIN_A && pathOf(u.href) === "/auth/logout-return");
   await expect(message(page)).toHaveText("Signed out of this application. The WorkOS session for this sign-in could not be revoked or confirmed.");
+  // N8c (Plan r5 §3.7): the styled outcome page keeps the route's status and the warning tone.
+  expect(flow.hops).toContain(`${ORIGIN_A}/auth/logout-return 200 -`);
+  await expect(page.getByTestId("status-message")).toHaveAttribute("data-tone", "bad");
   expect(flow.urls.filter((u) => u.startsWith(`${EMULATOR}/user_management/sessions/logout`))).toEqual([]);
   expect(flow.refs).toHaveLength(1);
   expect(flow.urls.filter((u) => u.includes(flow.refs[0]))).toEqual([]);
@@ -831,6 +834,29 @@ test("[E-LO-6] [E-LO-7] a failed provider revocation never redirects to the prov
   await putLogoutCookie(bob.context, randomBytes(32).toString("base64url"));
   await bob.page.goto("/auth/logout-return");
   expect((await account(bob.context)).status).toBe(200);
+  // N8c (Plan r5 §3.7): without script the outcome page is complete and Dark (the document default; the profile's saved
+  // appearance is not read), shows the outcome and still clears the cookie.
+  const scriptless = await browser.newContext({
+    baseURL: ORIGIN_A,
+    colorScheme: testInfo.project.use.colorScheme,
+    viewport: testInfo.project.use.viewport,
+    javaScriptEnabled: false,
+    storageState: contextAppearanceState(testInfo, ORIGIN_A),
+  });
+  track(scriptless);
+  tracking.contexts.push(scriptless);
+  const noScript = await scriptless.newPage();
+  await putLogoutCookie(scriptless, randomBytes(32).toString("base64url"));
+  const answered = await noScript.goto("/auth/logout-return");
+  expect(answered?.status(), "no-script outcome page status").toBe(200);
+  await expect(noScript.locator("html")).toHaveClass(/(^|\s)dark(\s|$)/);
+  await expect(noScript.locator("html")).not.toHaveClass(/(^|\s)light(\s|$)/);
+  await expect(noScript.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  await expect(message(noScript)).toBeVisible();
+  await expect(message(noScript)).toHaveText("Signed out of this application.");
+  await expect(noScript.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(noScript.locator("[data-appearance-control]"), "the appearance control needs the script").toBeHidden();
+  expect(await logoutCookie(scriptless)).toBeUndefined();
   // Duplicates (a raw header), other methods and caching, through web's own port.
   const d = await driver();
   const dup = await d.get(`${WEB_DIRECT}/auth/logout-return`, {
@@ -848,6 +874,10 @@ test("[E-LO-6] [E-LO-7] a failed provider revocation never redirects to the prov
     expect(r.status(), method).toBe(405);
     expect(r.headers()["allow"]).toBe("GET");
   }
+  // N8c: OPTIONS, the route's other refused method, also answers 405.
+  const options = await d.fetch(`${WEB_DIRECT}/auth/logout-return`, { method: "OPTIONS", headers: { Host: "org-a.localhost:543" }, maxRedirects: 0 });
+  expect(options.status(), "OPTIONS").toBe(405);
+  expect(options.headers()["allow"]).toBe("GET");
 });
 
 test("[E-LO-8] a confirmed provider revocation continues to the provider's logout and returns once, without a query, on both origins", async ({ page, context }) => {
@@ -858,6 +888,9 @@ test("[E-LO-8] a confirmed provider revocation continues to the provider's logou
     const before = await admin.sessions(aliceId);
     const flow = watchProviderLogout(context);
     await page.goto(`${origin}/account`);
+    // N8c (Plan r5 §3.7): a saved Light appearance on this origin is honored by the outcome page (restored below).
+    const prior = await page.evaluate((key) => window.localStorage.getItem(key), APPEARANCE_STORAGE_KEY);
+    await page.evaluate((key) => window.localStorage.setItem(key, "light"), APPEARANCE_STORAGE_KEY);
     await signOutButton(page, "provider").click();
     await page.waitForURL((u) => u.origin === origin && pathOf(u.href) === "/auth/logout-return");
     const logoutRequests = flow.urls.filter((u) => u.startsWith(`${EMULATOR}/user_management/sessions/logout?`));
@@ -869,6 +902,11 @@ test("[E-LO-8] a confirmed provider revocation continues to the provider's logou
     expect(flow.urls.filter((u) => u.includes(flow.refs[0]))).toEqual([]);
     expect(await page.content()).not.toContain(flow.refs[0]);
     await expect(message(page)).toHaveText("Signed out of this application. The WorkOS session for this sign-in was revoked.");
+    expect(flow.hops).toContain(`${origin}/auth/logout-return 200 -`);
+    await expect(page.getByTestId("status-message")).toHaveAttribute("data-tone", "ok");
+    await expect(page.locator("html"), "the saved Light appearance").toHaveClass(/(^|\s)light(\s|$)/);
+    await expect(page.getByRole("combobox", { name: "Appearance" })).toHaveAttribute("data-appearance-value", "light");
+    await page.evaluate(([key, value]) => (value === null ? window.localStorage.removeItem(key) : window.localStorage.setItem(key, value)), [APPEARANCE_STORAGE_KEY, prior] as const);
     expect(await logoutCookie(context, origin)).toBeUndefined();
     expect((await account(context, origin)).status).toBe(401);
     // Exactly this sign-in's provider session was revoked.
