@@ -1,8 +1,20 @@
 import "server-only";
 
 import { runtimeConfig } from "./config";
-import { errorCategory, outboundHeaders, type RequestContext } from "./request-context";
-import { type Nav, type NavSearch, ONBOARDING_PANE, onboardingLocation, PICKER_VIA, pickerBack, PROFILE_PANE, profileNav, withNav } from "./settings-model";
+import { deriveContext, errorCategory, outboundHeaders, type RequestContext } from "./request-context";
+import { badRequest, field, readCookie, readForm, seeOther } from "./session";
+import {
+  type Nav,
+  type NavSearch,
+  ONBOARDING_PANE,
+  onboardingLocation,
+  onboardingNav,
+  PICKER_VIA,
+  pickerBack,
+  PROFILE_PANE,
+  profileNav,
+  withNav,
+} from "./settings-model";
 
 // G018 (Plan r5 §1.4–§1.6, §5.3–§5.4): the server-only client of core's internal onboarding contract
 // (/internal/v1/groups, /internal/v1/business-profiles) and the pure form helpers of the onboarding pages and routes.
@@ -382,6 +394,34 @@ export async function completeOnboarding(
   const answer = await call(ctx, { method: "POST", path: `/internal/v1/groups/${id}/business-profile`, credential, body, successBytes: GROUP_MAX_BYTES });
   const r = wrapped(answer, 200, "group", group);
   return r.ok && (r.value.id !== id || !r.value.complete) ? { ok: false, error: "malformed" } : r;
+}
+
+// OS005 (Plan r5 §7.1, E1; lane L5c; source G119 Plan r2 §4.2, §4.4): PUT /internal/v1/groups/{id}/business-profile
+// replaces a completed Group's Business Profile with a new or an existing one. `expected` is the association the page
+// read from core (never a value taken from the list); a stale one is conflict (field association_changed) and a Group
+// without an association conflict (field association_missing), with nothing changed. Success is the Group, still
+// complete: for an existing profile its association is that profile (core answers the unchanged Group for a no-op), for a
+// new one a profile other than `expected`. Anything else is malformed, which the route treats as an outcome core may have
+// committed. A malformed path id is not_found and a malformed expected or chosen id invalid_request, without a call.
+export async function replaceBusinessProfile(
+  ctx: RequestContext,
+  credential: string,
+  m: Mutation,
+  id: string,
+  expected: string,
+  choice: Completion,
+): Promise<OnboardingResult<GroupView>> {
+  if (!UUID.test(id)) return { ok: false, error: "not_found" };
+  if (!UUID.test(expected) || (choice.mode === "existing" && !UUID.test(choice.businessProfileId))) return { ok: false, error: "invalid_request" };
+  const body: Record<string, unknown> = { origin: m.origin, csrf_token: m.csrfToken, mode: choice.mode, expected_business_profile_id: expected };
+  if (choice.mode === "new") body.profile = choice.profile;
+  else body.business_profile_id = choice.businessProfileId;
+  const answer = await call(ctx, { method: "PUT", path: `/internal/v1/groups/${id}/business-profile`, credential, body, successBytes: GROUP_MAX_BYTES });
+  const r = wrapped(answer, 200, "group", group);
+  if (!r.ok) return r;
+  const now = r.value.businessProfileId;
+  const consistent = r.value.id === id && r.value.complete && (choice.mode === "existing" ? now === choice.businessProfileId : now !== expected);
+  return consistent ? r : { ok: false, error: "malformed" };
 }
 
 // GET /internal/v1/business-profiles?origin=&limit=[&after=]: one page of the Business Profiles the caller may read
