@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { StatusMessage } from "@/components/account/status-message";
+import { ButtonLink } from "@/components/controls/button-link";
 import { PendingSubmit } from "@/components/controls/pending-submit";
 import { RadioChoice } from "@/components/controls/radio-choice";
 import type { ShellNavItem } from "@/components/layout/app-shell";
@@ -84,6 +85,31 @@ const CHOICES = [
   { href: "#existing-profile", label: "Choose existing" },
   { href: "#new-profile", label: "Create new" },
 ] as const;
+// OS005 polish (Beginify G115 E-Onboard / G121 AC3 parity): the choices as the in-page segmented control. From lg each
+// 32px segment keeps a 44px-tall hit area (6px above and below); below lg the segments are 44px themselves.
+const SEG = "m-0 inline-flex w-fit max-w-full min-w-0 list-none flex-wrap gap-1 rounded-full border border-border p-1 lg:gap-y-3";
+const SEG_ITEM =
+  "relative lg:after:absolute lg:after:inset-x-0 lg:after:-inset-y-1.5 lg:after:content-[''] inline-flex min-h-11 items-center rounded-full px-3.5 text-[13px] no-underline transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid lg:min-h-8";
+// One panel at a time with no script: the default is "Choose existing" when this page offers selectable profiles (and no
+// create refusal is shown), otherwise "Create new"; following the other segment's anchor makes its section the :target,
+// which shows it and hides the default (CSS :target and :has only, so the native forms, ids and hash history are
+// unchanged). Literal class strings per default so Tailwind sees each variant.
+const PANELS = {
+  existing: {
+    shownSection: "relative flex min-w-0 flex-col gap-[18px] group-has-[#new-profile:target]/ob:hidden",
+    hiddenSection: "relative hidden min-w-0 flex-col gap-[18px] target:flex",
+    existingItem: "bg-muted font-medium text-foreground group-has-[#new-profile:target]/ob:bg-transparent group-has-[#new-profile:target]/ob:font-normal group-has-[#new-profile:target]/ob:text-muted-foreground",
+    newItem: "text-muted-foreground group-has-[#new-profile:target]/ob:bg-muted group-has-[#new-profile:target]/ob:font-medium group-has-[#new-profile:target]/ob:text-foreground",
+  },
+  new: {
+    shownSection: "relative flex min-w-0 flex-col gap-[18px] group-has-[#existing-profile:target]/ob:hidden",
+    hiddenSection: "relative hidden min-w-0 flex-col gap-[18px] target:flex",
+    existingItem: "text-muted-foreground group-has-[#existing-profile:target]/ob:bg-muted group-has-[#existing-profile:target]/ob:font-medium group-has-[#existing-profile:target]/ob:text-foreground",
+    newItem: "bg-muted font-medium text-foreground group-has-[#existing-profile:target]/ob:bg-transparent group-has-[#existing-profile:target]/ob:font-normal group-has-[#existing-profile:target]/ob:text-muted-foreground",
+  },
+} as const;
+// The outlined pill of the secondary actions (Skip, Cancel), as the Create Workspace wizard's.
+const PILL = "h-10 rounded-full px-[18px] text-sm font-medium";
 
 // OS005 L5b (source G121 MR 2): the shared 720px Settings-page column at the shell gutter and 24px top offset in the
 // Workspace frame; the legacy frame keeps its previous column. Parts sit 18px apart.
@@ -344,7 +370,11 @@ export default async function GroupOnboarding({ params, searchParams }: { params
     const expected = association === null ? null : <input type="hidden" name="expected_business_profile_id" value={association} />;
     // Cancel writes nothing: to the originating Settings section when the request's counted carrier is present, else the
     // Workspace.
-    const cancel = <TextLink href={fromSettings === undefined ? `/groups/${group.id}` : settingsBack(fromSettings)}>Cancel</TextLink>;
+    const cancel = (
+      <ButtonLink href={fromSettings === undefined ? `/groups/${group.id}` : settingsBack(fromSettings)} variant="outline" className={PILL}>
+        Cancel
+      </ButtonLink>
+    );
     return view(
       <section id="business-profile" aria-labelledby="onboarding-title" className={column}>
         {settingsReturn}
@@ -431,49 +461,39 @@ export default async function GroupOnboarding({ params, searchParams }: { params
   const { profiles, next } = selectableProfiles(page.value);
   const refusal = fieldError(param(query.error));
 
+  // OS005 polish (Beginify E-Onboard parity): the title, lead and notices, then the segmented choice and its two panels
+  // (one shown at a time); Skip is the outlined pill, still a plain GET link to the Workspace (nothing is attached).
+  const panels = profiles.length > 0 && refusal === undefined ? PANELS.existing : PANELS.new;
+  const existingSection = panels === PANELS.existing ? panels.shownSection : panels.hiddenSection;
+  const newSection = panels === PANELS.new ? panels.shownSection : panels.hiddenSection;
+  const itemTone: Record<string, string> = { "#existing-profile": panels.existingItem, "#new-profile": panels.newItem };
   return view(
-    <div className={column}>
+    <div className={`group/ob ${column}`}>
       {settingsReturn}
-      <section id="new-profile" aria-labelledby="onboarding-title" className={SECTION}>
-        {/* G121 D7, R47: no eyebrow; the standard application title and its lead. */}
-        <header className={headerClass}>
-          <PageHeading level={1} scale="app" id="onboarding-title" className={TITLE}>
-            Onboard {group.name}
-          </PageHeading>
-          <Text className="mt-1.5">A Workspace is onboarded with one Business Profile. Choose one you can already use, or create a new one.</Text>
-        </header>
-        {/* OS005: Skip is a plain link to the Workspace page (a GET; nothing is attached or changed, the Workspace stays
-            incomplete and onboarding can be resumed from it). */}
-        <div data-testid="onboarding-skip">
-          <TextLink href={`/groups/${group.id}`}>Skip</TextLink>
-        </div>
-        {saved}
-        <nav aria-label={CHOICE_NAV} data-testid="onboarding-choice" className="min-w-0">
-          <ul className="m-0 flex list-none flex-wrap gap-6 p-0">
-            {CHOICES.map((c) => (
-              <li key={c.href}>
-                <TextLink href={c.href}>{c.label}</TextLink>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <StatusMessage message={refusal === undefined ? undefined : "A value was not in the accepted form, so nothing was changed."} />
-        <PageHeading level={2} scale="app" id="new-profile-title" className="mt-6">
-          Create a new Business Profile
+      {/* G121 D7, R47: no eyebrow; the standard application title and its lead. */}
+      <header className={headerClass}>
+        <PageHeading level={1} scale="app" id="onboarding-title" className={TITLE}>
+          Onboard {group.name}
         </PageHeading>
-        <form method="post" action={action} aria-labelledby="new-profile-title" className="grid min-w-0 gap-8" data-testid="profile-new-form">
-          <input type="hidden" name="csrf_token" value={r.csrfToken} />
-          <input type="hidden" name="mode" value="new" />
-          <ProfileFields error={refusal} />
-          <div>
-            <PendingSubmit label="Create and attach" pendingLabel="Creating the Business Profile…" />
-          </div>
-        </form>
-      </section>
-      <section id="existing-profile" aria-labelledby="existing-profile-title" className={`${SECTION} mt-6`}>
-        <PageHeading level={2} scale="app" id="existing-profile-title">
+        <Text className="mt-1.5">A Workspace is onboarded with one Business Profile. Choose one you can already use, or create a new one.</Text>
+      </header>
+      {saved}
+      <StatusMessage message={refusal === undefined ? undefined : "A value was not in the accepted form, so nothing was changed."} />
+      <nav aria-label={CHOICE_NAV} data-testid="onboarding-choice" className="min-w-0">
+        <ul className={SEG}>
+          {CHOICES.map((c) => (
+            <li key={c.href}>
+              <a href={c.href} className={`${SEG_ITEM} ${itemTone[c.href]}`}>
+                {c.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <section id="existing-profile" aria-labelledby="existing-profile-title" className={existingSection}>
+        <h2 id="existing-profile-title" className="sr-only">
           Select an existing Business Profile
-        </PageHeading>
+        </h2>
         {profiles.length === 0 ? (
           <StatusMessage message={first && next === null ? "No Business Profile you can attach. Create a new one above." : "There are no selectable Business Profiles on this page."} />
         ) : (
@@ -506,6 +526,24 @@ export default async function GroupOnboarding({ params, searchParams }: { params
         )}
         {paging(next)}
       </section>
+      <section id="new-profile" aria-labelledby="new-profile-title" className={newSection}>
+        <h2 id="new-profile-title" className="sr-only">
+          Create a new Business Profile
+        </h2>
+        <form method="post" action={action} aria-labelledby="new-profile-title" className="grid min-w-0 gap-8" data-testid="profile-new-form">
+          <input type="hidden" name="csrf_token" value={r.csrfToken} />
+          <input type="hidden" name="mode" value="new" />
+          <ProfileFields error={refusal} />
+          <div>
+            <PendingSubmit label="Create and attach" pendingLabel="Creating the Business Profile…" />
+          </div>
+        </form>
+      </section>
+      <div data-testid="onboarding-skip">
+        <ButtonLink href={`/groups/${group.id}`} variant="outline" className={PILL}>
+          Skip
+        </ButtonLink>
+      </div>
     </div>,
   );
 }

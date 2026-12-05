@@ -8,6 +8,7 @@ import { ButtonLink } from "@/components/controls/button-link";
 import { PendingSubmit } from "@/components/controls/pending-submit";
 import { PageHeading } from "@/components/layout/page-heading";
 import { PAGE_COLUMN } from "@/components/layout/surfaces";
+import { SettingsBackLink } from "@/components/settings/settings-back-link";
 import {
   D31_CARD,
   D31_CARD_TITLE,
@@ -25,6 +26,7 @@ import { Section } from "@/components/vestive/layout";
 import type { SessionView } from "@/lib/identity-client";
 import type { OwnProfile, ProfileResult } from "@/lib/profile-client";
 import type { RequestContext } from "@/lib/request-context";
+import type { Nav } from "@/lib/settings-model";
 import { cn } from "@/lib/utils";
 
 // G063 (Plan r1 §5.2): the signed-in body of My Account, shared by /account and the test-only rendered fixture
@@ -67,6 +69,10 @@ export type AccountSectionsProps = {
   // OS008 (Plan r3 §5.3): the workspace's shareable origin on a tenant host (core's friendly origin while it redirects,
   // otherwise this request's own origin), or undefined where there is no tenant (no row).
   workspaceAddress?: string;
+  // OS005 polish (Beginify G121 W3 parity): the Settings navigation carrier of the Workspace-shell frame. When set, the
+  // header opens with Back to Settings (hidden below lg when phoneBar, where the shell's page bar draws the Back).
+  nav?: Nav;
+  phoneBar?: boolean;
 };
 
 // OS005 L4f (DESIGN R27): the Settings-page column (form width, 720px between the gutters), with the frames' 14px rhythm
@@ -77,10 +83,15 @@ const SETTINGS_PAGE_COLUMN = `flex min-w-0 flex-col gap-3.5 ${PAGE_COLUMN.form}`
 // the kit Alert's own child svg variant.
 const WARN_NOTE = cn(D31_NOTE_BOX, D31_NOTE_TONE.warn.box, "text-foreground *:[svg]:text-(color:--d31-note-warn)");
 
-export function AccountSections({ value, notice, noticeTone, soleOwned, manages, mcp, profile, workspaceAddress }: AccountSectionsProps) {
+export function AccountSections({ value, notice, noticeTone, soleOwned, manages, mcp, profile, workspaceAddress, nav, phoneBar = false }: AccountSectionsProps) {
   return (
     <Section data-testid="account-page" containerClassName={SETTINGS_PAGE_COLUMN}>
       <header className="flex min-w-0 flex-col items-start gap-2">
+        {nav === undefined ? null : (
+          <div className={phoneBar ? "flex max-lg:hidden" : "flex"}>
+            <SettingsBackLink nav={nav} />
+          </div>
+        )}
         <PageHeading level={1} scale="app" id="account-title" className="m-0 text-foreground [overflow-wrap:anywhere]">
           Your account
         </PageHeading>

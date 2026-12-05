@@ -170,7 +170,7 @@ async function startGroup(page: Page, name: string, origin = ORIGIN_A): Promise<
   await page.goto(`${origin}/groups`);
   await page.getByRole("link", { name: "New Workspace", exact: true }).click();
   await page.waitForURL((u) => u.pathname === "/groups/new");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Name your Group");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Create Workspace");
   await nameField(page).fill(name);
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose its address");
@@ -183,7 +183,7 @@ async function startGroup(page: Page, name: string, origin = ORIGIN_A): Promise<
 // Submits step 2 (optionally with an edited address) and returns the new Group's id from its onboarding page.
 async function createGroup(page: Page, slug?: string): Promise<string> {
   if (slug !== undefined) await slugField(page).fill(slug);
-  await page.getByRole("button", { name: "Create Group" }).click();
+  await page.getByRole("button", { name: "Create Workspace" }).click();
   await page.waitForURL((u) => /^\/groups\/[0-9a-f-]{36}\/onboarding$/.test(u.pathname));
   const id = new URL(page.url()).pathname.split("/")[2];
   expect(id).toMatch(UUID);
@@ -294,7 +294,7 @@ test("[E-ONB-1] an admin creates a Group with an edited suggested address and on
   await blurSlug(page, "research");
   await expect(advisory(page)).toHaveText(IN_USE);
   await expect(slugField(page)).not.toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByRole("button", { name: "Create Group" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Create Workspace" })).toBeEnabled();
   // Editing clears the hint at once.
   await slugField(page).press("End");
   await page.keyboard.type("x");
@@ -579,7 +579,7 @@ test("[E-ONB-4] a plain member creates and onboards its own Group and sees no ot
   // availability), and core's conflict on submit is the inline refusal with nothing created and no holder named.
   await blurSlug(page, "research");
   await expect(advisory(page)).toHaveText(NOT_SEEN);
-  await page.getByRole("button", { name: "Create Group" }).click();
+  await page.getByRole("button", { name: "Create Workspace" }).click();
   await page.waitForURL((u) => u.pathname === "/groups/new" && u.searchParams.get("error") === "slug_taken");
   await expect(slugField(page)).toHaveValue("research");
   await expect(slugField(page)).toHaveAttribute("aria-invalid", "true");
@@ -657,7 +657,7 @@ test("[E-ONB-5] keyboard-only Group creation and onboarding; axe at 1280 and 320
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose its address");
   await audit(page, "New Group step 2");
-  await tabTo(page, page.getByRole("button", { name: "Create Group" }), "Create Group");
+  await tabTo(page, page.getByRole("button", { name: "Create Workspace" }), "Create Workspace");
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => /^\/groups\/[0-9a-f-]{36}\/onboarding$/.test(u.pathname));
   const id = new URL(page.url()).pathname.split("/")[2];
@@ -727,7 +727,7 @@ test("[E-ONB-6] a double submit creates one Group; the second answer is the inli
   await second.goto(page.url());
   await expect(slugField(second)).toHaveValue(slug);
   const id = await createGroup(page);
-  await second.getByRole("button", { name: "Create Group" }).click();
+  await second.getByRole("button", { name: "Create Workspace" }).click();
   // G018 M1 (D3): back on step 2 with the closed field error, "Nothing was created by this request" and, from the fresh
   // authorized read, the readable holder with its Open link.
   await second.waitForURL((u) => u.pathname === "/groups/new" && u.searchParams.get("error") === "slug_taken");

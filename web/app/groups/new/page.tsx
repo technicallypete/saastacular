@@ -51,8 +51,8 @@ export default async function NewGroup({ searchParams }: { searchParams: SearchP
   const r = await onboardingRequest({
     config: runtimeConfig(),
     area: "groups",
-    kicker: "New Group",
-    nav: [{ href: "#new-group", label: "New Group" }],
+    kicker: "New Workspace",
+    nav: [{ href: "#new-group", label: "New Workspace" }],
     entryChrome: true,
     joinEntry: true,
   });
@@ -96,18 +96,18 @@ export default async function NewGroup({ searchParams }: { searchParams: SearchP
       aria-labelledby="new-group-title"
       className="mx-auto flex w-full min-w-0 max-w-[792px] flex-col gap-[18px] px-4 pt-4 pb-7 lg:px-14 lg:pt-9 lg:pb-14"
     >
-      {/* The back link to the Group list (an ordinary link to an existing page). */}
+      {/* The back link to the Workspace list (an ordinary link to an existing page). */}
       <Link href="/groups" data-testid="new-group-back-link" className={BACK_LINK}>
         <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
-        Groups
+        Workspaces
       </Link>
       <header className="min-w-0" data-testid="new-group-title-block">
         <h1 id="new-group-title" className={TITLE}>
-          {step2 === undefined ? "Name your Group" : "Choose its address"}
+          {step2 === undefined ? "Create Workspace" : "Choose its address"}
         </h1>
         <p className={`mt-1.5 ${NOTE}`}>
           {step2 === undefined
-            ? "Step 1 of 2. You will own the new Group. Next, you choose its address, then attach a Business Profile."
+            ? "Step 1 of 2. You will own the new Workspace. Next, you choose its address, then attach a Business Profile."
             : "Step 2 of 2. The address is suggested from the name; you can change it. It is unique in this workspace."}
         </p>
       </header>
@@ -154,7 +154,7 @@ export default async function NewGroup({ searchParams }: { searchParams: SearchP
             </AddressCheck>
           </div>
           <div className={ACTIONS}>
-            <PendingSubmit label="Create Group" pendingLabel="Creating the Group…" className={PILL} />
+            <PendingSubmit label="Create Workspace" pendingLabel="Creating the Workspace…" className={PILL} />
             <ButtonLink href="/groups/new" variant="outline" className={PILL}>
               Change the name
             </ButtonLink>

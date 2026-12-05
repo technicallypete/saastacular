@@ -1558,7 +1558,7 @@ test("[E-DOM-11] with the friendly address on, an address invitation link is on 
     await page.getByRole("textbox", { name: "Group name" }).fill(`Shortcut ${randomBytes(4).toString("hex")}`);
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose its address");
-    await page.getByRole("button", { name: "Create Group" }).click();
+    await page.getByRole("button", { name: "Create Workspace" }).click();
     await page.waitForURL((u) => u.origin === ORIGIN_C && /^\/groups\/[0-9a-f-]{36}\/onboarding$/.test(u.pathname));
     const groupId = new URL(page.url()).pathname.split("/")[2];
     const address = `invitee-${randomBytes(6).toString("hex")}@identity.test`;
