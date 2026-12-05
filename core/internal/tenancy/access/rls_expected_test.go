@@ -133,6 +133,19 @@
 //      updates links; Spec R4 'retarget links'), so it is "no_update" for every actor whether or not the row is visible.
 //      Spec R1 describes 'documented default-deny plus privilege denial where not permitted', but no input pins an exact
 //      SQLSTATE, so no mechanism-specific form is used.
+//      OS005 (migration 00029, version 29) narrows this for one column: the reviewed replace action may change
+//      business_profile_id of an existing association, so the runtime holds UPDATE on that column only and
+//      group_business_profiles_update decides each attempt. id, organization_id and group_id stay "no_update" for every
+//      actor (no column privilege; link reparenting is still not a permitted command). Every business_profile_id attempt
+//      in this oracle retargets to the unlinked pAUnlinked and stays "no_update", derived from the policy text:
+//        - USING needs the active Organization, a resolved Organization role, the selected-Group restriction, and
+//          either owner/admin of the association's Group or Organization owner/admin with the override. An actor outside
+//          it changes zero rows.
+//        - WITH CHECK adds app.rls_profile_eligible(new profile) on the Group branch: the candidate must already be
+//          attached to a Group the actor owns or administers. pAUnlinked is attached to none, so a Group owner/admin
+//          is refused (42501) for it; the association being updated never qualifies its own new profile.
+//      No override case attempts this update here, so the oracle has no "ok" retarget (the replace positives live in
+//      the OS005 profile-replace suite). The driver derives zero/check per case from the fixture (associationMechanism).
 //   A7 rlsContext carries no session and all fixture users are "active": disabled-user, expired/revoked-session and
 //      revocation-after-commit outcomes (AC3, AC8, AC10) are core/session-boundary and ordering tests outside this
 //      static oracle. AC5's last-path removal is a state transition this interface cannot express; it is covered
@@ -391,6 +404,8 @@ func rlsExpectedCases() []rlsCase {
 				{Table: "groups", Row: "A1", Column: "organization_id", Expect: "no_update"},
 				{Table: "business_profiles", Row: "pA3", Column: "organization_id", Expect: "no_update"},
 				{Table: "group_business_profiles", Row: "gbpA1", Column: "group_id", Expect: "no_update"},
+				// Version 29 (header A6): zero rows. ownerA is org_owner with the override off and holds no role in A2, so
+				// neither USING branch (Organization owner/admin with the override; A2 owner/admin) admits gbpA2.
 				{Table: "group_business_profiles", Row: "gbpA2", Column: "business_profile_id", Expect: "no_update"},
 				{Table: "role_bindings", Row: "bOwnerA", Column: "role", Expect: "no_update", Guard: "last_owner"}, // r4: sole owner of A
 				{Table: "role_bindings", Row: "bOwnerA", Column: "subject_user_id", Expect: "no_update"},
@@ -655,6 +670,11 @@ func rlsExpectedCases() []rlsCase {
 				{Table: "role_bindings", Row: "bGOwnerA1G3", Column: "group_id", Expect: "no_update"},
 				{Table: "users", Row: "gOwnerA1", Column: "status", Expect: "no_update"},
 				{Table: "group_business_profiles", Row: "gbpA1", Column: "group_id", Expect: "no_update"},
+				// Version 29 (header A6): 42501 WITH CHECK. USING admits gbpA1 (group_owner of A1), but pAUnlinked is
+				// attached to no Group, so rls_profile_eligible is false.
+				{Table: "group_business_profiles", Row: "gbpA1", Column: "business_profile_id", Expect: "no_update"},
+				// Version 29: zero rows. gbpA3 is visible, but gOwnerA1 is only group_member of A3 (USING).
+				{Table: "group_business_profiles", Row: "gbpA3", Column: "business_profile_id", Expect: "no_update"},
 			},
 			Basis: "AUTHORIZATION matrix group_owner/group_member: group.read 'own', group.update owner 'own' (member '-'), group.manage_members owner 'own' (A1 has no other binding), profile.read 'linked' (candidates = every subject Group), profile.update 'linked+flag' (Organization A flag true), member-only paths read only; pin (a). Spec R4 ('a shared profile exposes neither sibling Groups nor their links/memberships'; association needs both visibilities), R5, R6, AC5, AC7; ADR-004 (managing a profile does not grant access to all Groups using it). A3 rename, own bindings, users row and Organization flag not applied: group.update/manage_policy deny; an Organization-only pA12 update locks every candidate Group FOR SHARE (Ordering step 6), all own Group bindings (step 5), the Organization binding (step 4), the Organization row (step 3) and the users row (step 1), and the privilege those locks need must not become a mutation grant (G008 handoff row locks, Spec R8, AC6; header A1). pA3 member path: read only. Paired positives: 'crossUser A org-only' renames A3 and updates pA3; 'adminA2 org-only' renames A2; 'ownerA org-only' updates the flag and pAUnlinked. Link retarget: Spec R1/R4, AC6 (header A6).",
 		},
@@ -679,6 +699,9 @@ func rlsExpectedCases() []rlsCase {
 				{Table: "business_profiles", Row: "pA3", Column: "display_name", Expect: "no_update"},
 				{Table: "organizations", Row: "A", Column: "group_admins_edit_business_profiles", Expect: "no_update"},
 				{Table: "role_bindings", Row: "bGOwnerA1G1", Column: "role", Expect: "no_update", Guard: "last_owner"}, // r4: sole owner of A1
+				// Version 29 (header A6): 42501 WITH CHECK in the selected Group too (USING admits gbpA1; pAUnlinked is
+				// ineligible).
+				{Table: "group_business_profiles", Row: "gbpA1", Column: "business_profile_id", Expect: "no_update"},
 			},
 			Basis: "AUTHORIZATION 'linked' (in selected-Group context the candidate is the selected Group only), gate 3, matrix group.read/update 'own'. Spec R4 (selected Group limits inherited paths), R5 (own bindings within the selected scope; header A2), R6. Flag/self not applied: matrix manage_policy '-', Ordering steps 3-5 for this actor's A1 writes, G008 handoff row locks, Spec R8, AC6 (header A1). Paired positives: 'gOwnerA1 org-only' sees A3/pA3; 'crossUser A org-only' updates pA3 and renames A3.",
 		},
@@ -971,6 +994,8 @@ func rlsExpectedCases() []rlsCase {
 				{Table: "business_profiles", Row: "pA12", Column: "display_name", Expect: "no_update"},
 				{Table: "organizations", Row: "A", Column: "group_admins_edit_business_profiles", Expect: "no_update"},
 				{Table: "group_business_profiles", Row: "gbpA1", Column: "group_id", Expect: "no_update"},
+				// Version 29 (header A6): zero rows. No Organization A role resolves, so USING (and the read set) is empty.
+				{Table: "group_business_profiles", Row: "gbpA1", Column: "business_profile_id", Expect: "no_update"},
 			},
 			Basis: "Context-validity clarification (a foreign selection is not a valid TenantContext and denies every tenant-owned row and projection; the established actor's global self row stays visible). AUTHORIZATION Resolve step 3 and gate 1 (no Organization A membership). Spec R3 trust limit (fixed actor, substituted tenant ID), R4 (foreign rows cannot be mutated), R6 (admit self; foreign identities undisclosed), AC4. Link UPDATE: not a permitted command (Spec R1/R4, header A6). Reading per header A5. Paired positives: 'ownerA org-only' updates the flag and A1; 'gOwnerA1 org-only' updates pA12.",
 		},
