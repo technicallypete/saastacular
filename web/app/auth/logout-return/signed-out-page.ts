@@ -7,12 +7,15 @@
 // Appearance control) and puts the resolved light or dark class on <html>. Dark is the document's default (no script, no
 // stored choice, a refused storage).
 //
-// Palette: a Route Handler cannot address the app's compiled stylesheet, so the page copies the kit values it uses. Every
-// copied custom property keeps its kit name and its kit value: the :root rule below carries src/styles/theme.css's
-// `.dark, [data-theme="dark"]` values and its `:root` font stacks; the html.light rule carries that file's
-// `:root, .light, [data-theme="light"]` values. The page's own names are aliases of kit names only (--panel is the kit
-// card; the note tones are the kit green, blue and destructive) and two layout lengths. The three @font-face rules are
-// app/globals.css's Oswald, Barlow Condensed 600 and Geist rules. Harness pin H6 checks each copy against its source.
+// Palette: a Route Handler cannot address the app's compiled stylesheet, so the page declares the resolved value of each
+// canonical rule it follows. The :root rule carries the Dark values: the kit's (src/styles/theme.css
+// `.dark, [data-theme="dark"]`, the primary resolved from the kit blue and the ring and the gold from the kit gold), the
+// app's Dark panel and note tones (app/globals.css, its one exact-mock dark rule) and the kit `:root` font stacks. The
+// html.light rule carries the Light values: the kit's (that file's `:root, .light, [data-theme="light"]`, aliases resolved
+// the same way; the panel is the kit card and the bad note the kit destructive), the kit blue and green, and the app's
+// Light ok and info note expressions (app/globals.css, its status-colour group rule), which use them. No other colour is
+// declared; every rule below reads these names. The three @font-face rules are app/globals.css's Oswald, Barlow Condensed
+// 600 and Geist rules. The harness's signed-out palette and font checks verify each copy against its canonical rule.
 //
 // Every text is fixed by the route from a closed set and escaped; nothing from the request reaches the markup or the
 // script. The response headers are exactly lib/session.ts statusPage's (no-store, nosniff, no-referrer, HTML), with the
@@ -41,26 +44,28 @@ const STYLE = [
   `@font-face{font-family:"Oswald";src:url("/fonts/oswald/oswald-wght.ttf") format("truetype");font-weight:200 700;font-style:normal;font-display:swap}`,
   `@font-face{font-family:"Barlow Condensed";src:url("/fonts/barlow-condensed/barlow-condensed-600.ttf") format("truetype");font-weight:600;font-style:normal;font-display:swap}`,
   `@font-face{font-family:"Geist";src:url("/fonts/geist/geist-wght.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}`,
-  // Kit Dark values (src/styles/theme.css `.dark, [data-theme="dark"]`) and font stacks (its `:root` font rule); then the
-  // page's aliases of kit names and its two layout lengths.
+  // Dark: the kit's values (src/styles/theme.css `.dark, [data-theme="dark"]`, aliases resolved), the app's Dark panel and
+  // note tones (app/globals.css, its exact-mock dark rule), the kit font stacks (its `:root` font rule) and the page's two
+  // layout lengths.
   `:root{color-scheme:dark;--background:oklch(0.147 0.004 49.3);--foreground:oklch(0.986 0.002 67.8);--muted-foreground:oklch(0.714 0.014 41.2);` +
-    `--border:oklch(1 0 0 / 10%);--card:oklch(0.214 0.009 43.1);--destructive:oklch(0.704 0.191 22.216);` +
-    `--vx-gold:#f8ce8a;--vx-blue:#0075ff;--vx-green:#66892f;--primary:var(--vx-blue);--primary-foreground:#ffffff;--ring:var(--vx-gold);--radius:0.625rem;` +
+    `--border:oklch(1 0 0 / 10%);--primary:#0075ff;--primary-foreground:#ffffff;--ring:#f8ce8a;--gold:#f8ce8a;--panel:#16120f;` +
+    `--note-ok:#86efac;--note-info:#93c5fd;--note-bad:#fca5a5;--radius:0.625rem;` +
     `--font-sans:"Geist", ui-sans-serif, system-ui, sans-serif;--font-heading:"Oswald", "Arial Narrow", sans-serif;--font-label:"Barlow Condensed", "Arial Narrow", sans-serif;` +
-    `--panel:var(--card);--note-ok:var(--vx-green);--note-info:var(--vx-blue);--note-bad:var(--destructive);` +
     `--gutter:clamp(20px,4vw,40px);--section-y:88px}`,
-  // Kit Light values (src/styles/theme.css `:root, .light, [data-theme="light"]`), applied on html.light by the fixed
-  // appearance script. The aliases above resolve on the same <html> element, so they follow these values.
+  // Light: the kit's values (src/styles/theme.css `:root, .light, [data-theme="light"]`, aliases resolved; the panel is the
+  // kit card, the bad note the kit destructive), the kit blue and green, and the app's Light ok and info note expressions
+  // (app/globals.css, its status-colour group rule), applied on html.light by the fixed appearance script.
   `html.light{color-scheme:light;--background:oklch(1 0 0);--foreground:oklch(0.147 0.004 49.3);--muted-foreground:oklch(0.547 0.021 43.1);` +
-    `--border:oklch(0.922 0.005 34.3);--card:oklch(1 0 0);--destructive:oklch(0.577 0.245 27.325);` +
-    `--vx-gold:#8a5a00;--vx-blue:#0075ff;--vx-green:#66892f}`,
+    `--border:oklch(0.922 0.005 34.3);--primary:#0075ff;--primary-foreground:#ffffff;--ring:#8a5a00;--gold:#8a5a00;--panel:oklch(1 0 0);` +
+    `--vx-blue:#0075ff;--vx-green:#66892f;--note-ok:color-mix(in oklab, var(--vx-green) 70%, var(--foreground));` +
+    `--note-info:color-mix(in oklab, var(--vx-blue) 80%, var(--foreground));--note-bad:oklch(0.577 0.245 27.325)}`,
   `*,*::before,*::after{box-sizing:border-box}`,
   `html{background:var(--background)}`,
   `body{margin:0;min-height:100vh;background:var(--background);color:var(--foreground);font-family:var(--font-sans);line-height:1.5;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}`,
   `main{display:block}`,
   `.section{position:relative;border-bottom:1px solid var(--border);background:var(--background)}`,
   `.container{margin:0 auto;max-width:1360px;padding:var(--section-y) var(--gutter)}`,
-  `.kicker{font-family:var(--font-label);font-size:1rem;font-weight:600;line-height:1.25;letter-spacing:2.5px;text-transform:uppercase;color:var(--vx-gold)}`,
+  `.kicker{font-family:var(--font-label);font-size:1rem;font-weight:600;line-height:1.25;letter-spacing:2.5px;text-transform:uppercase;color:var(--gold)}`,
   `h1{margin:1.5rem 0 0;font-family:var(--font-heading);font-size:clamp(2.6rem,5.6vw,5rem);font-weight:700;line-height:1;letter-spacing:-1px;text-transform:uppercase;color:var(--foreground);overflow-wrap:anywhere}`,
   `.note{margin-top:2.5rem;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:0.625rem;align-items:start;max-width:62ch;border:1px solid var(--border);border-radius:14px;background:var(--panel);padding:0.75rem 0.875rem;font-size:0.875rem;line-height:1.43;color:var(--foreground)}`,
   `.note .icon{margin-top:0.125rem}`,
@@ -91,7 +96,7 @@ const STYLE = [
   `.opt{display:flex;align-items:center;gap:0.5rem;padding:0.5rem 0.625rem;border-radius:0.5rem;font-size:0.875rem;cursor:pointer}`,
   `.opt svg{width:1rem;height:1rem;flex-shrink:0}`,
   `.opt[data-active]{background:color-mix(in srgb,var(--foreground) 10%,transparent)}`,
-  `.opt[aria-selected="true"]::after{content:"";margin-left:auto;width:0.5rem;height:0.5rem;border-radius:50%;background:var(--vx-gold)}`,
+  `.opt[aria-selected="true"]::after{content:"";margin-left:auto;width:0.5rem;height:0.5rem;border-radius:50%;background:var(--gold)}`,
   `a:focus-visible,button:focus-visible{outline:2px solid var(--ring);outline-offset:3px}`,
   `@media (width < 40rem){:root{--section-y:56px}}`,
   `@media (forced-colors: active){.note{border-color:CanvasText}.button{border:1px solid ButtonText}}`,
