@@ -1939,7 +1939,7 @@ BROWSER_MATRIX_IDENTITY=("shell-light shell-dark|S-IDENTITY")
 # the kit Select, in both membership projects (the two appearances). OS009 (Plan r3 §6.3; binding r1 E2): E-MEM-11..15
 # (Group address invitations, the read-only roster and invite directory privacy) and S-MEM-A11Y in both membership projects.
 BROWSER_MATRIX_IDENTITY_E2E=(
-  "identity-light identity-dark|E-LOGIN A-1 E-ORIGINS E-ATTR E-FIX E-CB-1 E-CB-2 E-CB-3 E-CB-4 E-CB-5 E-CB-6 E-CB-7 A-7 E-CB-8 E-CB-10 E-PKCE E-CT E-CSRF E-LO-1 E-LO-2 E-LO-3 E-LO-4 E-LO-6 E-LO-7 E-LO-8 E-CACHE E-A11Y A-3 E-NET-2 E-PRIVACY E-HANDOFF S-ERRORS"
+  "identity-light identity-dark|E-LOGIN A-1 E-ORIGINS E-ATTR E-FIX E-CB-1 E-CB-2 E-CB-3 E-CB-4 E-CB-5 E-CB-6 E-CB-7 A-7 E-CB-8 E-CB-10 E-PKCE E-CT E-CSRF E-LO-1 E-LO-2 E-LO-3 E-LO-4 E-LO-6 E-LO-7 E-LO-8 E-CACHE E-A11Y A-3 E-NET-2 E-PRIVACY E-HANDOFF S-ERRORS E-WSH-RAIL S-DRAWER E-WSH-LAUNCHER E-WSH-3 S-WSH-REFLOW E-WSH-SEARCH"
   "mcp-light mcp-dark|M-NOAUTH M-NONMEMBER M-SETUP M-LIST M-A11Y M-HANDOFF M-RENAME M-ACCOUNT S-ERRORS"
   "onboarding-light onboarding-dark|E-ONB-1 E-ONB-2 E-ONB-3 E-ONB-4 E-ONB-5 E-ONB-6 E-ONB-7 E-ONB-8 S-LANDMARKS S-NAV S-ERRORS"
   "membership-light membership-dark|E-MEM-1 E-MEM-2 E-MEM-3 E-MEM-4 E-MEM-5 E-MEM-6 E-MEM-7 E-MEM-8 E-MEM-9 E-MEM-10 E-MEM-11 E-MEM-12 E-MEM-13 E-MEM-14 E-MEM-15 S-MEM-A11Y S-SELECT-KIT S-LANDMARKS S-NAV S-ERRORS"
