@@ -35,3 +35,14 @@ description = "public provenance digest of docs/adr/ADR-007-verified-domain-rout
 targetRules = ["generic-api-key"]
 regexTarget = "line"
 regexes = ['''^\s*("docs/adr/ADR-007-verified-domain-routing-and-authentication\.md": "1e9513ab070aefc4ec7afac8ca44d8be184a0e7831f3837f85bce53ee90e495b",?|`"docs/adr/ADR-007-verified-domain-routing-and-authentication\.md": "1e9513ab070aefc4ec7afac8ca44d8be184a0e7831f3837f85bce53ee90e495b"`)\s*$''']
+
+# OS005 (MR !6 pipeline 3156420533; owner-approved exception, Codex review 5609b4cc): migration 00029's Up and Down
+# guards each declare `pin_keys`, the public MD5 of the catalog body of app.group_business_profiles_keys_immutable()
+# (compared against md5(prosrc)); generic-api-key reads that name as a credential. Only that exact line (that name, that
+# digest and its comment; surrounding whitespace aside) is exempt, and only from generic-api-key; every other rule, line,
+# digest and file is still scanned. A changed digest is scanned again.
+[[allowlists]]
+description = "public catalog-body digest pin_keys in core/migrations/00029_group_business_profile_replace.sql"
+targetRules = ["generic-api-key"]
+regexTarget = "line"
+regexes = ['''^\s*pin_keys constant text := 'b25afcb19c9e5a396945e4f861cb92ba';  -- expected unchanged, attested in P1b′\s*$''']
