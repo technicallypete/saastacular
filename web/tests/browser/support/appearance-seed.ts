@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
 // Relative, not "@/lib/appearance": playwright.config.ts loads this module before any test, so it must resolve without
 // the tsconfig path alias.
@@ -26,6 +26,12 @@ export function lightAppearanceState(...urls: (string | undefined)[]): Appearanc
 // The local opt-out: a test (or describe block) that asserts the unset preference, a saved preference it writes itself,
 // switching, blocked storage or a System/OS-following appearance uses test.use({ storageState: UNSEEDED_STATE }) so it
 // starts from the state it asserts, whichever project runs it.
+// The storageState for a context a spec creates itself with browser.newContext(): the same stored "light" for the given
+// origins when this project is a seeded *-light project, otherwise none (a *-dark project keeps the unset Dark default).
+export function contextAppearanceState(testInfo: TestInfo, ...urls: (string | undefined)[]): AppearanceStorageState | undefined {
+  return testInfo.project.use.storageState ? lightAppearanceState(...urls) : undefined;
+}
+
 export const UNSEEDED_STATE: AppearanceStorageState = { cookies: [], origins: [] };
 
 // The shared resolved-theme precondition: before a Light project measures palette, contrast or design tokens, the

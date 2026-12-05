@@ -19,6 +19,7 @@ import {
 import { expectAxeClean } from "./support/contrast";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
+import { contextAppearanceState } from "./support/appearance-seed";
 
 // G062 root-host tenant signup (Plan r5 §1, §4.4, SUP-15 E-SUP-1..6; Codex Round 14 option A and Round 15 decision 2) in
 // the disposable HTTPS identity environment (infra/compose/identity.yml), projects signup-light and signup-dark with the
@@ -172,7 +173,7 @@ test.afterEach(async () => {
 });
 
 async function open(browser: Browser, testInfo: TestInfo): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL: ROOT, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport });
+  const context = await browser.newContext({ baseURL: ROOT, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport, storageState: contextAppearanceState(testInfo, ROOT) });
   track(context);
   tracking.contexts.push(context);
   return { context, page: await context.newPage() };
