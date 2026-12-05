@@ -8,6 +8,7 @@ import { expectAxeClean } from "./support/contrast";
 import { expectRadioOptions } from "./support/form-controls";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
+import { contextAppearanceState } from "./support/appearance-seed";
 
 // G018 Group creation and create-or-select Business Profile onboarding (Plan r5 §1.6, §6.2 E-ONB-1..7) in the
 // disposable HTTPS identity environment (infra/compose/identity.yml), projects onboarding-light and onboarding-dark. The
@@ -81,7 +82,7 @@ test.afterEach(async () => {
 });
 
 async function open(browser: Browser, testInfo: TestInfo): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport });
+  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport, storageState: contextAppearanceState(testInfo, ORIGIN_A) });
   track(context);
   tracking.contexts.push(context);
   return { context, page: await context.newPage() };
