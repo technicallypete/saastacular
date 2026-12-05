@@ -261,7 +261,9 @@ helper is a byte-pinned copy of `branding/api`'s). Model semantics are in
   is `conflict` `association_changed`, both with zero writes. An existing candidate is decided as in completion; a new
   profile and the replace commit together or not at all. The association keeps its id, so the Group has exactly one
   association at every instant. Under the override each override-allowed decision appends `access.override_used` (the
-  Group, and for an existing candidate the profile with that Group).
+  Group, and for an existing candidate the profile with that Group). Choosing the current profile again is a no-op
+  after the same decisions: success with the unchanged Group, no UPDATE, and neither replacement
+  (`business_profile.unlinked`/`linked`) nor `access.override_used` rows.
 - **`can_update` is a display hint.** `GetBusinessProfileView` runs a second `decide` of
   `business_profile.profile.update` on the same snapshot; the page renders the editor or the read-only view from it,
   and `UpdateBusinessProfile` always re-decides on fresh locked facts. The hint implies nothing about sibling Groups.

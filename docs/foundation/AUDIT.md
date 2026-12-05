@@ -112,7 +112,8 @@ rows. The replaced owner-owned invoker function `audit.capture_group_business_pr
 DELETE (T13) branches; the new trigger `audit_capture_update` (`AFTER UPDATE OF business_profile_id ON
 app.group_business_profiles`, only when the value changes) writes T13 `business_profile.unlinked` for the old profile,
 then T12 `business_profile.linked` for the new one (the same six columns, plain rows, operation NULL), so an identical
-write records nothing. `audit.events_attribute` is patched in its `access.override_used` branch only: resource `group`
+write records nothing. A replace with the current profile is answered by core as a no-op before any write: no
+unlink/link rows and no `access.override_used` row. `audit.events_attribute` is patched in its `access.override_used` branch only: resource `group`
 admits both new operations (Group present, resource id = the Group id) and resource `business_profile` admits
 `replace_existing` beside `complete_existing` (Group present); the `access.denied` branch is unchanged. The down
 migration refuses while any row names either operation, or a `business_profile.unlinked` row exists for a Group that
