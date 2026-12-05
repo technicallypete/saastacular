@@ -93,19 +93,26 @@ const SEG_ITEM =
 // One panel at a time with no script: the default is "Choose existing" when this page offers selectable profiles (and no
 // create refusal is shown), otherwise "Create new"; following the other segment's anchor makes its section the :target,
 // which shows it and hides the default (CSS :target and :has only, so the native forms, ids and hash history are
-// unchanged). Literal class strings per default so Tailwind sees each variant.
+// unchanged). Literal class strings per default so Tailwind sees each variant. The selected segment also carries a
+// visually hidden "(selected)" in its link name, shown to assistive technology by the same selector that styles the
+// segment (display:none removes the other segment's text from the accessibility tree), so the state follows a hash
+// change without script and the server never renders a stale aria-current.
 const PANELS = {
   existing: {
     shownSection: "relative flex min-w-0 flex-col gap-[18px] group-has-[#new-profile:target]/ob:hidden",
     hiddenSection: "relative hidden min-w-0 flex-col gap-[18px] target:flex",
     existingItem: "bg-muted font-medium text-foreground group-has-[#new-profile:target]/ob:bg-transparent group-has-[#new-profile:target]/ob:font-normal group-has-[#new-profile:target]/ob:text-muted-foreground",
     newItem: "text-muted-foreground group-has-[#new-profile:target]/ob:bg-muted group-has-[#new-profile:target]/ob:font-medium group-has-[#new-profile:target]/ob:text-foreground",
+    existingState: "sr-only group-has-[#new-profile:target]/ob:hidden",
+    newState: "sr-only hidden group-has-[#new-profile:target]/ob:inline",
   },
   new: {
     shownSection: "relative flex min-w-0 flex-col gap-[18px] group-has-[#existing-profile:target]/ob:hidden",
     hiddenSection: "relative hidden min-w-0 flex-col gap-[18px] target:flex",
     existingItem: "text-muted-foreground group-has-[#existing-profile:target]/ob:bg-muted group-has-[#existing-profile:target]/ob:font-medium group-has-[#existing-profile:target]/ob:text-foreground",
     newItem: "bg-muted font-medium text-foreground group-has-[#existing-profile:target]/ob:bg-transparent group-has-[#existing-profile:target]/ob:font-normal group-has-[#existing-profile:target]/ob:text-muted-foreground",
+    existingState: "sr-only hidden group-has-[#existing-profile:target]/ob:inline",
+    newState: "sr-only group-has-[#existing-profile:target]/ob:hidden",
   },
 } as const;
 // The outlined pill of the secondary actions (Skip, Cancel), as the Create Workspace wizard's.
@@ -470,6 +477,7 @@ export default async function GroupOnboarding({ params, searchParams }: { params
   const existingSection = panels === PANELS.existing ? panels.shownSection : panels.hiddenSection;
   const newSection = panels === PANELS.new ? panels.shownSection : panels.hiddenSection;
   const itemTone: Record<string, string> = { "#existing-profile": panels.existingItem, "#new-profile": panels.newItem };
+  const itemState: Record<string, string> = { "#existing-profile": panels.existingState, "#new-profile": panels.newState };
   const skip = (
     <ButtonLink href={`/groups/${group.id}`} variant="outline" className={PILL} data-testid="onboarding-skip">
       Skip
@@ -493,6 +501,9 @@ export default async function GroupOnboarding({ params, searchParams }: { params
             <li key={c.href}>
               <a href={c.href} className={`${SEG_ITEM} ${itemTone[c.href]}`}>
                 {c.label}
+                <span className={itemState[c.href]} data-testid="onboarding-choice-state">
+                  {" (selected)"}
+                </span>
               </a>
             </li>
           ))}

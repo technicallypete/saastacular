@@ -59,6 +59,13 @@ describe("OS005 polish: Business Profile onboarding", () => {
     assert.match(firstUse, /<div className=\{`group\/ob \$\{column\}`\}>/);
     assert.match(firstUse, /<ul className=\{SEG\}>/);
     assert.match(firstUse, /className=\{`\$\{SEG_ITEM\} \$\{itemTone\[c\.href\]\}`\}/);
+    // The selected segment's state text follows the same selector (no server-only aria-current).
+    assert.match(firstUse, /<span className=\{itemState\[c\.href\]\} data-testid="onboarding-choice-state">\s*\{" \(selected\)"\}\s*<\/span>/);
+    assert.match(page, /existingState: "sr-only group-has-\[#new-profile:target\]\/ob:hidden"/);
+    assert.match(page, /newState: "sr-only hidden group-has-\[#new-profile:target\]\/ob:inline"/);
+    assert.match(page, /existingState: "sr-only hidden group-has-\[#existing-profile:target\]\/ob:inline"/);
+    assert.match(page, /newState: "sr-only group-has-\[#existing-profile:target\]\/ob:hidden"/);
+    assert.doesNotMatch(page, /aria-current=/);
     assert.match(firstUse, /const panels = profiles\.length > 0 && refusal === undefined \? PANELS\.existing : PANELS\.new;/);
     assert.match(firstUse, /<section id="existing-profile" aria-labelledby="existing-profile-title" className=\{existingSection\}>/);
     assert.match(firstUse, /<section id="new-profile" aria-labelledby="new-profile-title" className=\{newSection\}>/);

@@ -400,6 +400,9 @@ test("[E-ONB-2] a Group owner resumes an incomplete Group and selects an existin
   // OS005 (Plan r4 §4.5): first use names its two choices and keeps the selectable rows inside the existing form.
   await expect(page.getByTestId("onboarding-choice").getByRole("link", { name: "Choose existing" })).toHaveAttribute("href", "#existing-profile");
   await expect(page.getByTestId("onboarding-choice").getByRole("link", { name: "Create new" })).toHaveAttribute("href", "#new-profile");
+  // OS005 polish (Duo): the shown panel's segment names its state to assistive technology; the other does not.
+  await expect(page.getByTestId("onboarding-choice").getByRole("link", { name: "Choose existing" })).toHaveAccessibleName("Choose existing (selected)");
+  await expect(page.getByTestId("onboarding-choice").getByRole("link", { name: "Create new" })).toHaveAccessibleName("Create new");
   await expect(existing.getByTestId("profile-rows").getByRole("radio", { name: /Research Labs/ })).toHaveCount(1);
   await expect(page.getByTestId("onboarding-settings-back")).toHaveCount(0);
   // Skip is a plain link to the Workspace page, the outlined pill beside the shown panel's primary action (OS005 polish):
@@ -783,9 +786,14 @@ test("[E-ONB-5] keyboard-only Group creation and onboarding; axe at 1280 and 320
   await expect(existingForm).toHaveCount(1);
   await expect(newProfileForm(page)).toBeVisible();
   await expect(existingForm).toBeHidden();
+  // The default (Create new, with the refusal shown) names its state; following the other segment moves it.
+  await expect(choice.getByRole("link", { name: "Create new" })).toHaveAccessibleName("Create new (selected)");
+  await expect(choice.getByRole("link", { name: "Choose existing" })).toHaveAccessibleName("Choose existing");
   await tabTo(page, choice.getByRole("link", { name: "Choose existing" }), "Choose existing");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#existing-profile$/);
+  await expect(choice.getByRole("link", { name: "Choose existing" })).toHaveAccessibleName("Choose existing (selected)");
+  await expect(choice.getByRole("link", { name: "Create new" })).toHaveAccessibleName("Create new");
   await expect(existingForm).toBeVisible();
   await expect(newProfileForm(page)).toBeHidden();
   await tabTo(page, existingForm.getByRole("button", { name: "Attach selected" }), "Attach selected");
@@ -793,6 +801,8 @@ test("[E-ONB-5] keyboard-only Group creation and onboarding; axe at 1280 and 320
   await tabTo(page, choice.getByRole("link", { name: "Create new" }), "Create new");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#new-profile$/);
+  await expect(choice.getByRole("link", { name: "Create new" })).toHaveAccessibleName("Create new (selected)");
+  await expect(choice.getByRole("link", { name: "Choose existing" })).toHaveAccessibleName("Choose existing");
   await expect(newProfileForm(page)).toBeVisible();
   await expect(existingForm).toBeHidden();
   await tabTo(page, newProfileForm(page).getByRole("textbox", { name: "Display name" }), "Display name");

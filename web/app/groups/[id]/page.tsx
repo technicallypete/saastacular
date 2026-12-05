@@ -52,7 +52,7 @@ async function unassignedLabels(r: { lookup: () => Parameters<typeof listLabels>
 // core reports the Group complete: the URL marker alone never presents an incomplete Group as complete (Spec R2/AC5).
 const STATUS: Readonly<Record<string, string>> = {
   completed: "Onboarding is complete: the Business Profile is attached to this Workspace.",
-  already_complete: "This Workspace already has a Business Profile, so nothing was changed. Its current state is shown below.",
+  already_complete: "This Workspace already has a Business Profile, so nothing was changed.",
 };
 
 // G019 (Plan r1 §1.6): the closed outcomes of an invitation acceptance (POST /invitations/<id>/accept).

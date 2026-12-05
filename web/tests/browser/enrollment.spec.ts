@@ -272,7 +272,12 @@ async function ownGroup(page: Page, origin: string, name: string, profile: strin
   await page.waitForURL((u) => /^\/groups\/[0-9a-f-]{36}\/onboarding$/.test(u.pathname));
   const id = new URL(page.url()).pathname.split("/")[2];
   expect(id).toMatch(UUID);
+  // OS005 polish: the first use shows one panel at a time and hides the create panel whenever core offers a selectable
+  // profile (as on a re-run against a persistent database); "Create new" opens it, harmless when it is the default.
+  await page.getByRole("navigation", { name: "Business Profile choice" }).getByRole("link", { name: "Create new" }).click();
+  await expect(page).toHaveURL(/#new-profile$/);
   const form = page.getByTestId("profile-new-form");
+  await expect(form).toBeVisible();
   await form.getByRole("textbox", { name: "Display name" }).fill(profile);
   await form.getByRole("textbox", { name: "Industry" }).fill("Manufacturing");
   await form.getByRole("button", { name: "Create and attach" }).click();
