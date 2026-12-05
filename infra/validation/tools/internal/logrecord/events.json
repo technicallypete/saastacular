@@ -281,8 +281,8 @@
           "properties": {
             "operation": {
               "enum": [
-                "list_groups", "suggest_slug", "create_group", "get_group", "complete_onboarding", "list_profiles", "get_profile",
-                "update_profile", "method", "path"
+                "list_groups", "suggest_slug", "create_group", "get_group", "complete_onboarding", "replace_business_profile",
+                "list_profiles", "get_profile", "update_profile", "method", "path"
               ]
             },
             "outcome": { "enum": ["ok", "refused", "failed"] },
