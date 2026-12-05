@@ -130,18 +130,19 @@ async function csrfOf(page: Page): Promise<string> {
 
 // Same-origin requests from an extra page of the context (the browser adds Origin and the cookies itself), so an
 // expected error status never reaches the test page's S-ERRORS.
-type Answer = { status: number; redirected: boolean; location: string; text: string };
-async function fromPage(context: BrowserContext, origin: string, path: string, body?: string): Promise<Answer> {
+// OS005 E-ONB-9: `follow` lets a POST follow its 303 so `url` names the page it landed on (default: manual, as before).
+type Answer = { status: number; redirected: boolean; location: string; text: string; url: string };
+async function fromPage(context: BrowserContext, origin: string, path: string, body?: string, redirect: "manual" | "follow" = "manual"): Promise<Answer> {
   const p = await context.newPage();
   await p.goto(`${origin}/api/health`);
   const r = await p.evaluate(
-    async ({ path, body, type }) => {
-      const init: RequestInit = body === undefined ? { redirect: "manual", cache: "no-store" } : { method: "POST", body, headers: { "content-type": type }, redirect: "manual", cache: "no-store" };
+    async ({ path, body, type, redirect }) => {
+      const init: RequestInit = body === undefined ? { redirect, cache: "no-store" } : { method: "POST", body, headers: { "content-type": type }, redirect, cache: "no-store" };
       const res = await fetch(path, init);
-      const redirected = res.type === "opaqueredirect";
-      return { status: res.status, redirected, location: res.headers.get("location") ?? "", text: redirected ? "" : await res.text() };
+      const redirected = res.type === "opaqueredirect" || res.redirected;
+      return { status: res.status, redirected, location: res.headers.get("location") ?? "", text: res.type === "opaqueredirect" ? "" : await res.text(), url: res.url };
     },
-    { path, body, type: FORM },
+    { path, body, type: FORM, redirect },
   );
   await p.close();
   return r;
@@ -873,9 +874,11 @@ test("[E-ONB-8] Organization staff read an incomplete Group's metadata without o
 
 test("[E-ONB-9] a completed Workspace's manager replaces its Business Profile with an existing and a new profile; a stale submit and forged or member posts change nothing", async ({ page, context, browser }, testInfo) => {
   const sfx = suffix(testInfo);
-  // Spec-created data only (the seeded research and design associations are never touched): bob, a Group owner, creates
-  // Workspace W onboarded with a new profile P1 and a second Workspace onboarded with P2, his own profile he may select
-  // for W. Each setup step asserts its answer before the next one starts.
+  // Spec-created data only (the seeded research and design associations are never touched): bob, a Group owner and an
+  // ordinary Organization member, creates Workspace W onboarded with a new profile P1, a keeper Workspace K onboarded
+  // with that same P1 through the existing select flow, and a source Workspace onboarded with a new P2. bob may select a
+  // profile only through a Workspace he manages that uses it, so K keeps P1 selectable after W leaves it, and the source
+  // keeps P2 selectable after W leaves it. Each setup step asserts its answer before the next one starts.
   const p1Name = `Swap One ${sfx}`;
   const p2Name = `Swap Two ${sfx}`;
   const p3Name = `Swap Three ${sfx}`;
@@ -895,6 +898,17 @@ test("[E-ONB-9] a completed Workspace's manager replaces its Business Profile wi
   const w = await createGroup(page);
   await completeWithNewProfile(page, w, p1Name);
   const p1 = await attachedId(w, p1Name);
+  // K: first use selects the existing P1 (offered because W, which bob manages, uses it).
+  await startGroup(page, `Swap keeper ${sfx}`);
+  const keeper = await createGroup(page);
+  await page.goto(`/groups/${keeper}/onboarding`);
+  const keeperPick = page.getByTestId("profile-existing-form");
+  await expect(keeperPick).toHaveAttribute("action", `/groups/${keeper}/onboarding/complete`);
+  await expect(keeperPick.getByRole("radio", { name: p1Name })).toHaveCount(1);
+  await keeperPick.getByRole("radio", { name: p1Name }).check();
+  await keeperPick.getByRole("button", { name: "Attach selected" }).click();
+  await page.waitForURL((u) => u.pathname === `/groups/${keeper}` && u.searchParams.get("status") === "completed");
+  expect(await attachedId(keeper, p1Name)).toBe(p1);
   await startGroup(page, `Swap source ${sfx}`);
   const source = await createGroup(page);
   await completeWithNewProfile(page, source, p2Name);
@@ -941,6 +955,10 @@ test("[E-ONB-9] a completed Workspace's manager replaces its Business Profile wi
   await landed(page, "status", "replaced");
   await expect(page.getByTestId("onboarding-replace-status")).toContainText(REPLACED);
   await associationIs(p2, p2Name, "replaced with P2");
+  // Prerequisite of (4) and (6): P1, no longer W's, stays selectable for W through K.
+  await page.goto(picker);
+  await expect(radio(page, p1Name), "P1 selectable through K").toHaveCount(1);
+  await expect(radio(page, p1Name)).not.toBeChecked();
 
   // (3) The same choice again is core's no-op.
   await page.goto(picker);
@@ -987,10 +1005,21 @@ test("[E-ONB-9] a completed Workspace's manager replaces its Business Profile wi
   const noToken = await fromPage(context, ORIGIN_A, replaceUrl, new URLSearchParams({ mode: "existing", expected_business_profile_id: p3, business_profile_id: p1 }).toString());
   expect(noToken.status).toBe(400);
   expect(noToken.text).toContain("Nothing was changed");
-  // A well-formed expected id that is not W's association: core's stale-association conflict returns to the picker (an
-  // opaque redirect here) without saving.
-  const wrongExpected = await fromPage(context, ORIGIN_A, replaceUrl, new URLSearchParams({ csrf_token: csrf, mode: "existing", expected_business_profile_id: p2, business_profile_id: p1 }).toString());
+  // A well-formed expected id that is not W's association (P2, still bob's through the source Workspace), choosing the
+  // genuinely eligible P1 (through K): core's stale-association conflict, followed to the picker's stale notice, saves
+  // nothing.
+  await page.goto(picker);
+  await expect(radio(page, p1Name), "P1 still eligible").toHaveCount(1);
+  await expect(radio(page, p2Name), "P2 still eligible").toHaveCount(1);
+  const wrongExpected = await fromPage(context, ORIGIN_A, replaceUrl, new URLSearchParams({ csrf_token: csrf, mode: "existing", expected_business_profile_id: p2, business_profile_id: p1 }).toString(), "follow");
   expect(wrongExpected.redirected).toBe(true);
+  expect(wrongExpected.status).toBe(200);
+  const stale = new URL(wrongExpected.url);
+  expect(stale.pathname).toBe(picker);
+  expect(stale.searchParams.get("error")).toBe("association_changed");
+  // (The server-rendered HTML escapes the apostrophe, so the notice is matched from "Business Profile" on.)
+  expect(wrongExpected.text).toContain("onboarding-replace-stale");
+  expect(wrongExpected.text).toContain("Business Profile changed since the page was opened, so nothing was saved.");
   await associationIs(p3, p3Name, "after the forged posts");
   // alice (a plain member of A without any binding in W; the E-ONB-4 pattern) posts a well-formed body with her own CSRF
   // token: the fixed refusal page, nothing changed and nothing of W shown.
