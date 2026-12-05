@@ -1089,7 +1089,13 @@ static_web_boundary() {
   # G069 (Plan r1 S5, §3.4): next-themes is the one appearance manager. No app code touches browser storage (the provider
   # keeps the preference under storageKey); the only exception is the S19 kit sidebar file above.
   local -a prodsrc
-  for f in "${nokit[@]}"; do [[ "$f" == "$W/app/"* || "$f" == "$W/components/"* || "$f" == "$W/lib/"* || "$f" == "$W/src/"* ]] && prodsrc+=("$f"); done
+  # OS005 (port of the source rule): the one other exception is the signed-out page's fixed Appearance script, which reads
+  # and writes next-themes' own key (appearance-mode) because that page has no provider. logout-return.test.mjs pins that
+  # script to the single key and bans cookies, fetch and every other storage; any other app file naming storage still fails.
+  for f in "${nokit[@]}"; do
+    [[ "$f" == "$W/$SIGNED_OUT_PAGE_REL" ]] && continue
+    [[ "$f" == "$W/app/"* || "$f" == "$W/components/"* || "$f" == "$W/lib/"* || "$f" == "$W/src/"* ]] && prodsrc+=("$f")
+  done
   hits="$(code_lines 'localStorage|sessionStorage|document\.cookie|indexedDB' "${prodsrc[@]}")"
   [[ -z "$hits" ]] || { ok=0; log "app code references browser storage: $hits"; }
   # Scope (Plan r1 §3.4 "the only file naming next-themes outside web/src"): app-owned production code (web/app,
@@ -1100,9 +1106,13 @@ static_web_boundary() {
   for f in "${appsrc[@]}"; do [[ "$f" == "$W/app/"* || "$f" == "$W/components/"* || "$f" == "$W/lib/"* ]] && appprod+=("$f"); done
   hits="$(code_lines "(from|import|require)[[:space:]]*\(?[[:space:]]*[\"'\`]next-themes[/\"'\`]" "${appprod[@]}" | cut -d: -f1 | LC_ALL=C sort -u)"
   [[ "$hits" == "$tp" ]] || { ok=0; log "next-themes must be named in app code (app, components, lib) only by components/layout/theme-provider.tsx (found: ${hits//$'\n'/ })"; }
-  for f in 'storageKey="appearance-mode"' 'attribute="class"' 'defaultTheme="system"'; do
+  # OS005 (E9 / Q-A): an unset preference resolves to Dark. The provider names the one shared default and lib/appearance.ts
+  # declares it as exactly "dark", so both pins are needed.
+  for f in 'storageKey="appearance-mode"' 'attribute="class"' 'defaultTheme={DEFAULT_APPEARANCE}'; do
     grep -qF -- "$f" "$tp" 2>/dev/null || { ok=0; log "components/layout/theme-provider.tsx does not declare $f"; }
   done
+  grep -qxF -- 'export const DEFAULT_APPEARANCE: AppearanceMode = "dark";' "$W/lib/appearance.ts" 2>/dev/null ||
+    { ok=0; log 'lib/appearance.ts does not declare DEFAULT_APPEARANCE as "dark"'; }
   n="$(cat "${src[@]}" | grep -o 'suppressHydrationWarning' | wc -l)"
   [[ "$n" == 1 ]] && grep -qE '^[[:space:]]*<html lang="en" suppressHydrationWarning>$' "$W/app/layout.tsx" || { ok=0; log "suppressHydrationWarning must occur exactly once, on <html> in app/layout.tsx (found $n)"; }
   ! grep -qE 'next/script|next/font' "$W/app/layout.tsx" || { ok=0; log "layout.tsx imports next/script or next/font"; }
@@ -1534,13 +1544,20 @@ web_components_check() {
   # named only by components/controls/button-link.tsx, and variant="cta" is used only by the root landing and by the
   # test-only token fixture page, which renders its one CTA link only for ?tenant=platform (no tenant values; the
   # Plan r1 §4 P0.2 "outside the tenant style's effect" probe of the CTA's rest/hover/active label and inset outline).
-  # (i) S22: no placeholder text in app-owned pages and components (so T12 needs no placeholder pair).
+  # (i) S22, as ported with OS005 from the source rule (EPIC-017, owner 2026-11-22: every visible form field carries a short
+  # placeholder): a placeholder is an approved short cue (3 to 60 characters, not a sentinel such as None or N/A) and its colour
+  # is the one app-owned rule in app/globals.css, so a per-field placeholder: colour utility is rejected (UI_PLACEHOLDER_STYLE).
+  local ph_bad='\bplaceholder=\{?"([^"]{0,2}|[[:space:]]+|[^"]{61,}|(None|N/A|n/a|null|undefined|TBD|TODO|Select(\.\.\.)?|-|–|—))"'
+  local ph_style='[^[:alnum:]_.?]placeholder:[a-z]'
   for f in "${src[@]}"; do
     rel="${f#"$root"/}"
     case "$rel" in web/app/* | web/components/* | web/lib/* | web/tests/fixtures/*) ;; *) continue ;; esac
     [[ "$rel" == web/components/controls/button-link.tsx || -z "$(code_lines '\b(CtaButton|ctaButtonVariants)\b' "$f")" ]] || ucodes+=("UI_CTA_TENANT $rel")
     [[ "$rel" == web/components/signup/landing.tsx || "$rel" == web/tests/fixtures/token-scopes/page.tsx || -z "$(code_lines "variant=\{?[\"'\`]cta[\"'\`]" "$f")" ]] || ucodes+=("UI_CTA_TENANT $rel")
-    case "$rel" in web/app/* | web/components/*) [[ -z "$(code_lines '\bplaceholder=' "$f")" ]] || ucodes+=("UI_PLACEHOLDER $rel") ;; esac
+    case "$rel" in web/app/* | web/components/*)
+      [[ -z "$(code_lines "$ph_bad" "$f")" ]] || ucodes+=("UI_PLACEHOLDER $rel")
+      [[ -z "$(code_lines "$ph_style" "$f")" ]] || ucodes+=("UI_PLACEHOLDER_STYLE $rel") ;;
+    esac
   done
   [[ ${#ucodes[@]} -eq 0 ]] && return 0
   printf '%s\n' "${ucodes[@]}" | LC_ALL=C sort -u
@@ -1738,8 +1755,14 @@ static_web_asset_controls() {
   # G069 (Plan r1 S24, S22): a CTA variant on the tenant-served sign-in page (A22), and placeholder text (A23).
   d="$(fresh A22)"; printf '%s\n' 'export const g069Control = <ButtonLink href="/" variant="cta">x</ButtonLink>;' >>"$d/web/app/sign-in/page.tsx"
   asset_case A22 "UI_CTA_TENANT web/app/sign-in/page.tsx" "$d"
+  # A23 (ported with OS005 from the source's EPIC-017 case): one valid cue (positive, accept-form.tsx) must produce no code while a
+  # one-character value, a sentinel, an over-long sentence and a per-field placeholder: colour utility each produce exactly their own code.
   d="$(fresh A23)"; printf '%s\n' 'export const g069Control = <input name="x" placeholder="x" />;' >>"$d/web/app/sign-in/page.tsx"
-  asset_case A23 "UI_PLACEHOLDER web/app/sign-in/page.tsx" "$d"
+  printf '%s\n' 'export const g069Sentinel = <input name="y" placeholder="None" />;' >>"$d/web/components/layout/profile-menu.tsx"
+  printf '%s\n' 'export const g069Long = <input name="z" placeholder="A very long placeholder sentence that reads as help text and not as a short cue here" />;' >>"$d/web/components/layout/brand-mark.tsx"
+  printf '%s\n' 'export const g069Style = <input name="w" className="placeholder:text-foreground" />;' >>"$d/web/components/layout/shell-search.tsx"
+  printf '%s\n' 'export const g069Valid = <input name="ok" placeholder="Name this item" />;' >>"$d/web/components/membership/accept-form.tsx"
+  asset_case A23 $'UI_PLACEHOLDER web/app/sign-in/page.tsx\nUI_PLACEHOLDER web/components/layout/brand-mark.tsx\nUI_PLACEHOLDER web/components/layout/profile-menu.tsx\nUI_PLACEHOLDER_STYLE web/components/layout/shell-search.tsx' "$d"
   # The kit reference data: tampered bytes lose the literal exemption while its 69 rows still parse (A24); an altered
   # row breaks the pinned row set and that file's fidelity, and also loses the exemption (A25).
   d="$(fresh A24)"; printf '# tampered\n' >>"$d/$REF_KIT_MANIFEST"
