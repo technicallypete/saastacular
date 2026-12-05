@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 // Relative, not "@/lib/appearance": playwright.config.ts loads this module before any test, so it must resolve without
 // the tsconfig path alias.
@@ -43,4 +43,21 @@ export async function expectResolvedTheme(page: Page, want: "light" | "dark", wh
       { message: `${where}: the resolved theme (class/color-scheme) is ${want} before measuring` },
     )
     .toBe(`${want}/${want}`);
+}
+
+// The precondition a project-appearance measuring test states before it measures: a *-light project (seeded Light)
+// resolves to Light and a *-dark project (unset preference) to Dark. A test that stored System itself to follow the
+// emulated OS (it switches the scheme mid-test) resolves to the emulated OS appearance instead.
+export async function expectProjectTheme(page: Page, where: string): Promise<void> {
+  const env = await page.evaluate((key) => {
+    let stored: string | null = null;
+    try {
+      stored = window.localStorage.getItem(key);
+    } catch {
+      stored = null;
+    }
+    return { stored, os: window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" };
+  }, APPEARANCE_STORAGE_KEY);
+  const project = test.info().project.use.colorScheme === "dark" ? "dark" : "light";
+  await expectResolvedTheme(page, env.stored === "system" ? (env.os as "light" | "dark") : project, where);
 }

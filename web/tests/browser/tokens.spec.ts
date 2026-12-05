@@ -24,6 +24,7 @@ import {
   type KitPairResult,
   type PaletteName,
 } from "./support/modes";
+import { expectProjectTheme } from "./support/appearance-seed";
 import { expect, test } from "./support/page-errors";
 import { decodePng, pixelAt, type Image, type RGB } from "./support/png";
 import { BUTTON_ICON, BUTTON_SIZES, SOURCE_ANGLE } from "./support/source-reference";
@@ -97,6 +98,9 @@ async function load(page: Page, tenant = DEFAULT_TENANT) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openReady(page, fixtureUrl(tenant), FONT_PATHS);
   await page.mouse.move(0, 0);
+  // OS005 (E9 follow-up): the measured appearance is the one the document resolved to (tokens-light is seeded Light,
+  // tokens-dark keeps the unset Dark; a test that stored System resolves to the emulated OS), before anything is sampled.
+  await expectProjectTheme(page, `fixture ${tenant}`);
 }
 
 const surfaceEl = (page: Page, label: string) => page.locator(`[data-fixture-surface="${label}"]`);
@@ -351,6 +355,9 @@ test("[S-PORTAL] dialog, select, popover and toast land in the body with the roo
   const mode = modeOf(testInfo);
   const other: Mode = mode === "light" ? "dark" : "light";
   const evidence: Record<string, unknown> = {};
+  // OS005 (E9 follow-up): the case switches the OS appearance mid-test (setScheme), so it stores System itself first: an
+  // unset preference is Dark and the *-light project seeds Light, neither of which follows the OS.
+  await storeMode(page, "system");
   for (const tenant of TENANTS) {
     for (const m of [mode, other]) await expectPreviewsDistinct(page, tenant, m);
     await load(page, tenant);
@@ -572,6 +579,8 @@ for (const tenant of [DEFAULT_TENANT, PLATFORM]) {
     const other: Mode = mode === "light" ? "dark" : "light";
     const root = { tenant, label: ROOT };
     const evidence: Record<string, unknown> = { tenant, mode };
+    // OS005 (E9 follow-up): the case switches the OS appearance (setScheme), so it stores System itself first.
+    await storeMode(page, "system");
     // Preconditions (independent tables): the previews' values are distinguishable from the root's; a tenant's values are
     // distinguishable from the platform defaults (so the samples prove the tenant palette from first insertion).
     for (const m of [mode, other]) await expectPreviewsDistinct(page, tenant, m);
@@ -703,6 +712,8 @@ function expectFit(fit: StrokeFit, what: string) {
 // G069 (Plan §6.2): a preview's values are inline variables on its element (S8), so a runtime edit there applies at once,
 // to that preview only, whatever the document's appearance (a preview has one appearance).
 test("[S-RUNTIME] a changed preview value applies immediately, to that preview only, without a rebuild", async ({ page }, testInfo) => {
+  // OS005 (E9 follow-up): the case switches the OS appearance (setScheme), so it stores System itself first.
+  await storeMode(page, "system");
   await load(page);
   const a = surfaceEl(page, "A");
   const others = [ROOT, "B"];
