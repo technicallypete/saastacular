@@ -32,10 +32,12 @@ const PROFILE_ROWS =
 // -2px).
 // A visual translate only: the kit positioner, side/align, collision handling and focus return are unchanged.
 // The Dark card is raised above the rail (one warm-stone step above the rail; the kit popover equals the rail fill), so
-// Dark takes the kit's raised secondary surface (the stone 800 step) with its paired foreground. Light keeps the kit
+// Dark takes the muted surface (the kit's stone 800 step) with the foreground ink. OS005-J: not the brand secondary,
+// which an Organization may brand as a light action colour (the synthetic gallery's #8fb3d9 put the rows at 1.1-1.8:1);
+// muted is the tenant surface paired with foreground, muted-foreground and the gold accent. Light keeps the kit
 // popover (white): Light secondary would put the muted rows at ~4.47:1, below AA.
 const CARD =
-  "w-[min(366px,calc(100vw-1.5rem))] gap-2 rounded-[20px] p-2 dark:bg-secondary dark:text-secondary-foreground lg:w-[295px] lg:-translate-x-0.5";
+  "w-[min(366px,calc(100vw-1.5rem))] gap-2 rounded-[20px] p-2 dark:bg-muted dark:text-foreground lg:w-[295px] lg:-translate-x-0.5";
 
 // OS005 (Plan r5 §3.1): the rail-footer launcher. The closed trigger shows the current Workspace (or "No Workspace" /
 // "Workspace unavailable") and the signed-in name with the tenant brand. The kit popover (portalled, Escape and outside
