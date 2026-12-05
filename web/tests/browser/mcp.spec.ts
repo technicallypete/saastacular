@@ -411,7 +411,11 @@ test("[M-ACCOUNT] My Account embeds the manager: create, rename, revoke, pages a
     await expect(page.locator("#sign-out form")).toHaveCount(3);
   };
   await accountIntact();
-  await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "AI connections" })).toHaveAttribute("href", "#mcp-connections");
+  // OS005 polish: a member's /account is the Settings-page Profile in the Workspace-shell frame (Back to Settings, no
+  // in-page Primary navigation); the AI connections section keeps its #mcp-connections anchor.
+  await expect(page.getByRole("navigation", { name: "Primary" })).toHaveCount(0);
+  await expect(page.getByTestId("account-page").getByTestId("settings-back-link")).toHaveAttribute("href", /^\/settings/);
+  await expect(account).toHaveCount(1);
   const before = new Set(await account.getByTestId("mcp-url").allTextContents());
   // Create with a name from My Account.
   await page.locator("#mcp-create").getByLabel("Name (optional)").fill("Account client");
