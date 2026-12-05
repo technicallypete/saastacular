@@ -202,9 +202,12 @@ active:brightness-90`), which cannot follow a tenant's `primary-foreground`. It 
 is guaranteed: the root-host landing's Sign Up link (`components/signup/landing.tsx`, through `ButtonLink`, with the
 S15 inset focus outline `focus-visible:outline-offset-[-3px] focus-visible:outline-white`) and the test-only token
 fixture under its platform palette. The tenant-served sign-in submit is a kit `Button size="lg"`. B-WEB-COMPONENTS
-`UI_CTA_TENANT` (control A22) and Core's platform-only CTA assertion in `TestDefaultsPass` enforce it. **No placeholder
-text** in app pages and components (S22, `UI_PLACEHOLDER`, control A23): the kit placeholder is `muted-foreground` on
-the 50 % input fill, below 4.5:1, so fields carry visible descriptions instead.
+`UI_CTA_TENANT` (control A22) and Core's platform-only CTA assertion in `TestDefaultsPass` enforce it. **Field placeholders**
+(S22, `UI_PLACEHOLDER`, `UI_PLACEHOLDER_STYLE`, control A23): every form field carries a short cue of 3 to 60
+characters, never a sentinel such as `None`, `N/A` or `Select…`. The kit colours its placeholder `muted-foreground` on
+the 50 % input fill, below 4.5:1, so `app/globals.css` owns one unlayered `::placeholder` rule (`color: inherit;
+opacity: 1`) and a per-field `placeholder:` colour utility is rejected. The cue differs from entered text by its content,
+the visible label and its disappearing on typing, not by a dimmer colour.
 
 ### Dependencies and the cmdk Radix closure (S2, S3)
 
