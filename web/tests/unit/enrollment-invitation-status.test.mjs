@@ -178,7 +178,7 @@ describe("the /join/status invitation outcome (source contract)", () => {
   });
 
   it("not_current: accepted, access no longer current, and no Group link or sign-in", () => {
-    assert.match(notCurrent, /"Your invitation was accepted, but your access to that Group is no longer current\. Ask an administrator\."/);
+    assert.match(notCurrent, /"Your invitation was accepted, but your access to that Workspace is no longer current\. Ask an administrator\."/);
     assert.doesNotMatch(notCurrent, /SignInAgain|href=|ButtonLink|TextLink|groups/);
   });
 

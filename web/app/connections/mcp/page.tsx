@@ -18,7 +18,9 @@ import { cookieProfile, ownOrigin, readCookie } from "@/lib/session";
 // visitors get a sign-in-first page; a visitor who is not a member of this host's Organization gets the generic "not
 // available" page. The connection URL is a selector shown to its owner, never a credential. G063: this compatibility
 // entrypoint renders the same shared connection manager as My Account (friendly names, rename, create with an
-// optional name), keeping its whole-page sign-in-first, not-available and invalid-page branches.
+// optional name), keeping its whole-page sign-in-first, not-available and invalid-page branches. OS005 L4h: presentation
+// only; the whole-page notices take the D31 note face (not available: bad tone, invalid page: warn tone), the signed-in
+// body is the same ConnectionManager call, and every route, form, field and test ID is unchanged.
 export const dynamic = "force-dynamic";
 
 const NAV: ShellNavItem[] = [
@@ -66,7 +68,7 @@ function NotAvailable({ message }: { message: string }) {
         <Heading level={1} id="mcp-title" className="mt-6">
           Not available
         </Heading>
-        <StatusMessage message={message} className="mt-10" />
+        <StatusMessage message={message} className="mt-10" tone="bad" />
       </Section>
     </Shell>
   );
@@ -81,7 +83,7 @@ function InvalidPage() {
         <Heading level={1} id="mcp-title" className="mt-6">
           Page link no longer valid
         </Heading>
-        <StatusMessage message="This page of connections is not valid for your account here." className="mt-10" />
+        <StatusMessage message="This page of connections is not valid for your account here." className="mt-10" tone="warn" />
         <ButtonLink href="/connections/mcp" data-testid="mcp-page-newest" className="mt-10">
           Show your newest connections
         </ButtonLink>

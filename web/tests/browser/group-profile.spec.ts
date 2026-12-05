@@ -9,6 +9,7 @@ import { acceptAddressInvitation, type AddressRecipient, issueGroupAddressInvita
 import { chooseOption } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
+import { contextAppearanceState } from "./support/appearance-seed";
 
 // G075 Group member profiles (Plan r2 §3.5, §3.7, §5 E-GMP-1..7, S-GMP-A11Y) in the disposable HTTPS identity environment
 // (infra/compose/identity.yml), projects profile-light and profile-dark (after profile.spec.ts's G074 scenarios' file in
@@ -107,7 +108,7 @@ test.afterEach(async () => {
 });
 
 async function open(browser: Browser, testInfo: TestInfo, origin = ORIGIN_A): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL: origin, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport });
+  const context = await browser.newContext({ baseURL: origin, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport, storageState: contextAppearanceState(testInfo, origin) });
   track(context);
   tracking.contexts.push(context);
   return { context, page: await context.newPage() };
@@ -257,7 +258,24 @@ async function createOwnGroup(page: Page, name: string): Promise<string> {
 
 const membersOf = (groupId: string) => `/groups/${groupId}/members`;
 const memberRow = (page: Page, name: string) => page.getByTestId("member-row").filter({ hasText: name });
-const roleCell = (page: Page, name: string) => memberRow(page, name).getByRole("cell").nth(1);
+// OS005 L4i (components/membership/member-table.tsx): the members are list rows (no table roles); the role is the row's
+// pill and every row action sits in its "…" row menu (components/membership/row-menu.tsx).
+const roleCell = (page: Page, name: string) => memberRow(page, name).getByTestId("member-role");
+
+async function openRowMenu(row: Locator) {
+  await row.getByTestId("row-menu-trigger").click();
+  await expect(row.getByTestId("row-menu-panel")).toBeVisible();
+}
+
+// Remove (ConfirmSubmit, test id member-remove): once hydrated the opener asks first in the TaskSheet alertdialog, whose
+// filled "Remove member" button submits the same native form.
+async function confirmRemove(page: Page, row: Locator, name: string) {
+  await openRowMenu(row);
+  const opener = row.getByRole("button", { name: `Remove ${name}` });
+  await expect(opener).toHaveAttribute("data-state", "ready");
+  await opener.click();
+  await page.getByTestId("member-remove-submit").click();
+}
 
 // The Group owner invites a co-member as Member and returns the one-time link. OS009 (Plan A6/I-14; Beginify G120 shape
 // C): alice, a plain Organization member, issues by address (the invite directory privacy change closed the Organization
@@ -280,7 +298,7 @@ async function accept(page: Page, link: string, groupId: string) {
 
 async function removeFromGroup(page: Page, groupId: string, name: string) {
   await page.goto(membersOf(groupId));
-  await memberRow(page, name).getByRole("button", { name: `Remove ${name}` }).click();
+  await confirmRemove(page, memberRow(page, name), name);
   await page.waitForURL((u) => u.pathname === membersOf(groupId) && u.searchParams.get("status") === "removed");
   await expect(memberRow(page, name)).toHaveCount(0);
 }
@@ -289,6 +307,7 @@ async function removeFromGroup(page: Page, groupId: string, name: string) {
 async function setOrganizationRole(owner: Page, name: string, role: "Admin" | "Member") {
   await owner.goto("/organization/members");
   const row = memberRow(owner, name);
+  await openRowMenu(row);
   await chooseOption(row.getByLabel(`New role for ${name}`), role);
   await row.locator("form", { has: owner.getByRole("button", { name: "Change role" }) }).getByRole("button", { name: "Change role" }).click();
   await owner.waitForURL((u) => u.pathname === "/organization/members" && u.searchParams.get("status") === "role_changed");
@@ -299,15 +318,24 @@ const GROUP_AUTHORITY = "/organization/group-authority";
 const OVERRIDE_ON = "Group administration by Organization staff is now on.";
 const OVERRIDE_OFF = "Group administration by Organization staff is now off. Organization owners and admins keep only the Group roles they actually hold.";
 
-// carol sets the G060 Group-administration override through the settings form and sees core's state.
+// The setting's on/off Switch (OS005 L3 GroupAuthorityCard: one SwitchField, test id group-authority-form, whose single
+// role="switch" button posts the opposite state and is named by its visible label).
+const OVERRIDE_SWITCH = "Organization owners and admins manage every Workspace";
+
+// carol sets the G060 Group-administration override through the settings switch and sees core's state. The switch is
+// pressed only when core's current state differs (a press always asks for the other state); the route's answer then
+// carries the status sentence, and the switch reports core's state either way.
 async function setOverride(owner: Page, state: "on" | "off") {
   await owner.goto(GROUP_AUTHORITY);
-  const form = owner.getByTestId("group-authority-form");
-  await form.getByTestId(`group-authority-${state}`).check();
-  await form.getByRole("button", { name: "Save" }).click();
-  await owner.waitForURL((u) => u.pathname === GROUP_AUTHORITY && u.searchParams.get("status") === (state === "on" ? "enabled" : "disabled"));
-  await expect(owner.getByText(state === "on" ? OVERRIDE_ON : OVERRIDE_OFF, { exact: true })).toBeVisible();
-  await expect(owner.getByTestId(`group-authority-${state}`)).toBeChecked();
+  const toggle = owner.getByTestId("group-authority-form").getByRole("switch", { name: OVERRIDE_SWITCH, exact: true });
+  await expect(toggle).toBeVisible();
+  const checked = state === "on" ? "true" : "false";
+  if ((await toggle.getAttribute("aria-checked")) !== checked) {
+    await toggle.click();
+    await owner.waitForURL((u) => u.pathname === GROUP_AUTHORITY && u.searchParams.get("status") === (state === "on" ? "enabled" : "disabled"));
+    await expect(owner.getByText(state === "on" ? OVERRIDE_ON : OVERRIDE_OFF, { exact: true })).toBeVisible();
+  }
+  await expect(toggle).toHaveAttribute("aria-checked", checked);
 }
 
 // A forged label write with the writer's own valid CSRF token, following the form route's answer.

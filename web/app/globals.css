@@ -3,12 +3,14 @@
 /* ---------------------------------------------------------------------------
  * App stylesheet (G069 S4; docs/foundation/WEB-SHELL.md). The adopted kit's own chain, imported above unchanged,
  * supplies the palette (src/styles/theme.css), the Tailwind theme mapping, base styles and motion, including its own
- * reduced-motion rule. The kit's colours, focus, cursor and motion render unaltered (owner direction 2026-10-26: the
- * kit exactly, contrast shortfalls waived). This file adds only three app-owned sections, none of which changes a kit
- * colour or state: the dark variant's Light-preview boundary (functional), the self-hosted copies of the kit's fonts,
- * and the decorative blueprint drawing. Cascade: the kit's :root/.dark, then an Organization's saved branding
- * (components/branding/tenant-style.tsx, html:root:not(.dark) / html.dark:root), then a preview element's own inline
- * values (components/branding/brand-preview.tsx).
+ * reduced-motion rule. The kit's colours, focus and motion render unaltered (owner direction 2026-10-26: the
+ * kit exactly, contrast shortfalls waived). The cursor is the one owner-directed exception: an app-owned base-layer rule
+ * below gives enabled interactive buttons a pointer cursor. No section here changes a kit token: the dark variant's
+ * Light-preview boundary (functional), the panel surface and status tones (app-owned variables derived from kit
+ * variables), the size tokens and the workspace type and spacing contract, the pointer cursor, the last-section and
+ * placeholder rules, the self-hosted copies of the kit's fonts and the decorative blueprint drawing. Cascade: the kit's
+ * :root/.dark, then an Organization's saved branding (components/branding/tenant-style.tsx, html:root:not(.dark) /
+ * html.dark:root), then a preview element's own inline values (components/branding/brand-preview.tsx).
  * ------------------------------------------------------------------------- */
 
 /* The dark variant with the Light-preview boundary (G069 S4/S8, Codex P0.2 decision 4). The kit's own definition (in
@@ -22,12 +24,119 @@
    single-level, non-portaled preview composition; not a nested-theme system. */
 @custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *):not(:where([data-brand-preview].light, [data-brand-preview].light *)));
 
+/* Panel surface. The Draft 3.1 frames draw their content cards one step below the kit card; the page fill and primary
+   already equal the kit defaults, so no kit token changes and no :root/.dark palette rule is added. One app-owned
+   semantic colour, bg-panel/border-panel, that those screens opt into instead of bg-card:
+   - default palette: the kit card mixed 60% toward the kit page in oklab (Light stays white, since the Light card and
+     page are both white). Derived from kit variables only, so it follows the active appearance. The default Dark
+     palette names the frames' measured value exactly, since no single mix of the kit card and page reaches it.
+   - a saved Organization palette (the tenant style element is non-empty): exactly that palette's card, so a custom
+     palette still wins. A BrandPreview (which sets the edited palette inline) likewise shows exactly its own card.
+   No foreground change: card-foreground on this darker fill keeps (raises) its contrast. Zero specificity like the
+   base rule, so a saved Organization palette and a BrandPreview (below) still win. */
+:where(html) {
+  --app-panel: color-mix(in oklab, var(--card) 60%, var(--background));
+}
+/* Status tones. The Draft 3.1 state frames draw their badges and note tones in Dark only, with values that no kit token
+   reproduces. Every such value lives in the ONE dark rule below (the owned exact-mock palette). Each tone is a variable
+   (--d31-*). The group rule right below gives every tone a kit-token equivalent derived from the active appearance: it
+   is the Light appearance, and it also wins (selector specificity) wherever a saved Organization palette or a
+   BrandPreview is present, so the exact mock values never override a custom palette. */
+:where(html),
+html:has(style[data-tenant-branding]:not(:empty)),
+[data-brand-preview] {
+  --d31-badge-active-bg: color-mix(in oklab, var(--vx-lime) 24%, var(--background));
+  --d31-badge-active-fg: color-mix(in oklab, var(--vx-green) 45%, var(--foreground));
+  --d31-badge-warn-bg: color-mix(in oklab, var(--vx-orange) 14%, var(--background));
+  --d31-badge-warn-fg: color-mix(in oklab, var(--vx-orange) 70%, var(--foreground));
+  --d31-badge-ok-bg: color-mix(in oklab, var(--vx-green) 18%, var(--background));
+  --d31-badge-ok-fg: color-mix(in oklab, var(--vx-green) 50%, var(--foreground));
+  --d31-note-bad: var(--destructive);
+  --d31-note-warn: color-mix(in oklab, var(--vx-orange) 85%, var(--foreground));
+  --d31-note-info: color-mix(in oklab, var(--vx-blue) 80%, var(--foreground));
+  --d31-note-ok: color-mix(in oklab, var(--vx-green) 70%, var(--foreground));
+}
+:where(html.dark, html[data-theme="dark"]) {
+  --app-panel: #16120f;
+  --d31-badge-active-bg: #2b3511;
+  --d31-badge-active-fg: #d4e26a;
+  --d31-badge-warn-bg: #3a2210;
+  --d31-badge-warn-fg: #fdba74;
+  --d31-badge-ok-bg: #1c3324;
+  --d31-badge-ok-fg: #86efac;
+  --d31-note-bad: #fca5a5;
+  --d31-note-warn: #fdba74;
+  --d31-note-info: #93c5fd;
+  --d31-note-ok: #86efac;
+}
+html:has(style[data-tenant-branding]:not(:empty)),
+[data-brand-preview] {
+  --app-panel: var(--card);
+}
+@theme inline {
+  --color-panel: var(--app-panel);
+}
+
+/* Size tokens. Declared once, theme-invariant, on :where(html) (zero specificity, no appearance, tenant or preview
+   selector), so every element and every body-portalled dialog inherits the same value in either appearance. Size only:
+   no colour. --spacing-bar is the shared page header bar's height (page-header.tsx); --radius-sheet the top corners of a
+   bottom sheet (detail-panel.tsx); --container-content / --container-form the page column's content widths and
+   --spacing-page-top / --spacing-title its offsets (layout/surfaces.ts); --app-gutter the leveled page gutter, 16px below
+   640px, 32px from 640px, 56px from 1024px. */
+:where(html) {
+  --spacing-bar: 56px;
+  --spacing-page-top: 24px;
+  --spacing-title: 32px;
+  --container-content: 880px;
+  --container-form: 720px;
+  --radius-sheet: 22px;
+  --app-gutter: 16px;
+}
+@media (width >= 40rem) {
+  :where(html) {
+    --app-gutter: 32px;
+  }
+}
+@media (width >= 64rem) {
+  :where(html) {
+    --app-gutter: 56px;
+  }
+}
+/* The opted-in gutter. Only a content column whose trusted host set a level carries data-page-level
+   (workspace-shell.tsx); there --vx-gutter, which the kit Container, the page header bar, the section links and the footer
+   all read, is the leveled gutter. Unlayered, so it wins over the shell's layered max-sm/lg --vx-gutter utilities on the
+   same element; a column without a level keeps them unchanged. */
+[data-page-level] {
+  --vx-gutter: var(--app-gutter);
+}
+
 /* Bundled fonts (G048; Geist and Geist Mono G067): same-origin, unmodified upstream files; see WEB-SHELL.md */
 @font-face { font-family: "Oswald"; src: url("/fonts/oswald/oswald-wght.ttf") format("truetype"); font-weight: 200 700; font-style: normal; font-display: swap; }
 @font-face { font-family: "Barlow Condensed"; src: url("/fonts/barlow-condensed/barlow-condensed-400.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "Barlow Condensed"; src: url("/fonts/barlow-condensed/barlow-condensed-600.ttf") format("truetype"); font-weight: 600; font-style: normal; font-display: swap; }
 @font-face { font-family: "Geist"; src: url("/fonts/geist/geist-wght.ttf") format("truetype"); font-weight: 100 900; font-style: normal; font-display: swap; }
 @font-face { font-family: "Geist Mono"; src: url("/fonts/geist-mono/geist-mono-wght.ttf") format("truetype"); font-weight: 100 900; font-style: normal; font-display: swap; }
+
+/* Pointer cursor on enabled buttons (owner direction): native buttons, role="button" elements and button-like inputs
+   show the pointer while they can be activated. A disabled, aria-disabled or pending (PendingSubmit sets aria-disabled;
+   aria-busy is excluded too) control is not matched and keeps its non-pointer cursor. In the base layer, so any cursor
+   utility on an element still overrides it. No colour or state changes. */
+@layer base {
+  button:not(:disabled, [aria-disabled="true"], [aria-busy="true"]),
+  [role="button"]:not([disabled], [aria-disabled="true"], [aria-busy="true"]),
+  input:is([type="button"], [type="submit"], [type="reset"], [type="image"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+    cursor: pointer;
+  }
+}
+
+/* No trailing rule on inner application pages (owner direction): the kit Section closes every band with a bottom
+   border, a marketing rhythm. Inside the application shells' main region (data-app-main: the workspace shell and the app
+   shell's non-entry pages; public and entry pages keep their bands), the last root page section draws no bottom border.
+   Rules between stacked sections, list/panel separators, navigation and header borders are untouched. Unlayered, so it
+   wins over the kit's border utility. */
+main[data-app-main] > [data-slot="section"]:not(:has(~ [data-slot="section"])) {
+  border-bottom-width: 0;
+}
 
 /* Decorative imagery (G048): the original blueprint drawing as an alpha mask over the muted-foreground fill of the
    active palette. Absolutely positioned behind in-flow content, never focusable, hidden under forced colours. */
@@ -61,3 +170,116 @@
   }
 }
 
+/* ---------------------------------------------------------------------------
+ * Workspace type and spacing contract (the approved desktop and phone Home frames). Type, spacing and density only: no
+ * colour, surface or tenant-branding value is set here, and focus, forced-colours, motion and reduced-motion rules are
+ * untouched. Scoped to the workspace shell's main region. These rules are unlayered, so they take precedence over the
+ * kit's utility classes on the same elements. Per-frame case: the Home title stays uppercase; other titles keep their
+ * own case (no blanket capitalisation); a PageHeading (font-sans normal-case) is excluded and stays sentence case;
+ * section and card titles are sentence case.
+ * ------------------------------------------------------------------------- */
+[data-testid="workspace-shell"] main {
+  --app-eyebrow-size: 0.8125rem;
+  --app-eyebrow-tracking: 0.22em;
+  --app-title-size: clamp(1.625rem, 1.1rem + 1.6vw, 2.25rem);
+  --app-section-title-size: 1.25rem;
+  --app-card-title-size: 1.0625rem;
+  --app-label-size: 0.8125rem;
+  --app-label-tracking: 0.2em;
+  /* Page-header rhythm: the kit's section padding (88px) is a marketing rhythm; the workspace uses a compact one. */
+  --vx-section-y: 40px;
+}
+@media (width < 40rem) {
+  [data-testid="workspace-shell"] main {
+    --vx-section-y: 24px;
+  }
+}
+
+/* Eyebrow: the kit Kicker in the non-condensed body sans, small and wide-tracked; its colour is unchanged. */
+[data-testid="workspace-shell"] main [data-slot="kicker"] {
+  font-family: var(--font-sans);
+  font-size: var(--app-eyebrow-size);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: var(--app-eyebrow-tracking);
+}
+
+/* Page title: bold non-condensed sans at the workspace scale; case is left to the element (kit uppercase). */
+[data-testid="workspace-shell"] main h1[data-slot="heading"]:not(.font-sans) {
+  font-family: var(--font-sans);
+  font-size: var(--app-title-size);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+/* Home: eyebrow plus uppercase title. */
+[data-testid="workspace-shell"] main h1#group-title {
+  text-transform: uppercase;
+}
+/* Eyebrow-to-title gap (pages that stack a Kicker and an h1 with the kit's mt-6). */
+[data-testid="workspace-shell"] main [data-slot="kicker"] + h1[data-slot="heading"] {
+  margin-top: 0.5rem;
+}
+/* Members: the title sits 2px under its eyebrow. */
+[data-testid="workspace-shell"] main [data-slot="kicker"] + h1#members-title {
+  margin-top: 2px;
+}
+/* No Workspace: the title 6px under the eyebrow; 4px on a phone. */
+[data-testid="workspace-shell"] main [data-slot="kicker"] + h1#no-group-title {
+  margin-top: 6px;
+}
+@media (width < 40rem) {
+  [data-testid="workspace-shell"] main [data-slot="kicker"] + h1#no-group-title {
+    margin-top: 4px;
+  }
+}
+/* Home at desktop width: the title sits directly under its eyebrow (a phone keeps the generic gap). */
+@media (width >= 40rem) {
+  [data-testid="workspace-shell"] main [data-slot="kicker"] + h1#group-title {
+    margin-top: 0;
+  }
+}
+
+/* Section and card titles: sentence case in the body sans. */
+[data-testid="workspace-shell"] main :is(h2, h3)[data-slot="heading"]:not(.font-sans, .font-label) {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: normal;
+  text-transform: none;
+}
+[data-testid="workspace-shell"] main h2[data-slot="heading"]:not(.font-sans, .font-label) {
+  font-size: var(--app-section-title-size);
+}
+[data-testid="workspace-shell"] main h3[data-slot="heading"]:not(.font-sans, .font-label),
+[data-testid="workspace-shell"] main [data-slot="card-title"] {
+  font-size: var(--app-card-title-size);
+}
+/* Section labels (font-label h2): small wide-tracked sans; case and colour unchanged. */
+[data-testid="workspace-shell"] main h2[data-slot="heading"].font-label {
+  font-family: var(--font-sans);
+  font-size: var(--app-label-size);
+  font-weight: 600;
+  letter-spacing: var(--app-label-tracking);
+}
+
+/* Raw headings (no kit Heading slot, no explicit face): the base layer's `h1..h4 { font-family: var(--font-heading) }`
+   (Oswald) is the kit's marketing face; the workspace sets them in the body sans. Face only: size, weight and case stay
+   each element's own, and an element that names a face (font-sans, font-mono, font-label, font-heading) keeps it. */
+[data-testid="workspace-shell"] main :is(h1, h2, h3, h4):not([data-slot], .font-sans, .font-mono, .font-label, .font-heading) {
+  font-family: var(--font-sans);
+}
+
+/* Field placeholder cue (owner direction: every form field carries a short placeholder). The kit field colours its
+   placeholder muted-foreground on the 50 % input fill, which is below 4.5:1 in the Dark palette, and the kit file stays
+   unaltered, so the app owns the colour here. An unlayered rule beats the kit's layered placeholder: utility. The cue
+   inherits the field's own text colour and is opaque (no opacity blend with the fill), so it is exactly the colour the
+   field already proves at 4.5:1 on its fill in every palette and appearance, including an Organization's saved branding,
+   with no hard-coded colour and no second colour to keep above the floor. The cue is told apart from entered text by its
+   content (an example or format), the visible label, and that it disappears on typing, not by a dimmer colour. A
+   per-field placeholder: colour utility is rejected by B-WEB-COMPONENTS (UI_PLACEHOLDER_STYLE). */
+input::placeholder,
+textarea::placeholder {
+  color: inherit;
+  opacity: 1;
+}

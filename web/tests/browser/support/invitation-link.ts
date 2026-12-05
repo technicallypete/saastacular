@@ -7,8 +7,8 @@ import { observe } from "./sanitize";
 
 // OS009 (Plan r3 §6.3; the port of Beginify G120 support/invitation-link.ts, adapted to the destination's members page). A
 // Group-only manager (a Group owner or admin with no Organization management role) has no Organization member picker
-// after the invite directory privacy change; such issuers invite by address through the Group members page's address
-// section (W4: data-testid invitation-address-form, label "Email address", button "Create invitation"). An address
+// after the invite directory privacy change; such issuers invite by address on the Group's Invite page, reached from the
+// members page's Invite entry since OS005 (W4: data-testid invitation-address-form, label "Email address", button "Create invitation"). An address
 // invitation's link opens the enrollment entry /join/invitations/<id>#<token>, not the picker invitation's
 // /invitations/<id>. Every check on the secret-bearing text is a Boolean or a pattern match: a failure message never
 // echoes the link, token or page text; the token is registered with the report sanitizer.
@@ -32,12 +32,47 @@ export function seededRecipient(displayName: string): AddressRecipient {
   return { email: found.email, password: found.password };
 }
 
-// Reads the one-time address link from the invitation result ("Invitation created", the destination's direct result
-// page) and registers its token with the sanitizer.
+// The Created view's sentence after a Copy link press the clipboard refused (invitation-submit-form.tsx useInviteSubmission).
+const COPY_FAILED = "The link could not be copied automatically. Use Show link to copy it by hand.";
+
+// Reads the one-time address link from the invitation result ("Invitation created") and registers its token with the
+// sanitizer. OS005 L4m4: the Created view draws the link masked only (invitation-link-masked); the full link is drawn only
+// in the read-only manual-copy field (invitation-link-manual) that the person's own Show link reveals, and Show link is
+// offered only after Copy link fails. No clipboard permission is granted: before the Copy link press this document's
+// clipboard write is made to refuse (navigator.clipboard.writeText rejects; an absent clipboard already fails), so every
+// browser takes the drawn fallback: the failure sentence, Show link, then the manual field.
 export async function issuedAddressLink(page: Page): Promise<IssuedAddressLink> {
   await expect(page.getByRole("heading", { name: "Invitation created" })).toBeVisible();
-  const m = ADDRESS_LINK.exec(await page.locator("main").innerText());
+  const created = page.getByTestId("invitation-created");
+  await expect(created, "the hydrated Created view (the direct page is read by directAddressLink)").toBeVisible();
+  await page.evaluate(() => {
+    const refuse = () => Promise.reject(new DOMException("The clipboard write was refused.", "NotAllowedError"));
+    if (navigator.clipboard) Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: refuse });
+  });
+  await created.getByRole("button", { name: "Copy link", exact: true }).click();
+  await expect(created.getByTestId("invitation-copy-status")).toHaveText(COPY_FAILED);
+  await created.getByRole("button", { name: "Show link", exact: true }).click();
+  const manual = created.getByTestId("invitation-link-manual");
+  await expect(manual).toBeVisible();
+  const m = ADDRESS_LINK.exec(await manual.inputValue());
   expect(m !== null, "the one-time address invitation link").toBe(true);
+  const [link, id, token] = m as RegExpExecArray;
+  expect(SECRET.test(token), "the invitation secret's shape").toBe(true);
+  observe(token);
+  expect((await created.getByTestId("invitation-link-masked").innerText()).includes(token), "the masked link does not show the token").toBe(false);
+  expect((await page.title()).includes(token), "the token is not in the title").toBe(false);
+  expect(new URL(page.url()).hash).toBe("");
+  return { id, link, token };
+}
+
+// OS005 r5 (Plan §5.6 J5; Codex 44aeb36a): the direct no-script receipt. Without script the native POST is answered by the
+// direct no-store "Invitation created" page, which has no Created view and prints the link once in its main text. Kept
+// separate from issuedAddressLink (the hydrated receipt) so each proof names the path it reads.
+export async function directAddressLink(page: Page): Promise<IssuedAddressLink> {
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invitation created");
+  await expect(page.getByTestId("invitation-created"), "the direct page has no hydrated Created view").toHaveCount(0);
+  const m = ADDRESS_LINK.exec(await page.locator("main").innerText());
+  expect(m !== null, "the one-time address invitation link on the direct page").toBe(true);
   const [link, id, token] = m as RegExpExecArray;
   expect(SECRET.test(token), "the invitation secret's shape").toBe(true);
   observe(token);
@@ -46,9 +81,37 @@ export async function issuedAddressLink(page: Page): Promise<IssuedAddressLink> 
   return { id, link, token };
 }
 
-// A Group manager invites an address from the Group members page and returns the one-time link (id, link, token).
+// OS005 r5 (Codex 44aeb36a): the exact Copy link success path, separate from issuedAddressLink's simulated denial. The
+// document's clipboard write is made to succeed and keep the written text in the page; the status reads "Link copied.",
+// the link stays masked with no Show link offered, and the written text is checked by pattern only (never echoed).
+export async function copiedAddressLink(page: Page): Promise<void> {
+  const created = page.getByTestId("invitation-created");
+  await expect(created).toBeVisible();
+  await page.evaluate(() => {
+    const keep = (text: string) => {
+      (window as unknown as { __copied?: string }).__copied = text;
+      return Promise.resolve();
+    };
+    if (navigator.clipboard) Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: keep });
+    else Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: keep } });
+  });
+  await created.getByRole("button", { name: "Copy link", exact: true }).click();
+  await expect(created.getByTestId("invitation-copy-status")).toHaveText("Link copied.");
+  await expect(created.getByRole("button", { name: "Show link", exact: true })).toHaveCount(0);
+  await expect(created.getByTestId("invitation-link-manual")).toHaveCount(0);
+  const written = await page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? "");
+  const m = ADDRESS_LINK.exec(written);
+  expect(m !== null && m[0] === written, "Copy link wrote exactly the one-time link").toBe(true);
+  observe((m as RegExpExecArray)[2]);
+  expect((await created.getByTestId("invitation-link-masked").innerText()).includes((m as RegExpExecArray)[2]), "the link stays masked after Copy").toBe(false);
+}
+
+// A Group manager invites an address from the Group Invite page (OS005 L4j2: reached from the members page's Invite entry)
+// and returns the one-time link (id, link, token).
 export async function issueGroupAddressInvitation(page: Page, membersPath: string, email: string, role: "Admin" | "Member" = "Member"): Promise<IssuedAddressLink> {
   await page.goto(membersPath);
+  await page.getByTestId("members-invite").click();
+  await page.waitForURL((u) => u.pathname === `${membersPath}/invite`);
   const form = page.getByTestId("invitation-address-form");
   await form.getByLabel("Email address", { exact: true }).fill(email);
   await chooseOption(form.getByLabel("Role"), role);

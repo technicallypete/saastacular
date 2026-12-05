@@ -5,6 +5,7 @@ import { request as playwrightRequest, type APIRequestContext, type Browser, typ
 
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
+import { contextAppearanceState } from "./support/appearance-seed";
 
 // G071 default-tenant root alias (Plan r4 §1.1 S4–S6, §5.1 B1 E-DT-1..6) in the disposable HTTPS identity environment
 // (infra/compose/identity.yml), project default-tenant-light with the base https://localhost:543 (the platform root;
@@ -104,7 +105,7 @@ test.afterEach(async () => {
 
 // A fresh browser profile of this project (same pinned browser), tracked and closed like any other.
 async function open(browser: Browser, testInfo: TestInfo): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL: ROOT, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport });
+  const context = await browser.newContext({ baseURL: ROOT, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport, storageState: contextAppearanceState(testInfo, ROOT) });
   track(context);
   tracking.contexts.push(context);
   return { context, page: await context.newPage() };

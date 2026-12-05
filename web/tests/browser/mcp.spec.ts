@@ -7,6 +7,7 @@ import { type Browser, type BrowserContext, type Page, type TestInfo } from "@pl
 import { expectAxeClean } from "./support/contrast";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
+import { contextAppearanceState } from "./support/appearance-seed";
 
 // MCP connection setup scenarios (G014 Plan r8 §10.5; docs/foundation/MCP.md) in the disposable HTTPS identity
 // environment (infra/compose/identity.yml), projects mcp-light and mcp-dark. The harness seeds the two registry
@@ -57,7 +58,7 @@ test.afterEach(async () => {
 });
 
 async function open(browser: Browser, testInfo: TestInfo): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport });
+  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport, storageState: contextAppearanceState(testInfo, ORIGIN_A) });
   track(context);
   tracking.contexts.push(context);
   return { context, page: await context.newPage() };

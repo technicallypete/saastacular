@@ -513,6 +513,85 @@ describe("completion and update routes", () => {
     res = await completeRoute.POST(post(`/groups/${ID(1)}/onboarding/complete`, form({ csrf_token: CSRF, mode: "existing", business_profile_id: ID(9) })), params(ID(1)));
     assert.equal(res.status, 404);
   });
+  // OS005 (lane L5): the picker's Settings carrier on the completion action survives only the recoverable field-error
+  // return, and only after core answers this caller's read of exactly that Group (a separate lookup ID).
+  it("keeps a confirmed Settings carrier only on the field-error return to the picker", async () => {
+    const W = ID(1);
+    const NEW = form({ csrf_token: CSRF, mode: "new", display_name: "A", website: "ftp://x" });
+    const plain = `/groups/${W}/onboarding?error=invalid_website`;
+    const fieldRefusal = () => Response.json({ error: "invalid_request", field: "invalid_website" }, { status: 400 });
+    const INBOUND = { "x-request-id": "req-completion-1", traceparent: `00-${"e".repeat(32)}-${"f".repeat(16)}-01` };
+    // Confirmed: the carrier is appended; the lookup has its own fresh ID, the same trace and every other header.
+    for (const query of [`workspace=${W}`, `workspace=${W}&pane=workspace`]) {
+      calls = [];
+      replies = [fieldRefusal, () => Response.json({ group: GROUP })];
+      const res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?${query}`, NEW, INBOUND), params(W));
+      assert.equal(res.status, 303, query);
+      assert.equal(res.headers.get("location"), `${plain}&workspace=${W}`, query);
+      assert.equal(calls.length, 2, query);
+      assert.equal(calls[0].init.method, "POST", query);
+      assert.equal(calls[1].url, `${CORE}/internal/v1/groups/${W}?origin=${encodeURIComponent(ORIGIN)}`, query);
+      assert.equal(calls[1].init.method, "GET", query);
+      const [completion, lookup] = calls.map((c) => new Headers(c.init.headers));
+      assert.equal(completion.get("x-request-id"), "req-completion-1", query);
+      assert.match(lookup.get("x-request-id") ?? "", /^[0-9a-f]{32}$/, query);
+      assert.notEqual(lookup.get("x-request-id"), completion.get("x-request-id"), query);
+      for (const h of [completion, lookup]) {
+        h.delete("x-request-id");
+        h.delete("content-type");
+      }
+      assert.deepEqual([...lookup.entries()], [...completion.entries()], query);
+    }
+    // Dropped by syntax (no lookup) or denied by core (one lookup): the error location is byte-identical.
+    for (const query of [
+      "",
+      `?workspace=${ID(2)}`,
+      `?workspace=${W}&workspace=${W}`,
+      `?workspace=x`,
+      `?workspace=00000000-0000-4000-8000-00000000000A`,
+    ]) {
+      calls = [];
+      replies = [fieldRefusal];
+      const res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete${query}`, NEW), params(W));
+      assert.equal(res.headers.get("location"), plain, query);
+      assert.equal(calls.length, 1, query);
+    }
+    for (const [denial, status] of [
+      [{ error: "not_found" }, 404],
+      [{ error: "forbidden" }, 403],
+      [{ error: "onboarding_unavailable" }, 503],
+    ]) {
+      calls = [];
+      replies = [fieldRefusal, () => Response.json(denial, { status })];
+      const res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?workspace=${W}`, NEW), params(W));
+      assert.equal(res.headers.get("location"), plain, denial.error);
+      assert.equal(calls.length, 2, denial.error);
+    }
+    // A Group read that answers another id is not a confirmation.
+    calls = [];
+    replies = [fieldRefusal, () => Response.json({ group: { ...GROUP, id: ID(2) } })];
+    let res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?workspace=${W}`, NEW), params(W));
+    assert.equal(res.headers.get("location"), plain);
+    // Success, conflict, unknown outcome and refusal are unchanged with a valid carrier, and cost no lookup.
+    for (const [answer, check] of [
+      [() => Response.json({ group: DONE }), (r) => assert.equal(r.headers.get("location"), `/groups/${W}?status=completed`)],
+      [() => Response.json({ error: "conflict", field: "association_exists" }, { status: 409 }), (r) => assert.equal(r.headers.get("location"), `/groups/${W}?status=already_complete`)],
+      [() => Response.json({ error: "onboarding_unavailable" }, { status: 503 }), (r) => assert.equal(r.status, 503)],
+      [() => Response.json({ error: "forbidden" }, { status: 403 }), (r) => assert.equal(r.status, 403)],
+    ]) {
+      calls = [];
+      replies = [answer];
+      res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?workspace=${W}`, form({ csrf_token: CSRF, mode: "new", display_name: "A" })), params(W));
+      check(res);
+      assert.equal(calls.length, 1);
+    }
+    // The existing-profile mode's field refusal is not the recoverable return (unchanged), so it costs no lookup either.
+    calls = [];
+    replies = [fieldRefusal];
+    res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?workspace=${W}`, form({ csrf_token: CSRF, mode: "existing", business_profile_id: ID(9) })), params(W));
+    assert.equal(res.headers.get("location"), null);
+    assert.equal(calls.length, 1);
+  });
   it("shows core's refusal of a completion by a viewer who reads but does not manage the Group as Not permitted (G060 r1 C6)", async () => {
     // The page offers no form without can_manage; a forged POST still reaches core, which decides
     // group.complete_onboarding and refuses: nothing is attached and no completion status is claimed.
@@ -524,5 +603,118 @@ describe("completion and update routes", () => {
       assert.match(await res.text(), /Not permitted.*Nothing was changed/s);
     }
     assert.equal(calls.length, 2);
+  });
+  // OS005 (Plan r4 §4.5; lane L5): a save posted with a Workspace picker carrier that is dropped (missing, malformed,
+  // repeated, a via other than one picker, or a Group read core refuses) answers exactly as a save without one: the
+  // carrier is never echoed and a malformed one costs no extra core call.
+  it("answers a save with a dropped picker carrier exactly as one without it, never echoing the carrier", async () => {
+    const W = ID(1);
+    const plain = `/business-profiles/${ID(9)}?status=updated`;
+    for (const query of [
+      `workspace=${W}`,
+      `workspace=x&via=picker`,
+      `workspace=${W}&workspace=${W}&via=picker`,
+      `workspace=${W}&via=picker&via=picker`,
+      `workspace=${W}&via=settings`,
+      `workspace=00000000-0000-0000-0000-000000000000&via=picker`,
+      // Uppercase hex (W itself has no letters, so its uppercase form would be W).
+      `workspace=00000000-0000-4000-8000-00000000000A&via=picker`,
+    ]) {
+      calls = [];
+      replies.push(() => Response.json({ business_profile: { id: ID(9), display_name: "A", legal_name: null, description: null, industry: null, website: null } }));
+      const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?${query}`, form({ csrf_token: CSRF, display_name: "A" })), params(ID(9)));
+      assert.equal(res.status, 303, query);
+      assert.equal(res.headers.get("location"), plain, query);
+      assert.equal(calls.length, 1, query);
+    }
+    // A syntactically valid carrier whose Group read core refuses (here: unreadable, or another tenant's) is dropped too.
+    for (const refusal of [{ error: "not_found" }, { error: "forbidden" }]) {
+      calls = [];
+      // The Group read's answer is queued second; a route that makes no Group read leaves it unused (cleared here).
+      replies = [];
+      replies.push(() => Response.json({ business_profile: { id: ID(9), display_name: "A", legal_name: null, description: null, industry: null, website: null } }));
+      replies.push(() => Response.json(refusal, { status: refusal.error === "not_found" ? 404 : 403 }));
+      const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=${W}&via=picker&pane=workspace`, form({ csrf_token: CSRF, display_name: "A" })), params(ID(9)));
+      assert.equal(res.headers.get("location"), plain, refusal.error);
+      assert.doesNotMatch(res.headers.get("location"), /workspace|via|pane/);
+    }
+    replies = [];
+    replies.push(() => Response.json({ error: "invalid_request", field: "invalid_display_name" }, { status: 400 }));
+    const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=x&via=picker`, form({ csrf_token: CSRF, display_name: "" })), params(ID(9)));
+    assert.equal(res.headers.get("location"), `/business-profiles/${ID(9)}?error=invalid_display_name`);
+  });
+  // OS005 (Plan r4 §4.5; lane L5): only after the save core answers, and only when core then answers this viewer's read
+  // of exactly that Group, does the save return to that Workspace's picker (keeping the Settings pane when it came from
+  // there); a refused field keeps the confirmed carrier on the profile page so the next save still returns.
+  it("returns a save to the Workspace's picker only after core confirms the carrier's Group", async () => {
+    const W = ID(1);
+    const PROFILE = { business_profile: { id: ID(9), display_name: "A", legal_name: null, description: null, industry: null, website: null } };
+    // The update keeps the request's own ID (inbound here); the Group read is a lookup with a fresh ID and the same trace
+    // and every other header (session and Origin included).
+    const INBOUND = { "x-request-id": "req-profile-save-1", traceparent: `00-${"c".repeat(32)}-${"d".repeat(16)}-01` };
+    const separate = (label) => {
+      const [update, lookup] = calls.map((c) => new Headers(c.init.headers));
+      assert.equal(update.get("x-request-id"), "req-profile-save-1", label);
+      assert.match(lookup.get("x-request-id") ?? "", /^[0-9a-f]{32}$/, label);
+      assert.notEqual(lookup.get("x-request-id"), update.get("x-request-id"), label);
+      assert.equal(lookup.get("traceparent")?.split("-")[1], "c".repeat(32), label);
+      update.delete("x-request-id");
+      lookup.delete("x-request-id");
+      update.delete("content-type");
+      lookup.delete("content-type");
+      assert.deepEqual([...lookup.entries()], [...update.entries()], label);
+    };
+    for (const [query, location] of [
+      [`workspace=${W}&via=picker`, `/groups/${W}/onboarding?status=profile_updated`],
+      [`workspace=${W}&pane=workspace&via=picker`, `/groups/${W}/onboarding?status=profile_updated&workspace=${W}`],
+    ]) {
+      calls = [];
+      replies = [() => Response.json(PROFILE), () => Response.json({ group: GROUP })];
+      const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?${query}`, form({ csrf_token: CSRF, display_name: "A" }), INBOUND), params(ID(9)));
+      assert.equal(res.status, 303, query);
+      assert.equal(res.headers.get("location"), location, query);
+      assert.equal(calls.length, 2, query);
+      assert.equal(calls[0].init.method, "PUT", query);
+      assert.equal(calls[1].url, `${CORE}/internal/v1/groups/${W}?origin=${encodeURIComponent(ORIGIN)}`, query);
+      assert.equal(calls[1].init.method, "GET", query);
+      separate(query);
+    }
+    calls = [];
+    replies = [() => Response.json({ error: "invalid_request", field: "invalid_display_name" }, { status: 400 }), () => Response.json({ group: GROUP })];
+    const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=${W}&via=picker`, form({ csrf_token: CSRF, display_name: "" }), INBOUND), params(ID(9)));
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.get("location"), `/business-profiles/${ID(9)}?error=invalid_display_name&workspace=${W}&via=picker`);
+    assert.equal(calls.length, 2);
+    separate("field error");
+  });
+
+  it("makes no Group lookup for a missing or syntax-dropped carrier on either branch, and none after a refusal or unknown outcome", async () => {
+    const W = ID(1);
+    const PROFILE = { business_profile: { id: ID(9), display_name: "A", legal_name: null, description: null, industry: null, website: null } };
+    for (const query of ["", `?workspace=${W}`, `?workspace=x&via=picker`, `?workspace=${W}&via=settings`]) {
+      for (const [answer, body] of [
+        [() => Response.json(PROFILE), form({ csrf_token: CSRF, display_name: "A" })],
+        [() => Response.json({ error: "invalid_request", field: "invalid_display_name" }, { status: 400 }), form({ csrf_token: CSRF, display_name: "" })],
+      ]) {
+        calls = [];
+        replies = [answer];
+        const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update${query}`, body), params(ID(9)));
+        assert.equal(res.status, 303, query);
+        assert.equal(calls.length, 1, query);
+        assert.equal(calls[0].init.method, "PUT", query);
+      }
+    }
+    // A valid carrier still costs no lookup when core refuses the save or its outcome is unknown: the existing pages.
+    for (const [answer, status] of [
+      [() => Response.json({ error: "forbidden" }, { status: 403 }), 403],
+      [() => Response.json({ error: "onboarding_unavailable" }, { status: 503 }), 503],
+    ]) {
+      calls = [];
+      replies = [answer];
+      const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=${W}&via=picker`, form({ csrf_token: CSRF, display_name: "A" })), params(ID(9)));
+      assert.equal(res.status, status);
+      assert.equal(res.headers.get("location"), null);
+      assert.equal(calls.length, 1);
+    }
   });
 });

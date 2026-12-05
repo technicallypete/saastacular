@@ -28,7 +28,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <head>
         <TenantStyle tokens={tenant?.tokens} />
       </head>
-      <body className="min-h-screen bg-background text-foreground antialiased">
+      <body className="min-h-screen bg-background text-foreground antialiased [&:has(#no-group)_[data-rail-admin]]:hidden">
         <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>

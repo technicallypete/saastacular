@@ -1,5 +1,9 @@
+import { ChevronsUpDown } from "lucide-react";
+
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+
+import { FIELD_SELECT_CHEVRON, FIELD_SELECT_HIDE_KIT_CHEVRON } from "./field-variants";
 
 // G069 (owner finding, r3): every form dropdown is the kit's compound Select, never the browser's option list. One
 // closed choice of a native POST form: the trigger (the kit's combobox, carrying the site's `id` so the site's
@@ -24,8 +28,9 @@ type Props = {
 export function FormSelect({ id, name, options, defaultValue = options[0]?.value, required = false, className }: Props) {
   return (
     <Select name={name} items={options} defaultValue={defaultValue} required={required}>
-      <SelectTrigger id={id} className={cn("w-full", className)}>
+      <SelectTrigger id={id} className={cn("w-full", FIELD_SELECT_HIDE_KIT_CHEVRON, className)}>
         <SelectValue />
+        <ChevronsUpDown aria-hidden="true" data-slot="field-select-chevron" className={FIELD_SELECT_CHEVRON} />
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>
         <SelectGroup>

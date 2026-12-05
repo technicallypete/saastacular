@@ -1,10 +1,11 @@
 import { StatusMessage } from "@/components/account/status-message";
 import { LabelCreateForm } from "@/components/labels/label-form";
 import { LabelList } from "@/components/labels/label-list";
+import { SETTINGS_PAGE_COLUMN, TITLE_BLOCK_END_14 } from "@/components/layout/surfaces";
 import { asOnboardingError } from "@/components/membership/members-view";
 import { onboardingRequest, param, type SearchParams } from "@/components/onboarding/onboarding-frame";
-import { Section } from "@/components/vestive/layout";
-import { Heading, Kicker, Text, TextLink } from "@/components/vestive/typography";
+import { D31_CARD, D31_CARD_TITLE, D31_NOTE, D31_TITLE } from "@/components/settings/draft-face";
+import { TextLink } from "@/components/vestive/typography";
 import { runtimeConfig } from "@/lib/config";
 import { isId, LABEL_STATUS, labelsPageError, listLabels, ORGANIZATION_LABELS_PATH } from "@/lib/labels-client";
 import { ROLES, selfMembership } from "@/lib/membership-client";
@@ -31,26 +32,34 @@ export default async function OrganizationLabelsPage({ searchParams }: { searchP
   const notice = status !== undefined && Object.hasOwn(LABEL_STATUS, status) ? LABEL_STATUS[status] : undefined;
   const next = list.value.next === null ? undefined : (`${ORGANIZATION_LABELS_PATH}?after=${list.value.next}` as const);
   return r.frame(
-    <Section id="labels" aria-labelledby="labels-title">
-      <Kicker>Labels</Kicker>
-      <Heading level={1} id="labels-title" className="mt-6">
-        Workspace labels
-      </Heading>
-      <Text className="mt-10">
-        Organization labels mark Groups for this workspace&apos;s owners and admins. They are visible to Organization administrators
-        only and are never shown to Group members.
-      </Text>
-      {notice === undefined ? null : (
-        <div data-testid="labels-status" className="mt-10">
-          <StatusMessage message={notice} />
-        </div>
-      )}
-      <LabelList scope="organization" labels={list.value.labels} action={`${ORGANIZATION_LABELS_PATH}/action`} csrfToken={r.csrfToken} next={next} />
+    // OS005 L4h (presentation only): the settings page column with its 30px title and muted intro, the definitions as a
+    // panel card of list rows, the create card and the secondary links. Same anchors, ids, texts, forms and links.
+    <section id="labels" aria-labelledby="labels-title" className={SETTINGS_PAGE_COLUMN}>
+      <header className={`flex min-w-0 flex-col gap-3.5 ${TITLE_BLOCK_END_14}`}>
+        <h1 id="labels-title" className={D31_TITLE}>
+          Workspace labels
+        </h1>
+        <p className={D31_NOTE}>
+          Organization labels mark Groups for this workspace&apos;s owners and admins. They are visible to Organization administrators
+          only and are never shown to Group members.
+        </p>
+      </header>
+      <section className={D31_CARD} aria-labelledby="labels-manage-title">
+        <h2 id="labels-manage-title" className={D31_CARD_TITLE}>
+          Manage definitions
+        </h2>
+        {notice === undefined ? null : (
+          <div data-testid="labels-status">
+            <StatusMessage message={notice} tone={status === "organization_context_required" ? "bad" : undefined} />
+          </div>
+        )}
+        <LabelList scope="organization" labels={list.value.labels} action={`${ORGANIZATION_LABELS_PATH}/action`} csrfToken={r.csrfToken} next={next} />
+      </section>
       <LabelCreateForm scope="organization" action={`${ORGANIZATION_LABELS_PATH}/action`} csrfToken={r.csrfToken} />
-      <div className="mt-12 flex flex-wrap gap-x-9 gap-y-3">
+      <div className="flex flex-wrap gap-x-9 gap-y-3">
         <TextLink href="/organization/members">Members</TextLink>
         <TextLink href="/groups">Groups</TextLink>
       </div>
-    </Section>,
+    </section>,
   );
 }

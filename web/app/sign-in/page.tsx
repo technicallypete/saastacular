@@ -17,7 +17,11 @@ import { cookieProfile, hasCookie, type CookieProfile } from "@/lib/session";
 // cannot set cookies).
 export const dynamic = "force-dynamic";
 
+// The generic (non-tenant) frame keeps its Primary section link. The tenant frame passes no Primary links, so its header
+// carries no second "Sign in" (the body's form is the one action; the appearance control ends the row). Presentation
+// only: the page's one sign-in form below is unchanged.
 const NAV: ShellNavItem[] = [{ href: "#sign-in", label: "Sign in" }];
+const TENANT_NAV: ShellNavItem[] = [];
 
 const STATUS: Readonly<Record<string, string>> = {
   signed_out: "You have signed out of this application.",
@@ -64,11 +68,18 @@ export default async function SignIn({ searchParams }: { searchParams: SearchPar
   const notice = message(params);
   // G017: the tenant frame on a platform or custom host (the shared auth host and the loopback profile keep the generic
   // frame); the sign-in action below stays the existing one. G069 (Plan r1 S24): this page is served on tenant hosts, so
-  // its submit is the kit Button (the tenant's primary pair applies), never the kit's fixed-white call to action.
+  // its submit is the kit Button (the tenant's primary pair applies), never the kit's fixed-white call to action. The
+  // entry chrome (no Keyboard help) matches the tenant entry; presentation only.
   const req = await tenantRequest();
   const brand = req.tenant === undefined ? undefined : shellBrand(req, await viewerSession(req), productName);
   return (
-    <AppShell productName={productName} platformBaseDomain={platformBaseDomain} nav={NAV} brand={brand && { ...brand, entry: true }}>
+    <AppShell
+      productName={productName}
+      platformBaseDomain={platformBaseDomain}
+      nav={brand === undefined ? NAV : TENANT_NAV}
+      brand={brand && { ...brand, entry: true }}
+      entryChrome
+    >
       <Section id="sign-in" aria-labelledby="sign-in-title">
         <Kicker>Account</Kicker>
         <Heading level={1} id="sign-in-title" className="mt-6">

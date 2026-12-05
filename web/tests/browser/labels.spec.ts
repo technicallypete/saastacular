@@ -10,6 +10,7 @@ import { acceptAddressInvitation, issueGroupAddressInvitation, seededRecipient }
 import { chooseOption } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
+import { contextAppearanceState } from "./support/appearance-seed";
 
 // G020 generic labels and visibility (Plan r2 §1.5, §5.2 T12 E-LAB-1..6, D-7, D-8, D-10) in the disposable HTTPS identity
 // environment (infra/compose/identity.yml), projects labels-light and labels-dark. The harness seeds the fixture first
@@ -93,7 +94,7 @@ test.afterEach(async () => {
 });
 
 async function open(browser: Browser, testInfo: TestInfo): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport });
+  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport, storageState: contextAppearanceState(testInfo, ORIGIN_A) });
   track(context);
   tracking.contexts.push(context);
   return { context, page: await context.newPage() };
@@ -158,13 +159,26 @@ const notice = (page: Page, message: string) => expect(page.getByTestId("labels-
 
 // --- the Group-administration override (G060), always restored to off -------------------------------------------------
 const GROUP_AUTHORITY = "/organization/group-authority";
+// OS005 L4m4: the setting is the on/off Switch (L3 GroupAuthorityCard: one SwitchField, test id group-authority-form,
+// whose single role="switch" button posts the opposite state and is named by its visible label). It is pressed only
+// when core's current state differs; the route's answer then carries the status sentence (GROUP_AUTHORITY_STATUS), and
+// the switch reports core's state either way.
+const OVERRIDE_SWITCH = "Organization owners and admins manage every Workspace";
+const OVERRIDE_STATUS = {
+  on: "Group administration by Organization staff is now on.",
+  off: "Group administration by Organization staff is now off. Organization owners and admins keep only the Group roles they actually hold.",
+} as const;
 async function setOverride(owner: Page, state: "on" | "off") {
   await owner.goto(GROUP_AUTHORITY);
-  const form = owner.getByTestId("group-authority-form");
-  await form.getByTestId(`group-authority-${state}`).check();
-  await form.getByRole("button", { name: "Save" }).click();
-  await owner.waitForURL((u) => u.pathname === GROUP_AUTHORITY && u.searchParams.get("status") === (state === "on" ? "enabled" : "disabled"));
-  await expect(owner.getByTestId(`group-authority-${state}`)).toBeChecked();
+  const toggle = owner.getByTestId("group-authority-form").getByRole("switch", { name: OVERRIDE_SWITCH, exact: true });
+  await expect(toggle).toBeVisible();
+  const checked = state === "on" ? "true" : "false";
+  if ((await toggle.getAttribute("aria-checked")) !== checked) {
+    await toggle.click();
+    await owner.waitForURL((u) => u.pathname === GROUP_AUTHORITY && u.searchParams.get("status") === (state === "on" ? "enabled" : "disabled"));
+    await expect(owner.getByText(OVERRIDE_STATUS[state], { exact: true })).toBeVisible();
+  }
+  await expect(toggle).toHaveAttribute("aria-checked", checked);
 }
 
 // --- label steps ---------------------------------------------------------------------------------------------------------
@@ -429,7 +443,15 @@ test("[E-LAB-4] narrowing a label's visibility empties the member's next load; r
     // carol removes dave's Group role (through the Group-administration override): his next request is the fixed 404.
     await setOverride(carol.page, "on");
     await carol.page.goto(`/groups/${groupId}/members`);
-    await carol.page.getByRole("button", { name: `Remove ${DAVE_NAME}` }).click();
+    // OS005 L4i (components/membership/row-menu.tsx): Remove sits in dave's row "…" menu and, once hydrated, asks first in
+    // the TaskSheet alertdialog (ConfirmSubmit, test id member-remove) whose "Remove member" button submits the form.
+    const daveRow = carol.page.getByTestId("member-row").filter({ hasText: DAVE_NAME });
+    await daveRow.getByTestId("row-menu-trigger").click();
+    await expect(daveRow.getByTestId("row-menu-panel")).toBeVisible();
+    const remove = daveRow.getByRole("button", { name: `Remove ${DAVE_NAME}` });
+    await expect(remove).toHaveAttribute("data-state", "ready");
+    await remove.click();
+    await carol.page.getByTestId("member-remove-submit").click();
     await carol.page.waitForURL((u) => u.searchParams.get("status") === "removed");
     await setOverride(carol.page, "off");
     const read = await fromPage(dave.context, groupLabels(groupId));
