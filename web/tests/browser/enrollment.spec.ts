@@ -262,7 +262,8 @@ async function setMode(page: Page, origin: string, mode: "invite_only" | "reques
 // --- G018 tail (onboarding.spec.ts helpers, reused): the admitted member creates and onboards its own Group ------------
 async function ownGroup(page: Page, origin: string, name: string, profile: string): Promise<string> {
   await page.goto(`${origin}/groups`);
-  await page.getByRole("link", { name: "New Group", exact: true }).click();
+  // The Workspaces list's New Workspace link; the /groups/new pages keep their Group wording.
+  await page.getByRole("link", { name: "New Workspace", exact: true }).click();
   await page.waitForURL((u) => u.pathname === "/groups/new");
   await page.getByRole("textbox", { name: "Group name" }).fill(name);
   await page.getByRole("button", { name: "Continue" }).click();
@@ -276,7 +277,18 @@ async function ownGroup(page: Page, origin: string, name: string, profile: strin
   await form.getByRole("textbox", { name: "Industry" }).fill("Manufacturing");
   await form.getByRole("button", { name: "Create and attach" }).click();
   await page.waitForURL((u) => u.pathname === `/groups/${id}` && u.searchParams.get("status") === "completed");
-  await expect(page.getByTestId("group-state")).toHaveText("Complete");
+  // The complete Workspace Home: the completion notice and the attached profile's card, with no onboarding state badge
+  // and no Resume onboarding (both appear only while the Workspace is incomplete).
+  await expect(page.getByTestId("status-message")).toHaveText("Onboarding is complete: the Business Profile is attached to this Workspace.");
+  await expect(page.getByTestId("group-profile").getByRole("heading", { level: 2 })).toHaveText(profile);
+  await expect(page.getByTestId("group-state")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Resume onboarding" })).toHaveCount(0);
+  // The Workspaces list draws its one row with the Complete badge, opening the Workspace.
+  await page.goto(`${origin}/groups`);
+  const row = page.getByTestId("group-row").filter({ has: page.getByTestId("group-name").filter({ hasText: new RegExp(`^${name}$`) }) });
+  await expect(row).toHaveCount(1);
+  await expect(row.getByTestId("group-state")).toHaveText("Complete");
+  await expect(row).toHaveAttribute("href", `/groups/${id}`);
   return id;
 }
 
