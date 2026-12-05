@@ -4148,7 +4148,7 @@ GO_IT_migrations=(migrate-it\|B-MIGRATE-IT identity-catalog\|B-IDENTITY-CATALOG 
   branding-catalog\|B-BRANDING-CATALOG branding-it\|B-BRANDING-IT onboarding-catalog\|B-ONBOARDING-CATALOG onboarding-replace-catalog\|B-ONBOARDING-CATALOG onboarding-it\|B-ONBOARDING-IT
   membership-catalog\|B-MEMBERSHIP-CATALOG invite-privacy-catalog\|B-MEMBERSHIP-CATALOG address-invitations-catalog\|B-MEMBERSHIP-CATALOG
   membership-it\|B-MEMBERSHIP-IT address-issue-it\|B-MEMBERSHIP-IT address-accept-it\|B-MEMBERSHIP-IT group-roster-it\|B-MEMBERSHIP-IT
-  enrollment-catalog\|B-ENROLLMENT-CATALOG enrollment-it\|B-ENROLLMENT-IT address-callback-it\|B-ENROLLMENT-IT signup-catalog\|B-SIGNUP-CATALOG signup-it\|B-SIGNUP-IT labels-catalog\|B-LABELS-CATALOG
+  enrollment-catalog\|B-ENROLLMENT-CATALOG enrollment-it\|B-ENROLLMENT-IT address-callback-it\|B-ENROLLMENT-IT signup-catalog\|B-SIGNUP-CATALOG signup-it\|B-SIGNUP-IT signup-open-enrollment-catalog\|B-SIGNUP-CATALOG labels-catalog\|B-LABELS-CATALOG
   labels-it\|B-LABELS-IT labels-ordering\|B-LABELS-ORDERING platform-address-catalog\|B-PLATFORM-ADDRESS-CATALOG
   friendly-address-catalog\|B-PLATFORM-ADDRESS-CATALOG
   profile-catalog\|B-PROFILE-CATALOG profile-it\|B-PROFILE-IT group-profile-catalog\|B-GROUP-PROFILE-CATALOG
@@ -5061,22 +5061,25 @@ enrollment_checks() { # enrollment_checks DEST PROJECT IMAGE
 # PASS lines: 9 CT-SUP-1 subtests; 7 provisioning subtests (incl. the generic-plan regression); TestSignupSlugRace has no
 # subtests (its top-level line is counted, the TestMCPFootprint precedent); 5 continuation subtests. G057 (Plan r5 §5.2 T4):
 # provisioning gains the configured-reserved-label case (8) and TestSignupSlugRace its first subtest, the forced label
-# collision (1, counted beside the top-level line). OS005 (00028): TestNewOrganizationOpenEnrollmentMigration shares the
-# B-SIGNUP-CATALOG invocation; it runs first (file order) on the version-29 copy, restores 29 in its cleanup, and has 4 subtests.
+# collision (1, counted beside the top-level line). OS005 (00028): TestNewOrganizationOpenEnrollmentMigration (4 subtests) is
+# its own B-SIGNUP-CATALOG invocation on a fresh version-29 copy, after signup-it, so the signup-catalog copy keeps its
+# historical TestSignupCatalog-only semantics and the T-2r repeat still directly follows that role-mutating invocation;
+# the B-SIGNUP-IT log check runs before it, and the two catalog invocations share one B-SIGNUP-CATALOG record.
 signup_checks() { # signup_checks DEST PROJECT IMAGE
-  local M="$1" project="$2" img="$3" ok=1 log="$WORK/signup-catalog-it.log" slog="$WORK/signup-it.log" n p r s c lc
-  it_fresh "$M" "$project" signup-catalog "$log" && rls_go signup-catalog "$project" "$img" "$OBJ_ENV" "$log" ./internal/migrate/ '^(TestSignupCatalog|TestNewOrganizationOpenEnrollmentMigration)$' || ok=0
+  local M="$1" project="$2" img="$3" ok=1 cok=1 log="$WORK/signup-catalog-it.log" slog="$WORK/signup-it.log" nlog="$WORK/signup-open-enrollment-catalog-it.log" n e p r s c lc
+  it_fresh "$M" "$project" signup-catalog "$log" && rls_go signup-catalog "$project" "$img" "$OBJ_ENV" "$log" ./internal/migrate/ '^TestSignupCatalog$' || cok=0
   n="$(it_count "$log" TestSignupCatalog)"
-  p="$(it_count "$log" TestNewOrganizationOpenEnrollmentMigration)"
-  [[ "$n" == 9 && "$p" == 4 ]] || { ok=0; tail -40 "$log"; }
-  [[ $ok == 1 ]] && record B-SIGNUP-CATALOG PASS "TestSignupCatalog against real PostgreSQL at versions 17 and 18: 9/9 subtests (CT-SUP-1 precondition: 00018 refused without the provision writer or with LOGIN/INHERIT, nothing applied; tables; policies; privileges; the four DEFINER bodies; negatives incl. TENANT/LOGIN/empty shapes, foreign-Organization completion and owner/runtime INSERT refusals; the provision writer's exact grants and non-grants; return-path CHECKs; updown: down refused with signup rows, exact version-17 catalog after down and version-18 after up); TestNewOrganizationOpenEnrollmentMigration: 4/4 subtests (OS005 00028: NAO-EXISTING the Up leaves existing Organizations' saved policy unchanged, the invite_only default and the provision writer's INSERT (enrollment_mode) only; NAO-PROVISION a new Organization is open with zero Workspaces and only the creator's org_owner binding; NAO-ADMISSION open admission grants org_member only while invite_only and request_access refuse enrollment_closed; NAO-DOWN-UP the Down restores invite_only provisioning and the Up the open form, each refusing a drifted body without change)" || record B-SIGNUP-CATALOG FAIL "TestSignupCatalog: ${n} subtest results; TestNewOrganizationOpenEnrollmentMigration: ${p} subtest results"
-  ok=1
+  [[ "$n" == 9 ]] || { cok=0; tail -40 "$log"; }
   it_isolation_t2_repeat "$M" "$project" signup-catalog "$slog" && rls_go signup-it "$project" "$img" "$OBJ_ENV" "$slog" ./internal/signup/ '^(TestSignupProvisioning|TestSignupSlugRace|TestSignupContinuation)$' || ok=0
   p="$(it_count "$slog" TestSignupProvisioning)"; c="$(it_count "$slog" TestSignupContinuation)"
   r="$(grep -c -- '^--- PASS: TestSignupSlugRace ' "$slog" || true)"; s="$(it_count "$slog" TestSignupSlugRace)"
   [[ "$p" == 8 && "$r" == 1 && "$s" == 1 && "$c" == 5 ]] || { ok=0; tail -60 "$slog"; }
   lc="$(rls_logcheck signup-it "$M" "$slog")"
   [[ -z "$lc" ]] || ok=0
+  it_fresh "$M" "$project" signup-open-enrollment-catalog "$nlog" && rls_go signup-open-enrollment-catalog "$project" "$img" "$OBJ_ENV" "$nlog" ./internal/migrate/ '^TestNewOrganizationOpenEnrollmentMigration$' || cok=0
+  e="$(it_count "$nlog" TestNewOrganizationOpenEnrollmentMigration)"
+  [[ "$e" == 4 ]] || { cok=0; tail -40 "$nlog"; }
+  [[ $cok == 1 ]] && record B-SIGNUP-CATALOG PASS "TestSignupCatalog against real PostgreSQL at versions 17 and 18: 9/9 subtests (CT-SUP-1 precondition: 00018 refused without the provision writer or with LOGIN/INHERIT, nothing applied; tables; policies; privileges; the four DEFINER bodies; negatives incl. TENANT/LOGIN/empty shapes, foreign-Organization completion and owner/runtime INSERT refusals; the provision writer's exact grants and non-grants; return-path CHECKs; updown: down refused with signup rows, exact version-17 catalog after down and version-18 after up); TestNewOrganizationOpenEnrollmentMigration on its own fresh version-29 copy: 4/4 subtests (OS005 00028: NAO-EXISTING the Up leaves existing Organizations' saved policy unchanged, the invite_only default and the provision writer's INSERT (enrollment_mode) only; NAO-PROVISION a new Organization is open with zero Workspaces and only the creator's org_owner binding; NAO-ADMISSION open admission grants org_member only while invite_only and request_access refuse enrollment_closed; NAO-DOWN-UP the Down restores invite_only provisioning and the Up the open form, each refusing a drifted body without change)" || record B-SIGNUP-CATALOG FAIL "TestSignupCatalog: ${n} subtest results; TestNewOrganizationOpenEnrollmentMigration: ${e} subtest results"
   [[ $ok == 1 ]] && record B-SIGNUP-IT PASS "TestSignupProvisioning, TestSignupSlugRace and TestSignupContinuation against real PostgreSQL at version 29 on the runtime pool with the in-process fake provider: 8/8, 1 with 1/1 and 5/5 results (created with audit attribution and the generated platform label; a configured reserved 26-character label never issued; injected faults retain nothing; SUP-7 lost response, acknowledged retry and re-mint, expired credential, concurrent identical retries, disabled creator and the disable race; the generic-plan backend; 5x two-user slug race with one winner and zero loser writes; a forced platform-label collision retried with a fresh label; continuation happy path to tenant_created, captured R/N/P, wrong root context, wrong tenant host and expiry, completion at another host, account substitution, removed owner and a moved host); no canary in the PostgreSQL log, planted canary detected" || record B-SIGNUP-IT FAIL "signup: TestSignupProvisioning ${p}, TestSignupSlugRace ${r} (subtests ${s}), TestSignupContinuation ${c} results (logcheck: ${lc:-ok})"
 }
 
