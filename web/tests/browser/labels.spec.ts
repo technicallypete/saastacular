@@ -260,11 +260,18 @@ async function addMember(owner: Page, member: Page, groupId: string, name: strin
 async function removeIfMember(owner: Page, groupId: string, name: string) {
   const members = `/groups/${groupId}/members`;
   await owner.goto(members);
-  const remove = owner.getByRole("button", { name: `Remove ${name}` });
-  if ((await remove.count()) === 0) return;
+  // OS005 L4i (components/membership/row-menu.tsx): Remove sits in the member's row "…" menu and, once hydrated, asks first
+  // in the TaskSheet alertdialog (ConfirmSubmit, test id member-remove) whose "Remove member" button submits the form.
+  const row = owner.getByTestId("member-row").filter({ hasText: name });
+  if ((await row.count()) === 0) return;
+  await row.getByTestId("row-menu-trigger").click();
+  await expect(row.getByTestId("row-menu-panel")).toBeVisible();
+  const remove = row.getByRole("button", { name: `Remove ${name}` });
+  await expect(remove).toHaveAttribute("data-state", "ready");
   await remove.click();
+  await owner.getByTestId("member-remove-submit").click();
   await owner.waitForURL((u) => u.pathname === members && u.searchParams.get("status") === "removed");
-  await expect(remove).toHaveCount(0);
+  await expect(row).toHaveCount(0);
 }
 
 // --- E-LAB-1..6 ---------------------------------------------------------------------------------------------------------
