@@ -910,4 +910,17 @@ VALUES ($1::text::uuid, $2::text::uuid, 'group', $3::text::uuid, $3::text::uuid,
 			})
 		}
 	})
+
+	// OS005 (Plan r5 §8, N3): the Business Profile replacement cases (profile_replace_integration_test.go).
+	rw := e.rplWorld(t)
+	t.Run("RPL-1 manager switch keeps the other Workspace and both profiles", func(t *testing.T) { e.rpl1(t, rw) })
+	t.Run("RPL-2 override replacement audit rows", func(t *testing.T) { e.rpl2(t, rw) })
+	t.Run("RPL-3 current profile is a no-op", func(t *testing.T) { e.rpl3(t, rw) })
+	t.Run("RPL-4 stale and competing switches", func(t *testing.T) { e.rpl4(t, rw) })
+	t.Run("RPL-5 create-new is atomic", func(t *testing.T) { e.rpl5(t, rw) })
+	t.Run("RPL-6 replace refusals", func(t *testing.T) { e.rpl6(t, rw) })
+	t.Run("RPL-7 access from the former association is lost", func(t *testing.T) { e.rpl7(t, rw) })
+	t.Run("RPL-8 direct runtime SQL early proof", func(t *testing.T) { e.rpl8(t) })
+	t.Run("RPL-9 linked and unlinked audit counts", func(t *testing.T) { e.rpl9(t, rw) })
+	t.Run("RPL-10 initial completion and constraints preserved", func(t *testing.T) { e.rpl10(t, rw) })
 }

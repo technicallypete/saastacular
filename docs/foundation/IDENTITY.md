@@ -220,7 +220,8 @@ active every root `/signup` path is the fixed 404
   credential and its current generation).
 - **Creation.** `/signup/details` asks for the name (1–200 code points, the tenancy rule), then shows core's suggested
   slug for editing; `POST /signup/create` provisions in one IDENTITY transaction through the provision writer's
-  `app.signup_provision_organization`: the Organization, the creator's `org_owner` binding, `organization.created` and
+  `app.signup_provision_organization`: the Organization (with `enrollment_mode` `open` from version 28; the column
+  default stays `invite_only` and existing Organizations are unchanged), the creator's `org_owner` binding, `organization.created` and
   `membership.granted`, all or nothing. The intent digest `SHA-256(name ‖ 0x00 ‖ slug)` makes an identical repeat
   `already_created` (same Organization, owner and audit pair) and a changed one `intent_used`.
 - **Opaque tenant address (migration 00021).** The tenant host is `<label>.<domain>`: core generates the label (an

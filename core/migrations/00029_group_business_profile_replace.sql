@@ -59,8 +59,8 @@ DECLARE
   -- Version-29 pins, read from the target catalog (upgrade and bootstrap states).
   pin_keys constant text := 'b25afcb19c9e5a396945e4f861cb92ba';  -- expected unchanged, attested in P1b′
   pin_capture constant text := '16aa9c7fbf54bbbb2259935ae3902f6f';  -- expected unchanged, attested in P1b′
-  pin_attribute constant text := '067c1810236a25fddc65a9094924a0c1';  -- P1b′ re-derive on v29
-  pin_operation constant text := '6144d7d0b5543170e092dc37be42f329';  -- P1b′ re-derive on v29
+  pin_attribute constant text := '06d7a9d6acac1cd4ba9b95b3b7aae409';  -- P1b′ derived: attested v27 body with a1/a2 applied
+  pin_operation constant text := '66e14396e384aa4b53e675ed96a954e5';  -- P1b′ derived: attested v27 deparse with c_old -> c_new
   pin_update_policy constant text := 'ef1aa7487a15c63a4ef96c307341b94b';  -- expected unchanged, attested in P1b′
   orig text;
   def text;
@@ -124,7 +124,7 @@ BEGIN
   END IF;
   SELECT pg_get_constraintdef(c.oid) INTO STRICT def FROM pg_constraint c
    WHERE c.conrelid = 'audit.events'::regclass AND c.conname = 'events_operation_valid';
-  IF md5(def) IS DISTINCT FROM 'eed6934b7507df6fd19ba6bd2447d69d'  -- P1a′ re-derive on v27
+  IF md5(def) IS DISTINCT FROM '9f93b0cb0ff9e9e024b717764d91b287'  -- P1a′ attested on v27
      OR (length(def) - length(replace(def, '::text', ''))) / length('::text') IS DISTINCT FROM 88
      OR (length(def) - length(replace(def, c_old, ''))) / length(c_old) IS DISTINCT FROM 1
      OR position('group.business_profile.replace_' IN def) > 0 THEN
@@ -276,7 +276,9 @@ $do$;
 -- +goose StatementBegin
 DO $do$
 DECLARE
+  ow text := current_user;
   rt text := current_database() || '_runtime';
+  pr text := current_database() || '_policy_reader';
   a1_old text := $a$'invitation.issue', 'invitation.revoke')
             WHEN 'business_profile' THEN$a$;
   a1_new text := $a$'invitation.issue', 'invitation.revoke', 'group.business_profile.replace_existing',
@@ -290,14 +292,18 @@ DECLARE
   -- Version-29 pins, read from the target catalog (upgrade and bootstrap states).
   pin_keys constant text := 'b25afcb19c9e5a396945e4f861cb92ba';  -- expected unchanged, attested in P1b′
   pin_capture constant text := '16aa9c7fbf54bbbb2259935ae3902f6f';  -- expected unchanged, attested in P1b′
-  pin_attribute constant text := '067c1810236a25fddc65a9094924a0c1';  -- P1b′ re-derive on v29
-  pin_operation constant text := '6144d7d0b5543170e092dc37be42f329';  -- P1b′ re-derive on v29
+  pin_attribute constant text := '06d7a9d6acac1cd4ba9b95b3b7aae409';  -- P1b′ derived: attested v27 body with a1/a2 applied
+  pin_operation constant text := '66e14396e384aa4b53e675ed96a954e5';  -- P1b′ derived: attested v27 deparse with c_old -> c_new
+  pin_update_policy constant text := 'ef1aa7487a15c63a4ef96c307341b94b';  -- expected unchanged, attested in P1b′
   orig text;
   def text;
   src text;
   actual text;
   sp text := current_setting('search_path');
 BEGIN
+  IF to_regrole(rt) IS NULL OR to_regrole(pr) IS NULL THEN
+    RAISE EXCEPTION 'roles for database % are missing', current_database();
+  END IF;
   PERFORM set_config('search_path', 'pg_catalog', true);
   SELECT md5(prosrc) INTO actual FROM pg_proc WHERE oid = 'audit.events_attribute()'::regprocedure;
   IF actual IS DISTINCT FROM pin_attribute THEN
@@ -315,6 +321,48 @@ BEGIN
    WHERE c.conrelid = 'audit.events'::regclass AND c.conname = 'events_operation_valid';
   IF actual IS DISTINCT FROM pin_operation THEN
     RAISE EXCEPTION 'version-29 precondition: events_operation_valid is not the reviewed 90-operation constraint';
+  END IF;
+  -- The version-29 association policies (the Up postcondition query and value), each policy's roles and permissiveness,
+  -- and the association ACL (the Up postcondition query and value), all read before any mutation below (the FORCE lift,
+  -- the DROP POLICY and the REVOKE), so a drifted policy predicate, policy role or grant refuses with nothing changed.
+  SELECT string_agg(p.polname || ':' || p.polcmd::text || ':' || md5(coalesce(pg_get_expr(p.polqual, p.polrelid), '-') || '|'
+           || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '-')), ';' ORDER BY p.polname) INTO actual
+    FROM pg_policy p WHERE p.polrelid = 'app.group_business_profiles'::regclass;
+  IF actual IS DISTINCT FROM 'group_business_profiles_insert:a:72e50c2af0b4c815cc66ec91474b0110;group_business_profiles_policy_reader:r:e953fe0b64f0ff0ed79d1dda04b42db5;group_business_profiles_select:r:f7a350940fa1662dec4ddfde9b719361;group_business_profiles_update:w:' || pin_update_policy THEN  -- P1a′ re-derive on v27 (insert/policy_reader/select)
+    RAISE EXCEPTION 'version-29 precondition: association policies are %', actual;
+  END IF;
+  SELECT string_agg(q.k, ';' ORDER BY q.k COLLATE "C") INTO actual FROM (
+    SELECT p.polname || ':' || CASE WHEN p.polpermissive THEN 'permissive' ELSE 'restrictive' END || ':'
+             || string_agg(u.g, ',' ORDER BY u.g COLLATE "C") AS k
+      FROM pg_policy p CROSS JOIN LATERAL (
+             SELECT CASE ro.r WHEN 0 THEN 'public' ELSE CASE ro.r::regrole::text
+                      WHEN rt THEN 'rt' WHEN pr THEN 'pr' WHEN ow THEN 'ow' ELSE ro.r::regrole::text END END AS g
+               FROM unnest(p.polroles) AS ro(r)) u
+     WHERE p.polrelid = 'app.group_business_profiles'::regclass GROUP BY p.oid, p.polname, p.polpermissive) q;
+  IF actual IS DISTINCT FROM
+       'group_business_profiles_insert:permissive:ow,rt;group_business_profiles_policy_reader:permissive:pr;'
+    || 'group_business_profiles_select:permissive:ow,rt;group_business_profiles_update:permissive:ow,rt' THEN
+    RAISE EXCEPTION 'version-29 precondition: association policy roles are %', actual;
+  END IF;
+  SELECT string_agg(t.k || ':' || t.g || ':' || t.privs, ';' ORDER BY t.k COLLATE "C", t.g COLLATE "C") INTO actual FROM (
+    SELECT c.relname::text AS k, CASE a.grantee WHEN 0 THEN 'public' ELSE CASE a.grantee::regrole::text
+             WHEN rt THEN 'rt' WHEN pr THEN 'pr' ELSE a.grantee::regrole::text END END AS g,
+           string_agg(a.privilege_type, ',' ORDER BY a.privilege_type) AS privs
+      FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+     WHERE c.oid = 'app.group_business_profiles'::regclass AND a.grantee <> c.relowner GROUP BY c.relname, a.grantee
+    UNION ALL
+    SELECT c.relname || '.' || at.attname, CASE a.grantee WHEN 0 THEN 'public' ELSE CASE a.grantee::regrole::text
+             WHEN rt THEN 'rt' WHEN pr THEN 'pr' ELSE a.grantee::regrole::text END END,
+           string_agg(a.privilege_type, ',' ORDER BY a.privilege_type)
+      FROM pg_class c JOIN pg_attribute at ON at.attrelid = c.oid AND at.attnum > 0 AND NOT at.attisdropped
+      CROSS JOIN LATERAL aclexplode(at.attacl) a
+     WHERE c.oid = 'app.group_business_profiles'::regclass GROUP BY c.relname, at.attname, a.grantee) t;
+  IF actual IS DISTINCT FROM
+       'group_business_profiles:rt:SELECT;group_business_profiles.business_profile_id:pr:SELECT;'
+    || 'group_business_profiles.business_profile_id:rt:INSERT,UPDATE;group_business_profiles.group_id:pr:SELECT;'
+    || 'group_business_profiles.group_id:rt:INSERT;group_business_profiles.organization_id:pr:SELECT;'
+    || 'group_business_profiles.organization_id:rt:INSERT' THEN
+    RAISE EXCEPTION 'version-29 precondition: association ACL is %', actual;
   END IF;
 
   -- History is never discarded: refuse while a durable trace of this version exists (any tenant). FORCE is lifted only
@@ -387,7 +435,7 @@ END $$;
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'audit.events_attribute()'::regprocedure)
        IS DISTINCT FROM '18b71bdefeedc7b473a0e721567d2d64'
      OR (SELECT md5(pg_get_constraintdef(c.oid)) FROM pg_constraint c
-          WHERE c.conrelid = 'audit.events'::regclass AND c.conname = 'events_operation_valid') IS DISTINCT FROM 'eed6934b7507df6fd19ba6bd2447d69d'  -- P1a′ re-derive on v27
+          WHERE c.conrelid = 'audit.events'::regclass AND c.conname = 'events_operation_valid') IS DISTINCT FROM '9f93b0cb0ff9e9e024b717764d91b287'  -- P1a′ attested on v27
      OR (SELECT string_agg(p.polname || ':' || p.polcmd::text || ':' || md5(coalesce(pg_get_expr(p.polqual, p.polrelid), '-') || '|'
            || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '-')), ';' ORDER BY p.polname)
           FROM pg_policy p WHERE p.polrelid = 'app.group_business_profiles'::regclass) IS DISTINCT FROM 'group_business_profiles_insert:a:72e50c2af0b4c815cc66ec91474b0110;group_business_profiles_policy_reader:r:e953fe0b64f0ff0ed79d1dda04b42db5;group_business_profiles_select:r:f7a350940fa1662dec4ddfde9b719361'  -- P1a′ re-derive on v27

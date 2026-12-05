@@ -278,7 +278,10 @@ policies in [DATABASE-ISOLATION.md](DATABASE-ISOLATION.md); the pages in [WEB-SH
     owner/admin (unlinked profiles included). The new Group never qualifies a profile. An unreadable profile is
     `not_found`; a readable one without such a path is `forbidden`.
 
-  There is no unlink, replace or standalone profile-creation path; runtime holds no DELETE on associations.
+  From version 29 the same authority may replace a completed Group's profile in place against the expected current
+  association (`association_missing`/`association_changed` conflicts with zero writes; see
+  [AUTHORIZATION.md](AUTHORIZATION.md#guarded-group-onboarding-operations)). There is no unlink or standalone
+  profile-creation path; runtime holds no DELETE on associations, only `UPDATE (business_profile_id)`.
 - **Shared profile.** A completed Group's profile is edited only through the existing `UpdateBusinessProfile` (full
   replace, last commit wins), and every Group sharing it sees the change; there is no Group-owned copy.
 - **Lists** (keyset): `after` UUID cursor, `limit` 1..100 (default 50), ascending id, `limit+1` rows read to
@@ -374,7 +377,9 @@ Migration `00018_platform_signup.sql`; flow in [IDENTITY.md](IDENTITY.md#platfor
   becomes its only `org_owner` in the same statement sequence of one transaction, through the provision writer's
   SECURITY DEFINER body. This adds a third creator-owner source beside the two named in the membership **Owners** bullet
   above (the binding still has `source = 'membership'`; the role/source CHECK is unchanged). Defaults apply as for every
-  Organization (`invite_only` enrollment, `group_management_override = false`); no Group, BusinessProfile, billing or
+  Organization (`open` enrollment from version 28, migration 00028, while the column default stays `invite_only` for
+  every other insert path and existing Organizations are unchanged; `group_management_override = false`); no Group,
+  BusinessProfile, billing or
   other membership is created, and the creator's existing memberships elsewhere are unchanged.
 - **Idempotency.** The create intent (name and slug digest) binds the creation: an identical repeat returns the same
   Organization (`already_created`) and a changed one is `intent_used`; a slug race has one winner and the loser retains

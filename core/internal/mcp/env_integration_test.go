@@ -250,7 +250,7 @@ func setupMCP(t *testing.T) *mcpEnv {
 		t.Fatalf("open migrator: %v", err)
 	}
 	var out bytes.Buffer
-	if err := r.Up(ctx, &out); err != nil || !strings.HasSuffix(out.String(), "current_version\t27\n") { // OS009: tip 27
+	if err := r.Up(ctx, &out); err != nil || !strings.HasSuffix(out.String(), "current_version\t29\n") { // OS005: tip 29
 		t.Fatalf("migrate up: %v %q", err, out.String())
 	}
 	_ = r.Close()
