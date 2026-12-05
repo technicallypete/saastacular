@@ -460,6 +460,8 @@ test("[E-MEM-3] the owner promotes an admin, demotes the new owner and transfers
   await expect(page.getByRole("button", { name: "Remove owner role" })).toHaveCount(0);
   await expect(page.getByTestId("member-table")).toHaveCount(0);
   await expect(page.getByTestId("invitation-form")).toHaveCount(0);
+  // OS005 L4j2: nor the members page's Invite entry.
+  await expect(page.getByTestId("members-invite-entry")).toHaveCount(0);
   await expect(page.getByTestId("self-card").getByRole("button", { name: "Leave" })).toBeVisible();
   await expect(page.getByTestId("override-admin-member-notice")).toHaveCount(0);
   // OS009 (binding r1 E1; Beginify 4eed81d4, G120 roster): a plain Group member now reads the read-only roster instead of
@@ -519,7 +521,7 @@ test("[E-MEM-5] an admin sees no owner controls, an Organization owner none on a
     await who.goto(membersOf(DESIGN));
     await expect(who.getByRole("heading", { level: 1 }), label).toHaveText("Members of Design");
     await expect(who.getByTestId("members-not-administered"), label).toBeVisible();
-    for (const id of ["member-table", "invitation-form", "self-card", "transfer-form", "override-admin-notice"]) {
+    for (const id of ["member-table", "invitation-form", "members-invite-entry", "self-card", "transfer-form", "transfer-entry", "override-admin-notice"]) {
       await expect(who.getByTestId(id), `${label}: ${id}`).toHaveCount(0);
     }
     await expect(who.getByRole("button", { name: "Leave" }), label).toHaveCount(0);
@@ -538,7 +540,7 @@ test("[E-MEM-5] an admin sees no owner controls, an Organization owner none on a
     const answer = await fromPage(who, membersOf(id));
     expect(answer.status, label).toBe(404);
     expect(answer.redirected, label).toBe(false);
-    for (const control of ['data-testid="member-table"', 'data-testid="self-card"', 'data-testid="transfer-form"', 'data-testid="invitation-form"', "Remove owner role", 'an owner"']) {
+    for (const control of ['data-testid="member-table"', 'data-testid="self-card"', 'data-testid="transfer-form"', 'data-testid="transfer-entry"', 'data-testid="invitation-form"', 'data-testid="members-invite-entry"', "Remove owner role", 'an owner"']) {
       expect(answer.text, `${label}: ${control}`).not.toContain(control);
     }
   }
@@ -547,11 +549,15 @@ test("[E-MEM-5] an admin sees no owner controls, an Organization owner none on a
   await page.goto(membersOf(groupId));
   const stale = await context.newPage();
   await stale.goto(membersOf(groupId));
+  // OS005 L4i: Remove sits in the row menu and asks first in its confirm sheet; the confirm sends the unchanged POST.
+  await openRowMenu(page, ALICE_NAME);
   await memberRow(page, ALICE_NAME).getByRole("button", { name: `Remove ${ALICE_NAME}` }).click();
+  await page.getByTestId("member-remove-submit").click();
   await page.waitForURL((u) => u.searchParams.get("status") === "removed");
   await status(page, "The member was removed.");
   await expect(memberRow(page, ALICE_NAME)).toHaveCount(0);
   const row = memberRow(stale, ALICE_NAME);
+  await openRowMenu(stale, ALICE_NAME);
   await chooseOption(row.getByLabel(`New role for ${ALICE_NAME}`), "Member");
   await row.getByRole("button", { name: "Change role" }).click();
   await expect(stale.getByRole("heading", { level: 1 })).not.toHaveText("Workspace members");
@@ -568,9 +574,12 @@ test("[E-MEM-6] keyboard-only Group invitation and acceptance; axe at 1280 and 3
   const groupId = await createOwnGroup(frank.page, `Keys ${suffix(testInfo)}`);
   await frank.page.goto(membersOf(groupId));
   await audit(frank.page, "Group members (owner)");
+  // OS005 L4j2: the picker form lives on the Invite page, reached from the members page's Invite entry.
+  await openInvite(frank.page, membersOf(groupId));
+  await audit(frank.page, "Group invite (owner)");
   const form = frank.page.getByTestId("invitation-form");
   const recipient = form.getByLabel("Organization member");
-  await tabTo(frank.page, recipient, "Workspace member");
+  await tabTo(frank.page, recipient, "Organization member");
   // The kit Select by keyboard (G069 r3; the browser's list and its type-ahead are gone): ArrowDown opens the list with
   // the chosen candidate highlighted, the arrow keys move the highlight one option per press, Enter chooses and closes,
   // and focus returns to the trigger, which shows the chosen name.
@@ -667,9 +676,10 @@ test("[S-SELECT-KIT] the role dropdown is the kit Select: labelled trigger, inse
     expect(distance(g, w), `${what}: ${hex(g)} vs ${hex(w)}`).toBeLessThanOrEqual(1);
   };
   expect(await row.locator("select").count(), "no native select in the row").toBe(0);
-  // G075: the kit table's Name cell holds the name as a link to the profile in this Group's context; the Role cell and the
-  // row's role dropdown are unchanged.
-  await expect(row.getByRole("cell").first().getByRole("link", { name: ALICE_NAME, exact: true })).toHaveAttribute("href", `/profiles/${ALICE_ID}?context=${groupId}`);
+  // G075 (OS005 L4i: the list row's name link replaces the table's Name cell): the row's name is a link to the profile in
+  // this Group's context; the role pill and the row's role dropdown are unchanged.
+  await expect(row.getByTestId("member-profile-link")).toHaveAttribute("href", `/profiles/${ALICE_ID}?context=${groupId}`);
+  await expect(row.getByRole("link", { name: ALICE_NAME, exact: true })).toHaveAttribute("href", `/profiles/${ALICE_ID}?context=${groupId}`);
   await expect(trigger, "the row's label names the kit trigger, a combobox").toHaveAttribute("role", "combobox");
   await expect(trigger).toHaveAttribute("data-slot", "select-trigger");
   await expect(trigger, "the closed trigger shows the chosen label").toHaveText("Member", { useInnerText: true });
@@ -849,7 +859,8 @@ test("[E-MEM-9] with the override on an Organization admin administers a Group w
       "You administer this Group's members through the Organization setting Group administration by Organization staff. You are not a member of this Group.",
     );
     await expect(page.getByTestId("member-table")).toBeVisible();
-    await expect(page.getByTestId("invitation-form")).toBeVisible();
+    // OS005 L4j2: the members page offers the Invite entry; the picker form is on the Invite page (checked below).
+    await expect(page.getByTestId("members-invite-entry")).toBeVisible();
     for (const id of ["self-card", "transfer-form", "members-not-administered", "override-admin-member-notice"]) {
       await expect(page.getByTestId(id), id).toHaveCount(0);
     }
@@ -857,6 +868,8 @@ test("[E-MEM-9] with the override on an Organization admin administers a Group w
     await expect(page.getByRole("button", { name: /^Make .+ an owner$/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Remove owner role" })).toHaveCount(0);
     await audit(page, "Group members (override administrator)");
+    await openInvite(page, membersOf(groupId));
+    await expect(page.getByTestId("invitation-form")).toBeVisible();
     // frank invites alice; alice joins through her own link.
     const link = await inviteToGroup(page, groupId, ALICE_NAME, "Member");
     const alice = await open(browser, testInfo);
@@ -885,6 +898,7 @@ test("[E-MEM-9] with the override on an Organization admin administers a Group w
     await expect(page.getByTestId("self-card")).toContainText("Your role in this Group: Member");
     await expect(page.getByTestId("member-table")).toHaveCount(0);
     await expect(page.getByTestId("invitation-form")).toHaveCount(0);
+    await expect(page.getByTestId("members-invite-entry")).toHaveCount(0);
     await expect(page.getByTestId("override-admin-member-notice")).toHaveCount(0);
     await page.goto(membersOf(DESIGN));
     await expect(page.getByTestId("members-not-administered")).toBeVisible();
