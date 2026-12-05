@@ -16,10 +16,10 @@ export type AppearanceStorageState = {
 };
 
 // The stored preference "light" for each given origin (a base URL or any URL on it).
-export function lightAppearanceState(...urls: string[]): AppearanceStorageState {
+export function lightAppearanceState(...urls: (string | undefined)[]): AppearanceStorageState {
   return {
     cookies: [],
-    origins: urls.map((url) => ({ origin: new URL(url).origin, localStorage: [{ name: APPEARANCE_STORAGE_KEY, value: "light" }] })),
+    origins: urls.filter((url): url is string => Boolean(url)).map((url) => ({ origin: new URL(url).origin, localStorage: [{ name: APPEARANCE_STORAGE_KEY, value: "light" }] })),
   };
 }
 

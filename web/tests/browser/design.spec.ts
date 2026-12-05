@@ -27,7 +27,7 @@ import {
   type RenderedFont,
 } from "./support/fonts";
 import { expect, test } from "./support/page-errors";
-import { APPEARANCE_CONTROL, APPEARANCE_POPUP, appearanceControl, CSS_VARIABLE, PALETTE_NAMES, parkPointer, resetFocus, SCRIM, SOURCES, waitForHydration, type PaletteName } from "./support/modes";
+import { APPEARANCE_CONTROL, APPEARANCE_POPUP, appearanceControl, CSS_VARIABLE, PALETTE_NAMES, parkPointer, resetFocus, SCRIM, SOURCES, storeMode, waitForHydration, type PaletteName } from "./support/modes";
 import { decodePng, pixelAt, type Image, type RGB } from "./support/png";
 import { RESPONSIVE, SKIP_LINK, SOURCE_ANGLE, SOURCE_REFERENCE, STACKS, type Expectation, type Role } from "./support/source-reference";
 import { reflowLayout } from "./support/spacing";
@@ -314,6 +314,9 @@ test("[S-PALETTE] the reviewed successor palette sources and their mapped consum
   const mode = modeOf(testInfo);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // OS005 r5 (E9, Codex 1c2bb62b): the OS-following check below needs the stored System choice, not the project's Light seed
+  // or the unset Dark default.
+  await storeMode(page, "system");
   await page.goto("/");
   await waitForHydration(page);
   await page.mouse.move(0, 0);
