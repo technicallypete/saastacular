@@ -1915,8 +1915,7 @@ test("[S-DRAWER] 390: Open navigation opens the drawer with the same Workspace r
   const drawer = page.getByTestId("workspace-drawer");
   await expect(drawer).toBeHidden();
   for (const dismiss of ["close", "escape"] as const) {
-    await toggle.click();
-    await expect(drawer, dismiss).toBeVisible();
+    await shellOpen(toggle, drawer, dismiss);
     await expect(page.getByRole("dialog", { name: `${SHELL_GROUP_NAME} navigation` }), `${dismiss}: the drawer is the named dialog`).toBeVisible();
     await expectSelectedRail(drawer.getByTestId("workspace-drawer-body"), `drawer (${dismiss})`);
     const close = drawer.getByTestId("workspace-drawer-close");
@@ -1929,4 +1928,267 @@ test("[S-DRAWER] 390: Open navigation opens the drawer with the same Workspace r
     await expect(toggle, `${dismiss}: focus returns to the toggle`).toBeFocused();
   }
   expect(new URL(page.url()).pathname, "opening and closing navigates nowhere").toBe(`/groups/${SHELL_GROUP}`);
+});
+
+// Opens target through trigger, tolerating a click that lands before hydration (retried only while target is hidden).
+async function shellOpen(trigger: ShellLocator, target: ShellLocator, label: string) {
+  await expect(async () => {
+    if (!(await target.isVisible())) await trigger.click();
+    await expect(target, label).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+}
+
+// Types into a client field, tolerating input that lands before hydration (refilled until shown appears).
+async function shellType(input: ShellLocator, text: string, shown: ShellLocator) {
+  await expect(async () => {
+    await input.fill("");
+    await input.fill(text);
+    await expect(shown).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+}
+
+// Every non-GET request the page sends from now on (the shell cases below only read).
+function shellWrites(page: Page): string[] {
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET" && r.method() !== "HEAD") writes.push(`${r.method()} ${r.url()}`);
+  });
+  return writes;
+}
+
+// The open launcher card for the selected Research Workspace: the permitted Workspaces (no counts) with Research the one
+// current row, Create Workspace (the existing /groups/new), then the profile part.
+async function expectLauncherList(popup: ShellLocator, label: string) {
+  const list = popup.getByTestId("launcher-workspaces");
+  await expect(list, label).toBeVisible();
+  const current = list.locator('a[aria-current="true"]');
+  await expect(current, `${label}: one current Workspace`).toHaveCount(1);
+  await expect(current, label).toHaveAttribute("href", `/groups/${SHELL_GROUP}`);
+  await expect(current, label).toHaveText(SHELL_GROUP_NAME);
+  const links = list.getByRole("link");
+  for (const href of await links.evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""))) expect(href, `${label}: a Workspace link`).toMatch(/^\/groups\/[0-9a-f-]{36}$/);
+  for (const text of await links.allInnerTexts()) expect(text, `${label}: picker row without a count`).not.toMatch(/^\s*\d+\s*$/);
+  await expect(popup.getByTestId("launcher-workspaces-empty"), label).toHaveCount(0);
+  await expect(popup.getByTestId("launcher-workspaces-unavailable"), label).toHaveCount(0);
+  const create = popup.getByTestId("launcher-create-workspace");
+  await expect(create, label).toHaveAttribute("href", "/groups/new");
+  await expect(create, label).toHaveText("Create Workspace");
+  await expect(popup.getByTestId("profile-menu"), `${label}: the profile part`).toHaveCount(1);
+}
+
+test("[E-WSH-LAUNCHER] 1440 and 390: the launcher names the Workspace and lists the permitted Workspaces with Research current and Create Workspace; Escape closes it with focus return; in the drawer Escape closes only the picker", async ({ page }) => {
+  await shellAt(page, BOB, `/groups/${SHELL_GROUP}`, SHELL_DESKTOP);
+  const writes = shellWrites(page);
+  const rail = page.getByTestId("workspace-rail");
+  const launcher = rail.getByTestId("workspace-launcher");
+  await expect(launcher.getByTestId("workspace-launcher-title")).toHaveText(SHELL_GROUP_NAME);
+  await expect(launcher).toHaveAccessibleName(new RegExp(`^${SHELL_GROUP_NAME}, .+ · .+: Workspaces and profile$`));
+  const popup = page.getByTestId("workspace-launcher-popup");
+  await expect(popup).toBeHidden();
+  await shellOpen(launcher, popup, "desktop launcher");
+  await expectLauncherList(popup, "desktop");
+  await shellNoSidewaysScroll(page, rail, "desktop rail, picker open");
+  await page.keyboard.press("Escape");
+  await expect(popup).toBeHidden();
+  await expect(launcher, "focus returns to the launcher").toBeFocused();
+  await shellNoSidewaysScroll(page, rail, "desktop rail, picker closed");
+
+  await page.setViewportSize(SHELL_PHONE);
+  const toggle = page.getByTestId("workspace-drawer-toggle");
+  const drawer = page.getByTestId("workspace-drawer");
+  await shellOpen(toggle, drawer, "phone drawer");
+  const drawerLauncher = drawer.getByTestId("workspace-launcher");
+  await expect(drawerLauncher.getByTestId("workspace-launcher-title")).toHaveText(SHELL_GROUP_NAME);
+  const drawerPopup = page.locator('[data-testid="workspace-launcher-popup"]:visible');
+  await shellOpen(drawerLauncher, drawerPopup, "drawer launcher");
+  await expectLauncherList(drawerPopup, "drawer");
+  // Polled: the kit positioner places the card a frame after it opens.
+  await expect
+    .poll(async () => {
+      const b = await drawerPopup.boundingBox();
+      return b !== null && b.x >= 0 && b.x + b.width <= SHELL_PHONE.width + 0.5;
+    }, { message: "the picker card stays inside the 390 viewport" })
+    .toBe(true);
+  await shellNoSidewaysScroll(page, drawer, "drawer, picker open");
+  await page.keyboard.press("Escape");
+  await expect(drawerPopup).toHaveCount(0);
+  await expect(drawer, "Escape closes only the picker").toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  expect(writes, "opening the launcher sends no non-GET request").toEqual([]);
+});
+
+test("[E-WSH-3] 1440: the profile part is one Settings row (Settings link, Appearance control beside it), the native current-session Sign out form with CSRF, and Sign-out options with both existing POST routes; opening them sends nothing", async ({ page }) => {
+  await shellAt(page, BOB, `/groups/${SHELL_GROUP}`, SHELL_DESKTOP);
+  const writes = shellWrites(page);
+  const launcher = page.getByTestId("workspace-rail").getByTestId("workspace-launcher");
+  const popup = page.getByTestId("workspace-launcher-popup");
+  await shellOpen(launcher, popup, "launcher");
+  const menu = popup.getByTestId("profile-menu");
+  const row = menu.getByTestId("profile-settings-row");
+  // The Settings hub link carrying the resolved current Workspace as its closed identity hint.
+  const settings = row.getByTestId("profile-settings");
+  await expect(settings).toHaveAccessibleName("Settings");
+  await expect(settings).toHaveAttribute("href", new RegExp(`^/settings\\?(.*&)?workspace=${SHELL_GROUP}(&|$)`));
+  await expect(settings.locator("button, [role=combobox]"), "no control inside the Settings link").toHaveCount(0);
+  const appearance = row.getByLabel("Appearance", { exact: true });
+  await expect(appearance).toHaveCount(1);
+  expect(await appearance.evaluate((el) => el.closest("a") === null), "the Appearance control is a sibling of the link").toBe(true);
+  const [linkBox, controlBox] = [await settings.boundingBox(), await appearance.boundingBox()];
+  expect(linkBox !== null && controlBox !== null && controlBox.x >= linkBox.x + linkBox.width - 0.5, "Appearance at the row's right edge, after the link").toBe(true);
+
+  // Sign out: the existing native current-session POST /auth/logout with this render's CSRF token; not submitted here.
+  const form = menu.getByTestId("profile-sign-out");
+  await expect(form).toHaveCount(1);
+  await expect(form).toHaveAttribute("method", "post");
+  await expect(form).toHaveAttribute("action", "/auth/logout");
+  expect(await form.evaluate((f) => f.parentElement?.closest("form") ?? null), "no nested form").toBeNull();
+  const csrf = await form.locator('input[type="hidden"][name="csrf_token"]').inputValue();
+  expect(csrf).toMatch(SECRET);
+  observe(csrf);
+  await expect(form.getByRole("button", { name: "Sign out", exact: true })).toHaveCount(1);
+  await expect(page.locator('a[href^="/auth/logout"]'), "no GET sign-out link").toHaveCount(0);
+  await expect(page.locator('form[action="/auth/logout-all"]'), "no every-session form until the options open").toHaveCount(0);
+
+  // Sign-out options: the icon button opens a nested popup (no request) with one native form per existing route.
+  const options = menu.getByRole("button", { name: "Sign-out options", exact: true });
+  await expect(options).toHaveAttribute("data-testid", "profile-sign-out-options");
+  const optionsPopup = page.getByTestId("profile-sign-out-popup");
+  await shellOpen(options, optionsPopup, "sign-out options");
+  await expect(optionsPopup.locator("form")).toHaveCount(2);
+  for (const [key, action, label, caption] of [
+    ["this", "/auth/logout", "Sign out", "End this session in this browser."],
+    ["everywhere", "/auth/logout-all", "Sign out everywhere", "End all your sessions on every device."],
+  ] as const) {
+    const choice = optionsPopup.getByTestId(`profile-sign-out-${key}`);
+    await expect(choice, key).toHaveAttribute("method", "post");
+    await expect(choice, key).toHaveAttribute("action", action);
+    await expect(choice.locator('input[type="hidden"][name="csrf_token"]'), key).toHaveValue(csrf);
+    const button = choice.getByRole("button", { name: label, exact: true });
+    await expect(button, key).toHaveCount(1);
+    await expect(button, key).toHaveAccessibleDescription(caption);
+  }
+  await page.keyboard.press("Escape");
+  await expect(optionsPopup).toBeHidden();
+  await expect(popup, "the launcher stays open after the options popup closes").toBeVisible();
+  await expect(options).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(popup).toBeHidden();
+  await expect(launcher).toBeFocused();
+  expect(writes, "opening the profile menu sends no non-GET request").toEqual([]);
+});
+
+test("[S-WSH-REFLOW] 1440 and 390: one banner by width (rail or phone header), one main, no horizontal overflow; the unleveled phone page bar holds only the Menu toggle and the Workspace title, no Back", async ({ page }) => {
+  await shellAt(page, BOB, `/groups/${SHELL_GROUP}`, SHELL_DESKTOP);
+  for (const [path, state, title] of [
+    [`/groups/${SHELL_GROUP}`, "selected", SHELL_GROUP_NAME],
+    ["/groups", "none", "No Workspace"],
+  ] as const) {
+    for (const viewport of [SHELL_DESKTOP, SHELL_PHONE]) {
+      const label = `${path} at ${viewport.width}`;
+      await page.setViewportSize(viewport);
+      const r = await page.goto(path);
+      expect(r?.status(), `setup: ${label} answers`).toBe(200);
+      await expect(page.locator(shellIn(state)), label).toHaveCount(1);
+      await expect(page.getByRole("main"), label).toHaveCount(1);
+      await expect(page.getByRole("banner"), `${label}: one banner`).toHaveCount(1);
+      await expect(page.getByTestId("platform-attribution"), label).toBeVisible();
+      const rail = page.getByTestId("workspace-rail");
+      const header = page.getByTestId("workspace-header");
+      if (viewport === SHELL_DESKTOP) {
+        await expect(page.getByRole("banner"), label).toHaveAttribute("data-testid", "workspace-rail");
+        await expect(rail, label).toBeVisible();
+        await expect(header, label).toBeHidden();
+        await expect(rail.getByTestId("workspace-launcher-title"), label).toHaveText(title);
+        if (state === "none") {
+          const none = rail.getByTestId("workspace-none");
+          await expect(none, label).toBeVisible();
+          await expect(none.getByTestId("rail-create-workspace"), label).toHaveAttribute("href", "/groups/new");
+          for (const id of ["workspace-name", "workspace-destinations", "shell-search"]) await expect(rail.getByTestId(id), `${label}: no ${id}`).toHaveCount(0);
+        }
+        await shellNoSidewaysScroll(page, rail, label);
+      } else {
+        await expect(page.getByRole("banner"), label).toHaveAttribute("data-testid", "workspace-header");
+        await expect(rail, label).toBeHidden();
+        await expect(header, label).toBeVisible();
+        await expect(header.getByTestId("workspace-header-title"), label).toHaveText(title);
+        await expect(header.getByRole("button"), `${label}: the Menu toggle is the header's one button`).toHaveCount(1);
+        await expect(header.getByRole("button", { name: "Open navigation", exact: true }), label).toBeVisible();
+        expect(await header.getAttribute("data-page-header"), `${label}: no leveled page bar`).toBeNull();
+        await expect(page.getByTestId("workspace-dedicated-back"), `${label}: no Back`).toHaveCount(0);
+        await expect(page.getByTestId("workspace-page-head"), label).toHaveCount(0);
+        await shellNoHorizontalScroll(page, label);
+      }
+    }
+  }
+  // The retained skip link is the first stop at the phone width.
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to main content" })).toBeFocused();
+});
+
+test("[E-WSH-SEARCH] 1440 and 390: Search this Workspace filters only the shell's authorized targets in this browser; keyboard, empty state and clear; nothing is submitted", async ({ page }) => {
+  await shellAt(page, BOB, `/groups/${SHELL_GROUP}`, SHELL_DESKTOP);
+  const writes = shellWrites(page);
+  const search = page.getByTestId("workspace-rail").getByTestId("shell-search");
+  const input = search.getByRole("searchbox", { name: "Search this Workspace", exact: true });
+  await expect(input).toHaveAttribute("data-testid", "shell-search-input");
+  await expect(input).toHaveAttribute("placeholder", "Search this Workspace");
+  await expect(search.getByTestId("shell-search-limitation")).toHaveText("Content search is not available yet.");
+  expect(await input.evaluate((el) => el.closest("form") === null && !el.hasAttribute("name")), "the field has no name and sits in no form").toBe(true);
+  // Desktop: a typed query opens the drawn results view beside the rail.
+  const view = page.getByTestId("shell-search-view");
+  const results = view.getByTestId("shell-search-result");
+  await expect(view, "no results view until something is typed").toHaveCount(0);
+  await shellType(input, "Home", view);
+  const home = view.locator('[data-testid="shell-search-result"][data-search-section="destination"]');
+  await expect(home).toHaveCount(1);
+  await expect(home).toContainText("Home");
+  await expect(home).toHaveAttribute("href", `/groups/${SHELL_GROUP}`);
+  for (const href of await results.evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""))) expect(href, "an app path, never foreign").toMatch(/^\/(?!\/)/);
+  await expect(search.getByTestId("shell-search-status")).toHaveText(/^\d+ match(es)?$/);
+  // Keyboard: ArrowDown into the list, ArrowUp back to the field, Escape in the list to the field, Escape in the field clears.
+  await input.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(results.first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(input).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(results.first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("Home");
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveValue("");
+  await expect(view).toHaveCount(0);
+  // No match: the empty state; Enter is never a submission or a navigation.
+  await page.keyboard.type("zzzqx");
+  await expect(view.getByTestId("shell-search-empty")).toHaveText("No page, Workspace or setting matches.");
+  await page.keyboard.press("Enter");
+  expect(new URL(page.url()).pathname, "Enter with no match stays put").toBe(`/groups/${SHELL_GROUP}`);
+  expect(new URL(page.url()).search, "the query enters no URL").toBe("");
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveValue("");
+
+  // 390: the drawer's field lists the results inline, with the drawn Esc control that clears.
+  await page.setViewportSize(SHELL_PHONE);
+  const toggle = page.getByTestId("workspace-drawer-toggle");
+  const drawer = page.getByTestId("workspace-drawer");
+  await shellOpen(toggle, drawer, "phone drawer");
+  const drawerInput = drawer.getByTestId("shell-search-input");
+  await expect(drawerInput).toHaveAccessibleName("Search this Workspace");
+  await drawerInput.fill("Home");
+  const drawerHome = drawer.locator('[data-testid="shell-search-result"][data-search-section="destination"]');
+  await expect(drawerHome).toHaveCount(1);
+  await expect(drawerHome).toHaveAttribute("href", `/groups/${SHELL_GROUP}`);
+  await expect(page.getByTestId("shell-search-view"), "no desktop results view at 390").toHaveCount(0);
+  const clear = drawer.getByRole("button", { name: "Clear search", exact: true });
+  await expect(clear).toBeVisible();
+  await shellNoSidewaysScroll(page, drawer, "drawer with results");
+  await clear.click();
+  await expect(drawerInput).toHaveValue("");
+  await expect(drawerInput).toBeFocused();
+  await expect(drawer.getByTestId("shell-search-result")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  expect(writes, "searching sends no non-GET request").toEqual([]);
 });
