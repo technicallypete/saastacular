@@ -78,8 +78,8 @@ const NAV = [
 const READ_ONLY_NAV = [{ href: "#new-profile", label: "Workspace onboarding" }] as const;
 // OS005: a completed Group's manager view renders only its #business-profile section.
 const COMPLETE_NAV = [{ href: "#business-profile", label: "Business Profile" }] as const;
-// OS005: the first use's two choices, existing profiles first: native in-page links to the two native forms (both
-// sections stay shown, so each form keeps its native keyboard and submit behavior). These links keep the same targets.
+// OS005: the first use's two choices, existing profiles first: native in-page links to the two native forms' sections
+// (one shown at a time, below; each form keeps its native keyboard and submit behavior). These links keep the same targets.
 const CHOICE_NAV = "Business Profile choice";
 const CHOICES = [
   { href: "#existing-profile", label: "Choose existing" },
@@ -110,6 +110,8 @@ const PANELS = {
 } as const;
 // The outlined pill of the secondary actions (Skip, Cancel), as the Create Workspace wizard's.
 const PILL = "h-10 rounded-full px-[18px] text-sm font-medium";
+// The first use's action row, as the Create Workspace wizard's: the primary action, then the outlined Skip beside it.
+const ACTIONS = "flex flex-wrap items-center gap-3";
 
 // OS005 L5b (source G121 MR 2): the shared 720px Settings-page column at the shell gutter and 24px top offset in the
 // Workspace frame; the legacy frame keeps its previous column. Parts sit 18px apart.
@@ -462,11 +464,17 @@ export default async function GroupOnboarding({ params, searchParams }: { params
   const refusal = fieldError(param(query.error));
 
   // OS005 polish (Beginify E-Onboard parity): the title, lead and notices, then the segmented choice and its two panels
-  // (one shown at a time); Skip is the outlined pill, still a plain GET link to the Workspace (nothing is attached).
+  // (one shown at a time). Each panel's action row ends with Skip, the outlined pill beside its primary action (or alone
+  // when the existing panel has no form), still a plain GET link to the Workspace (nothing is attached).
   const panels = profiles.length > 0 && refusal === undefined ? PANELS.existing : PANELS.new;
   const existingSection = panels === PANELS.existing ? panels.shownSection : panels.hiddenSection;
   const newSection = panels === PANELS.new ? panels.shownSection : panels.hiddenSection;
   const itemTone: Record<string, string> = { "#existing-profile": panels.existingItem, "#new-profile": panels.newItem };
+  const skip = (
+    <ButtonLink href={`/groups/${group.id}`} variant="outline" className={PILL} data-testid="onboarding-skip">
+      Skip
+    </ButtonLink>
+  );
   return view(
     <div className={`group/ob ${column}`}>
       {settingsReturn}
@@ -495,7 +503,12 @@ export default async function GroupOnboarding({ params, searchParams }: { params
           Select an existing Business Profile
         </h2>
         {profiles.length === 0 ? (
-          <StatusMessage message={first && next === null ? "No Business Profile you can attach. Create a new one above." : "There are no selectable Business Profiles on this page."} />
+          <>
+            <StatusMessage message={first && next === null ? "No Business Profile you can attach. Create a new one above." : "There are no selectable Business Profiles on this page."} />
+            <div className={ACTIONS} data-testid="onboarding-actions">
+              {skip}
+            </div>
+          </>
         ) : (
           <form method="post" action={action} className="grid min-w-0 gap-8" data-testid="profile-existing-form">
             <input type="hidden" name="csrf_token" value={r.csrfToken} />
@@ -519,8 +532,9 @@ export default async function GroupOnboarding({ params, searchParams }: { params
                 </FieldSet>
               </CardContent>
             </Card>
-            <div>
+            <div className={ACTIONS} data-testid="onboarding-actions">
               <PendingSubmit label="Attach selected" pendingLabel="Attaching the Business Profile…" />
+              {skip}
             </div>
           </form>
         )}
@@ -534,16 +548,12 @@ export default async function GroupOnboarding({ params, searchParams }: { params
           <input type="hidden" name="csrf_token" value={r.csrfToken} />
           <input type="hidden" name="mode" value="new" />
           <ProfileFields error={refusal} />
-          <div>
+          <div className={ACTIONS} data-testid="onboarding-actions">
             <PendingSubmit label="Create and attach" pendingLabel="Creating the Business Profile…" />
+            {skip}
           </div>
         </form>
       </section>
-      <div data-testid="onboarding-skip">
-        <ButtonLink href={`/groups/${group.id}`} variant="outline" className={PILL}>
-          Skip
-        </ButtonLink>
-      </div>
     </div>,
   );
 }

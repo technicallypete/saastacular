@@ -402,9 +402,16 @@ test("[E-ONB-2] a Group owner resumes an incomplete Group and selects an existin
   await expect(page.getByTestId("onboarding-choice").getByRole("link", { name: "Create new" })).toHaveAttribute("href", "#new-profile");
   await expect(existing.getByTestId("profile-rows").getByRole("radio", { name: /Research Labs/ })).toHaveCount(1);
   await expect(page.getByTestId("onboarding-settings-back")).toHaveCount(0);
-  // Skip is a plain link to the Workspace page: following it attaches nothing and the Workspace stays incomplete.
-  await expect(page.getByTestId("onboarding-skip").getByRole("link", { name: "Skip" })).toHaveAttribute("href", `/groups/${id}`);
-  await page.getByTestId("onboarding-skip").getByRole("link", { name: "Skip" }).click();
+  // Skip is a plain link to the Workspace page, the outlined pill beside the shown panel's primary action (OS005 polish):
+  // following it attaches nothing and the Workspace stays incomplete.
+  const existingActions = existing.getByTestId("onboarding-actions");
+  await expect(existingActions.getByRole("button", { name: "Attach selected" })).toBeVisible();
+  await expect(existingActions.getByRole("link", { name: "Skip" })).toBeVisible();
+  const shownSkip = page.getByTestId("onboarding-skip").filter({ visible: true });
+  await expect(shownSkip).toHaveCount(1);
+  await expect(shownSkip).toHaveText("Skip");
+  await expect(shownSkip).toHaveAttribute("href", `/groups/${id}`);
+  await shownSkip.click();
   await page.waitForURL((u) => u.pathname === `/groups/${id}` && u.search === "");
   await expect(page.getByTestId("group-state")).toHaveText("Incomplete");
   // Opened with a Settings carrier for this Workspace, the confirmed first use shows the Settings Back and keeps the
@@ -767,11 +774,12 @@ test("[E-ONB-5] keyboard-only Group creation and onboarding; axe at 1280 and 320
   await audit(page, "onboarding field error");
   // OS005 (Plan r4 §4.5; OS005 polish): the first use's two choices are native links, each showing its native form's
   // panel by keyboard, one panel at a time. With the create refusal shown, Create new is the default panel. In DOM order
-  // the choice comes first, then the existing panel, then the create panel, then Skip; a hidden panel takes no focus.
+  // the choice comes first, then the existing panel, then the create panel; each panel's action row ends with its own
+  // Skip beside the primary action, and a hidden panel (its Skip included) takes no focus.
   // frank has a selectable profile here (Keyboard Co, attached above), so the existing panel holds its form.
   const choice = page.getByTestId("onboarding-choice");
   const existingForm = page.getByTestId("profile-existing-form");
-  const skip = page.getByTestId("onboarding-skip").getByRole("link", { name: "Skip" });
+  const skip = page.getByTestId("onboarding-skip").filter({ visible: true });
   await expect(existingForm).toHaveCount(1);
   await expect(newProfileForm(page)).toBeVisible();
   await expect(existingForm).toBeHidden();
@@ -781,7 +789,7 @@ test("[E-ONB-5] keyboard-only Group creation and onboarding; axe at 1280 and 320
   await expect(existingForm).toBeVisible();
   await expect(newProfileForm(page)).toBeHidden();
   await tabTo(page, existingForm.getByRole("button", { name: "Attach selected" }), "Attach selected");
-  await tabTo(page, skip, "Skip after the existing panel");
+  await tabTo(page, skip, "Skip beside Attach selected");
   await tabTo(page, choice.getByRole("link", { name: "Create new" }), "Create new");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#new-profile$/);
@@ -789,7 +797,7 @@ test("[E-ONB-5] keyboard-only Group creation and onboarding; axe at 1280 and 320
   await expect(existingForm).toBeHidden();
   await tabTo(page, newProfileForm(page).getByRole("textbox", { name: "Display name" }), "Display name");
   await tabTo(page, newProfileForm(page).getByRole("button", { name: "Create and attach" }), "Create and attach");
-  await tabTo(page, skip, "Skip after the create panel");
+  await tabTo(page, skip, "Skip beside Create and attach");
 });
 
 test("[E-ONB-6] a double submit creates one Group; the second answer is the inline authorized conflict", async ({ page, context, browser }, testInfo) => {

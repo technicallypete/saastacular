@@ -63,7 +63,12 @@ describe("OS005 polish: Business Profile onboarding", () => {
     assert.match(firstUse, /<section id="existing-profile" aria-labelledby="existing-profile-title" className=\{existingSection\}>/);
     assert.match(firstUse, /<section id="new-profile" aria-labelledby="new-profile-title" className=\{newSection\}>/);
   });
-  it("draws Skip as the outlined pill, still a plain link to the Workspace", () => {
-    assert.match(firstUse, /<div data-testid="onboarding-skip">\s*<ButtonLink href=\{`\/groups\/\$\{group\.id\}`\} variant="outline" className=\{PILL\}>\s*Skip\s*<\/ButtonLink>/);
+  it("draws Skip as the outlined pill beside each panel's primary action, still a plain link to the Workspace", () => {
+    assert.match(firstUse, /const skip = \(\s*<ButtonLink href=\{`\/groups\/\$\{group\.id\}`\} variant="outline" className=\{PILL\} data-testid="onboarding-skip">\s*Skip\s*<\/ButtonLink>/);
+    assert.match(firstUse, /<div className=\{ACTIONS\} data-testid="onboarding-actions">\s*<PendingSubmit label="Attach selected"[^>]*\/>\s*\{skip\}\s*<\/div>/);
+    assert.match(firstUse, /<div className=\{ACTIONS\} data-testid="onboarding-actions">\s*<PendingSubmit label="Create and attach"[^>]*\/>\s*\{skip\}\s*<\/div>/);
+    // The existing panel without a form still offers Skip; no singleton Skip row follows the panels.
+    assert.match(firstUse, /<div className=\{ACTIONS\} data-testid="onboarding-actions">\s*\{skip\}\s*<\/div>/);
+    assert.doesNotMatch(firstUse, /<div data-testid="onboarding-skip">/);
   });
 });
