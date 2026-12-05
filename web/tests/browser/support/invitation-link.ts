@@ -44,6 +44,10 @@ const COPY_FAILED = "The link could not be copied automatically. Use Show link t
 export async function issuedAddressLink(page: Page): Promise<IssuedAddressLink> {
   await expect(page.getByRole("heading", { name: "Invitation created" })).toBeVisible();
   const created = page.getByTestId("invitation-created");
+  // OS005 r5 (Plan §5.6 J5): without script the native POST is answered by the direct no-store "Invitation created" page,
+  // which has no Created view and prints the link once in its main text (the scripted view's heading and section render
+  // together, so the count is settled once the heading shows).
+  if ((await created.count()) === 0) return directAddressLink(page);
   await page.evaluate(() => {
     const refuse = () => Promise.reject(new DOMException("The clipboard write was refused.", "NotAllowedError"));
     if (navigator.clipboard) Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: refuse });
@@ -59,6 +63,19 @@ export async function issuedAddressLink(page: Page): Promise<IssuedAddressLink> 
   expect(SECRET.test(token), "the invitation secret's shape").toBe(true);
   observe(token);
   expect((await created.getByTestId("invitation-link-masked").innerText()).includes(token), "the masked link does not show the token").toBe(false);
+  expect((await page.title()).includes(token), "the token is not in the title").toBe(false);
+  expect(new URL(page.url()).hash).toBe("");
+  return { id, link, token };
+}
+
+// The direct page's path of issuedAddressLink: the same Boolean and pattern checks on the one printed link.
+async function directAddressLink(page: Page): Promise<IssuedAddressLink> {
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invitation created");
+  const m = ADDRESS_LINK.exec(await page.locator("main").innerText());
+  expect(m !== null, "the one-time address invitation link on the direct page").toBe(true);
+  const [link, id, token] = m as RegExpExecArray;
+  expect(SECRET.test(token), "the invitation secret's shape").toBe(true);
+  observe(token);
   expect((await page.title()).includes(token), "the token is not in the title").toBe(false);
   expect(new URL(page.url()).hash).toBe("");
   return { id, link, token };

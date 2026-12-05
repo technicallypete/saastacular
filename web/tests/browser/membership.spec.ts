@@ -1273,3 +1273,118 @@ test("[S-NAV] membership pages: Primary links reach their sections and the Membe
   await page.waitForURL((u) => u.pathname === "/organization/members");
   await expect(page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link", { name: "Members" })).toHaveAttribute("aria-current", "page");
 });
+
+// --- OS005 r5 (Plan §5.6 N7 J2-J6): the hydrated invite submission on the Group Invite page ----------------------------
+// Each case acts on a Group the test creates and bob (a plain Organization member) owns, so the Invite page offers the
+// address form only (OS009). Every check on the one-time link or its token is a Boolean or a pattern match and the token
+// is registered with the report sanitizer (issuedAddressLink). Answers that log a console error in the browser (J4's
+// aborted request and 503, J6's refusals) are made on an extra page of bob's, outside S-ERRORS (the default page's check
+// covers every page the user sees succeed).
+
+const actionOf = (groupId: string) => `${membersOf(groupId)}/action`;
+// A full one-time address link (its id and fragment token).
+const FULL_LINK = /\/join\/invitations\/[0-9a-f-]{36}#[A-Za-z0-9_-]{43}/;
+// no-store as one Cache-Control directive.
+const NO_STORE = /(?:^|,)\s*no-store\s*(?:,|$)/;
+const pendingInvitations = (page: Page) => page.getByTestId("invitation-row").filter({ hasText: "Pending" });
+
+// The next POST to this Group's members action route (the scripted request or the native form navigation).
+const actionPost = (page: Page, groupId: string) => page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === actionOf(groupId));
+
+// A context of the same signed-in user with script disabled: its forms post natively.
+async function openNoScript(browser: Browser, testInfo: TestInfo, from: BrowserContext): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({
+    baseURL: ORIGIN_A,
+    colorScheme: testInfo.project.use.colorScheme,
+    viewport: testInfo.project.use.viewport,
+    javaScriptEnabled: false,
+    storageState: await from.storageState(),
+  });
+  track(context);
+  tracking.contexts.push(context);
+  return { context, page: await context.newPage() };
+}
+
+// The Group's address form on its Invite page, filled with an address (the role keeps its default, Member), not submitted.
+async function addressForm(page: Page, groupId: string, address: string): Promise<Locator> {
+  await openInvite(page, membersOf(groupId));
+  const form = page.getByTestId("invitation-address-form");
+  await form.getByLabel("Email address", { exact: true }).fill(address);
+  return form;
+}
+
+test("[E-MEM-J2] the scripted invite's JSON answer and the direct no-script invitation page are both Cache-Control no-store", async ({ page, browser }, testInfo) => {
+  await signIn(page, BOB);
+  const groupId = await createOwnGroup(page, `No store ${suffix(testInfo)}`);
+  const address = `nostore-${suffix(testInfo)}@identity.test`;
+  const second = `nostore-native-${suffix(testInfo)}@identity.test`;
+  observe(address);
+  observe(second);
+  // With script: one same-origin POST asking for JSON, answered by the closed created object, no-store, no Location.
+  const form = await addressForm(page, groupId, address);
+  const answered = actionPost(page, groupId);
+  await form.getByRole("button", { name: "Create invitation" }).click();
+  const json = await answered;
+  expect(json.status(), "the JSON answer's status").toBe(200);
+  expect(json.request().isNavigationRequest(), "the scripted submission is no navigation").toBe(false);
+  expect(json.request().headers()["accept"], "the scripted submission asks for JSON").toBe("application/json");
+  expect(json.headers()["content-type"] ?? "", "the answer is JSON").toMatch(/^application\/json/);
+  expect(json.headers()["cache-control"] ?? "", "the JSON answer is no-store").toMatch(NO_STORE);
+  expect(json.headers()["location"], "the JSON answer has no Location").toBeUndefined();
+  expect(Object.keys((await json.json()) as object).sort(), "the closed created object").toEqual(["expires_at", "link", "outcome"]);
+  await issuedAddressLink(page);
+  // Without script: the same form posts natively and the direct "Invitation created" page answers, no-store too.
+  const bare = await openNoScript(browser, testInfo, page.context());
+  const nativeForm = await addressForm(bare.page, groupId, second);
+  const directAnswered = actionPost(bare.page, groupId);
+  await nativeForm.getByRole("button", { name: "Create invitation" }).click();
+  const direct = await directAnswered;
+  expect(direct.status(), "the direct page's status").toBe(200);
+  expect(direct.request().isNavigationRequest(), "the native submission is a navigation").toBe(true);
+  expect(direct.request().headers()["accept"] === "application/json", "the native submission does not ask for JSON").toBe(false);
+  expect(direct.headers()["content-type"] ?? "", "the direct page is HTML").toMatch(/^text\/html/);
+  expect(direct.headers()["cache-control"] ?? "", "the direct page is no-store").toMatch(NO_STORE);
+  await issuedAddressLink(bare.page);
+  await page.goto(membersOf(groupId));
+  await expect(pendingInvitations(page), "both invitations are pending").toHaveCount(2);
+});
+
+test("[E-MEM-J4] an aborted and a 503 invite answer show Outcome unknown and no link, and the action route is hit exactly once each", async ({ page, browser }, testInfo) => {
+  await signIn(page, BOB);
+  const groupId = await createOwnGroup(page, `Unknown ${suffix(testInfo)}`);
+  const bob = await open(browser, testInfo);
+  await signIn(bob.page, BOB);
+  const isAction = (u: URL) => u.pathname === actionOf(groupId);
+  for (const answer of ["aborted", "503"] as const) {
+    const address = `unknown-${answer}-${suffix(testInfo)}@identity.test`;
+    observe(address);
+    let posts = 0;
+    const handler = async (route: Route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      posts += 1;
+      if (answer === "aborted") return route.abort("failed");
+      return route.fulfill({ status: 503, contentType: "application/json", headers: { "cache-control": "no-store" }, body: JSON.stringify({ outcome: "unknown" }) });
+    };
+    await bob.page.route(isAction, handler);
+    const form = await addressForm(bob.page, groupId, address);
+    await form.getByRole("button", { name: "Create invitation" }).click();
+    const unknown = bob.page.getByTestId("invitation-unknown");
+    await expect(unknown, answer).toBeVisible();
+    await expect(unknown.getByRole("heading", { level: 1 }), answer).toHaveText("Outcome unknown");
+    await expect(unknown.getByRole("alert"), answer).toContainText("The invitation may have been created.");
+    for (const id of ["invitation-created", "invitation-link-masked", "invitation-link-manual", "invite-view"]) {
+      await expect(bob.page.getByTestId(id), `${answer}: no ${id}`).toHaveCount(0);
+    }
+    expect(FULL_LINK.test(await bob.page.content()), `${answer}: no link in the page`).toBe(false);
+    expect(posts, `${answer}: one POST`).toBe(1);
+    // "Check pending invitations" returns to the members page; the unknown outcome is never retried on the way.
+    await unknown.getByRole("button", { name: "Check pending invitations" }).click();
+    await bob.page.waitForURL((u) => u.pathname === membersOf(groupId));
+    await expect(bob.page.getByTestId("invitation-unknown")).toHaveCount(0);
+    expect(posts, `${answer}: still exactly one POST`).toBe(1);
+    await bob.page.unroute(isAction, handler);
+  }
+  // Neither request reached web, so nothing was created.
+  await page.goto(membersOf(groupId));
+  await expect(pendingInvitations(page), "no invitation was created").toHaveCount(0);
+});
