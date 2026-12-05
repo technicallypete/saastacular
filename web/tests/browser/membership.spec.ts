@@ -1684,7 +1684,22 @@ test("[E-MEM-N5d] an ordinary member reads the read-only roster, and the rail an
   ] as const) {
     const sized = await openSized(browser, testInfo, page.context(), viewport);
     await sized.goto(membersOf(RESEARCH));
-    if (name === "phone drawer") await sized.getByTestId("workspace-drawer-toggle").click();
+    if (name === "phone drawer") {
+      // OS005 F2: at 390 Members draws ONE header, the shared Settings-level page bar with its one Back to the Settings
+      // Members section, and no Menu bar in addition; the phone drawer is reached from Workspace Home, whose shared
+      // shell header carries the Menu trigger.
+      const headers = sized.locator('[data-testid="workspace-header"]:visible');
+      await expect(headers, "Members at 390: one visible header").toHaveCount(1);
+      await expect(headers, "Members at 390: the Settings-level bar").toHaveAttribute("data-page-header", "settings");
+      await expect(headers.getByRole("link", { name: "Back to Settings", exact: true }), "Members at 390: the one Back").toHaveAttribute(
+        "href",
+        `/settings?workspace=${RESEARCH}&section=workspace-members`,
+      );
+      await expect(sized.getByTestId("workspace-drawer-toggle"), "Members at 390: no Menu bar in addition").toHaveCount(0);
+      await expect(sized.getByRole("main").getByTestId("roster-directory"), "Members at 390: the read-only roster").toBeVisible();
+      await sized.goto(`/groups/${RESEARCH}`);
+      await sized.getByTestId("workspace-drawer-toggle").click();
+    }
     const nav = sized.getByTestId(name === "phone drawer" ? "workspace-drawer-body" : "workspace-rail-body");
     await expect(nav, name).toBeVisible();
     await expect(nav.locator("[data-destination]"), `${name}: one destination`).toHaveCount(1);

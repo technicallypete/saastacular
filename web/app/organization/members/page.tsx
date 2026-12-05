@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
+import type { WorkspacePageHead } from "@/components/layout/workspace-shell";
 import { MEMBERS_SUBTITLE, membersView } from "@/components/membership/members-view";
 import { onboardingRequest, type SearchParams } from "@/components/onboarding/onboarding-frame";
 import { TextLink } from "@/components/vestive/typography";
@@ -24,11 +25,15 @@ export default async function OrganizationMembersPage({ searchParams }: { search
   const r = await onboardingRequest({ config: runtimeConfig(), area: "members", kicker: "Members", nav: [{ href: "#members", label: "Members" }] });
   if (!r.ready) return r.page;
   const bar = <PageHeader level="settings" title="Members" back={{ href: settingsBack(nav) as `/${string}`, label: "Back to Settings" }} desktop />;
+  // OS005 R2 F2: in the Workspace frame the shell draws this bar in place of its standard phone header (and, with
+  // desktopBar, from 1024px inside the content column); the legacy frame keeps the in-content bar.
+  const workspace = r.mode === "workspace";
+  const head: WorkspacePageHead = { title: "Members", back: { href: settingsBack(nav) as `/${string}`, label: "Back to Settings" }, level: "settings", desktopBar: true };
   // G058 (Plan r3 §3): one Enrollment link below the members view (core decides what the enrollment page shows).
   const frame = (children: ReactNode) =>
     r.frame(
       <>
-        {bar}
+        {workspace ? null : bar}
         {children}
         <div className="mx-auto w-full max-w-6xl px-4 py-10">
           <TextLink href="/organization/enrollment" data-testid="members-enrollment-link">
@@ -36,6 +41,10 @@ export default async function OrganizationMembersPage({ searchParams }: { search
           </TextLink>
         </div>
       </>,
+      undefined,
+      undefined,
+      undefined,
+      workspace ? head : undefined,
     );
   return membersView({
     r: { ...r, frame },

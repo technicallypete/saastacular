@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
+import type { WorkspacePageHead } from "@/components/layout/workspace-shell";
 import { transferView } from "@/components/membership/transfer-view";
 import { onboardingRequest, type SearchParams } from "@/components/onboarding/onboarding-frame";
 import { runtimeConfig } from "@/lib/config";
@@ -27,12 +28,20 @@ export default async function GroupTransferPage({ params, searchParams }: { para
   if (!g.ok) return r.refused(g.error);
   const membersHref: `/${string}` = `/groups/${id}/members`;
   const bar = <PageHeader level="task" title="Transfer ownership" back={{ href: membersHref, label: "Back to Members" }} desktop />;
+  // OS005 R2 F2: in the Workspace frame the shell draws this bar in place of its standard phone header (and, with
+  // desktopBar, from 1024px inside the content column); the legacy frame keeps the in-content bar.
+  const workspace = r.mode === "workspace";
+  const head: WorkspacePageHead = { title: "Transfer ownership", back: { href: membersHref, label: "Back to Members" }, level: "task", desktopBar: true };
   const frame = (children: ReactNode) =>
     r.frame(
       <>
-        {bar}
+        {workspace ? null : bar}
         {children}
       </>,
+      undefined,
+      undefined,
+      undefined,
+      workspace ? head : undefined,
     );
   return transferView({
     r: { ...r, frame },

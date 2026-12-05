@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { StatusMessage } from "@/components/account/status-message";
 import { PageHeader } from "@/components/layout/page-header";
+import type { WorkspacePageHead } from "@/components/layout/workspace-shell";
 import { PageHeading } from "@/components/layout/page-heading";
 import { SETTINGS_PAGE_COLUMN } from "@/components/layout/surfaces";
 import { AddressInviteFields } from "@/components/membership/address-invitation-form";
@@ -44,14 +45,22 @@ export default async function GroupInvitePage({ params, searchParams }: { params
   // Below 1024px the task-level page bar carries the one Back and the view title (the Created view swaps the fixed
   // "Invitation created" in place); from 1024px the view (or the desktop Back below) draws its own Back link.
   const bar = <PageHeader level="task" title={<InvitationBarTitle initial={title} />} back={{ href: membersHref, label: "Back to Members" }} desktop={false} />;
+  // OS005 R2 F2: in the Workspace frame the shell draws this bar in place of its standard phone header (and, with
+  // desktopBar, from 1024px inside the content column); the legacy frame keeps the in-content bar.
+  const workspace = r.mode === "workspace";
+  const head: WorkspacePageHead = { title: <InvitationBarTitle initial={title} />, back: { href: membersHref, label: "Back to Members" }, level: "task", desktopBar: false };
   const frame = (body: ReactNode) =>
     r.frame(
       <>
-        {bar}
+        {workspace ? null : bar}
         <section id="invite" className={SETTINGS_PAGE_COLUMN}>
           {body}
         </section>
       </>,
+      undefined,
+      undefined,
+      undefined,
+      workspace ? head : undefined,
     );
   // The title and the desktop Back of the states without an Invite form.
   const heading = (

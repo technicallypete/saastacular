@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
+import type { WorkspacePageHead } from "@/components/layout/workspace-shell";
 import { MEMBERS_SUBTITLE, membersView } from "@/components/membership/members-view";
 import { onboardingRequest, param, type SearchParams } from "@/components/onboarding/onboarding-frame";
 import { TextLink } from "@/components/vestive/typography";
@@ -30,12 +31,20 @@ export default async function GroupMembersPage({ params, searchParams }: { param
   if (!g.ok && param(search.status) !== "left") return r.refused(g.error);
   // The path id is a validated identifier (isId); settingsBack re-validates it as the Workspace hint. Identity only.
   const bar = <PageHeader level="settings" title="Members" back={{ href: settingsBack({ workspace: id, pane: "workspace-members" }) as `/${string}`, label: "Back to Settings" }} desktop />;
+  // OS005 R2 F2: in the Workspace frame the shell draws this bar in place of its standard phone header (and, with
+  // desktopBar, from 1024px inside the content column); the legacy frame keeps the in-content bar.
+  const workspace = r.mode === "workspace";
+  const head: WorkspacePageHead = { title: "Members", back: { href: settingsBack({ workspace: id, pane: "workspace-members" }) as `/${string}`, label: "Back to Settings" }, level: "settings", desktopBar: true };
   const frame = (children: ReactNode) =>
     r.frame(
       <>
-        {bar}
+        {workspace ? null : bar}
         {children}
       </>,
+      undefined,
+      undefined,
+      undefined,
+      workspace ? head : undefined,
     );
   return membersView({
     r: { ...r, frame },
