@@ -395,7 +395,8 @@ executed for this repository. Later requests keep actual current authorization; 
 guarantee.
 
 **Organization enrollment** (migration 00016; [TENANCY.md](foundation/TENANCY.md), [AUDIT.md](foundation/AUDIT.md)).
-New Organizations start `invite_only`; request-access admission needs a current Organization manager's approval and
+Organizations created through self-service signup start `open` from version 28 (migration 00028; the column default
+stays `invite_only` for every other insert path and existing Organizations are unchanged); request-access admission needs a current Organization manager's approval and
 open enrollment admits ordinary membership under the current policy, which only the Organization owner changes through a
 guarded, audited write (`open` is refused while membership history is unresolved). Authentication alone does not admit
 a tenant member: admission runs through the claim writer's definer bodies with mandatory audit, recorded restrictions

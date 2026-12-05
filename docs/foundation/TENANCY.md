@@ -374,7 +374,9 @@ Migration `00018_platform_signup.sql`; flow in [IDENTITY.md](IDENTITY.md#platfor
   becomes its only `org_owner` in the same statement sequence of one transaction, through the provision writer's
   SECURITY DEFINER body. This adds a third creator-owner source beside the two named in the membership **Owners** bullet
   above (the binding still has `source = 'membership'`; the role/source CHECK is unchanged). Defaults apply as for every
-  Organization (`invite_only` enrollment, `group_management_override = false`); no Group, BusinessProfile, billing or
+  Organization (`open` enrollment from version 28, migration 00028, while the column default stays `invite_only` for
+  every other insert path and existing Organizations are unchanged; `group_management_override = false`); no Group,
+  BusinessProfile, billing or
   other membership is created, and the creator's existing memberships elsewhere are unchanged.
 - **Idempotency.** The create intent (name and slug digest) binds the creation: an identical repeat returns the same
   Organization (`already_created`) and a changed one is `intent_used`; a slug race has one winner and the loser retains
