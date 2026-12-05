@@ -232,7 +232,9 @@ async function audit(page: Page, label: string) {
 
 // --- the enrollment page (owner policy, administrators' requests) -------------------------------------------------------
 const ENROLLMENT = "/organization/enrollment";
-const requestRows = (page: Page) => page.getByTestId("enrollment-request-row");
+// OS005 L3g (components/enrollment/request-list.tsx): the requests are the rows of the list named "Access requests" (no
+// table, no column headers); each row keeps its own Approve/Deny/Revoke approval forms and test ids.
+const requestRows = (page: Page) => page.getByRole("list", { name: "Access requests" }).getByTestId("enrollment-request-row");
 const pendingRow = (page: Page) => requestRows(page).filter({ has: page.getByTestId("enrollment-approve") });
 const approvedRow = (page: Page) => requestRows(page).filter({ has: page.getByTestId("enrollment-revoke") });
 const notice = (page: Page, message: string) => expect(page.getByText(message, { exact: true })).toBeVisible();
@@ -314,6 +316,13 @@ test("[E-ENR-1] open signup on B by keyboard: the join entry, admission at the c
   await expect(page.getByTestId("transfer-form")).toHaveCount(0);
   await expect(page.getByTestId("invitation-form")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Make .+ an owner$/ })).toHaveCount(0);
+  // OS005 L4j2: the invite forms live only on the Invite page (members/invite), reached from the members page's Invite
+  // entry; a plain member gets no entry, and the Invite page itself offers no form, only its not-administered sentence.
+  await expect(page.getByTestId("members-invite-entry")).toHaveCount(0);
+  await page.goto(`${ORIGIN_B}/organization/members/invite`);
+  await expect(page.getByTestId("invite-not-administered")).toBeVisible();
+  await expect(page.getByTestId("invitation-form")).toHaveCount(0);
+  await expect(page.getByTestId("invitation-address-form")).toHaveCount(0);
   await page.goto(`${ORIGIN_B}${ENROLLMENT}`);
   await expect(page.getByTestId("enrollment-policy-readonly")).toContainText("Current mode: Open: anyone who signs in can join.");
   await expect(page.getByTestId("enrollment-policy-form")).toHaveCount(0);
@@ -333,6 +342,9 @@ test("[E-ENR-3] invite-only A: no join form; the owner's Organization invitation
   // carol (owner of A) invites the recipient's address; the one-time link is the enrollment entry (amendment04).
   await signIn(page, CAROL, ORIGIN_A);
   await page.goto("/organization/members");
+  // OS005 L4j2: the Organization invitation form lives on the Invite page, opened from the members page's Invite entry.
+  await page.getByTestId("members-invite-entry").getByTestId("members-invite").click();
+  await page.waitForURL((u) => u.pathname === "/organization/members/invite");
   const form = page.getByTestId("invitation-form");
   await form.getByLabel("Email address").fill(who.email);
   await chooseOption(form.getByLabel("Role"), "Member");
