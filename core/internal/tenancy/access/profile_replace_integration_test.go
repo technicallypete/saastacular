@@ -1019,7 +1019,7 @@ func (e *itEnv) rpl6(t *testing.T, w rplWorld) {
 	// An incomplete Workspace (authorized manager): conflict association_missing (reason write_conflict, replaceable) in
 	// both modes, zero writes, no access.denied row; every decision record carries write_conflict, never a policy denial
 	// reason. Initial completion stays the only insert.
-	mark := e.logs.Len()
+	mark := len(e.logs.String())
 	_, err := e.svc.ReplaceGroupBusinessProfileWithProfile(mctx, mtc, gI.ID, c.p2.ID, c.p2.ID)
 	rplWantField(t, "incomplete Workspace", err, fieldAssociationMissing)
 	_, err = e.svc.ReplaceGroupBusinessProfileWithNewProfile(mctx, mtc, gI.ID, c.p2.ID, newCtx)
@@ -1028,8 +1028,8 @@ func (e *itEnv) rpl6(t *testing.T, w rplWorld) {
 		t.Errorf("association_missing: %d access.decision records, want one per call: %v", len(ds), ds)
 	} else {
 		for _, d := range ds {
-			if d["reason"] != string(reasonWriteConflict) {
-				t.Errorf("association_missing decision record %v, want reason %s (a state conflict, not a policy denial)", d, reasonWriteConflict)
+			if d["outcome"] != outcomeDeny || d["reason"] != string(reasonWriteConflict) {
+				t.Errorf("association_missing decision record %v, want outcome %s reason %s (a state conflict, not a policy denial)", d, outcomeDeny, reasonWriteConflict)
 			}
 		}
 	}
@@ -1038,10 +1038,10 @@ func (e *itEnv) rpl6(t *testing.T, w rplWorld) {
 	}
 	// A policy denial (the Workspace member): forbidden, one access.denied row, a decision record whose reason is the
 	// policy denial, never write_conflict.
-	mark = e.logs.Len()
+	mark = len(e.logs.String())
 	_, err = e.svc.ReplaceGroupBusinessProfileWithProfile(vctx, vtc, c.gT.ID, c.p1.ID, c.p2.ID)
 	wantCode(t, "Workspace member (policy denial)", err, CodeForbidden)
-	if ds := decisions(mark); len(ds) != 1 || ds[0]["outcome"] != "deny" || ds[0]["reason"] == string(reasonWriteConflict) {
+	if ds := decisions(mark); len(ds) != 1 || ds[0]["outcome"] != outcomeDeny || ds[0]["reason"] == string(reasonWriteConflict) {
 		t.Errorf("policy denial decision records %v, want one deny record with a policy reason", ds)
 	}
 	if dE := e.onbDenied(t, w.org, opReplaceProfileExisting); dE != dE0+1 {
