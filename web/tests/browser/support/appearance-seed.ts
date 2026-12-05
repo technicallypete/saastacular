@@ -1,0 +1,46 @@
+import { expect, type Page } from "@playwright/test";
+
+// Relative, not "@/lib/appearance": playwright.config.ts loads this module before any test, so it must resolve without
+// the tsconfig path alias.
+import { APPEARANCE_STORAGE_KEY } from "../../../lib/appearance";
+
+// OS005 (Codex disposition 1c2bb62b, E9 follow-up): an unset appearance preference resolves to Dark, so a *-light
+// project's colorScheme alone no longer renders Light. Each *-light project (playwright.config.ts) seeds the stored
+// preference "light" for its own origin through its browser context's storageState: written once when the context is
+// created, before the first app paint, and never rewritten per navigation (no init script), so a test that changes the
+// preference keeps its change across reloads. Only the default context fixture takes the project's storageState; a
+// context a spec creates itself with browser.newContext() starts empty unless the spec passes one.
+export type AppearanceStorageState = {
+  cookies: never[];
+  origins: { origin: string; localStorage: { name: string; value: string }[] }[];
+};
+
+// The stored preference "light" for each given origin (a base URL or any URL on it).
+export function lightAppearanceState(...urls: string[]): AppearanceStorageState {
+  return {
+    cookies: [],
+    origins: urls.map((url) => ({ origin: new URL(url).origin, localStorage: [{ name: APPEARANCE_STORAGE_KEY, value: "light" }] })),
+  };
+}
+
+// The local opt-out: a test (or describe block) that asserts the unset preference, a saved preference it writes itself,
+// switching, blocked storage or a System/OS-following appearance uses test.use({ storageState: UNSEEDED_STATE }) so it
+// starts from the state it asserts, whichever project runs it.
+export const UNSEEDED_STATE: AppearanceStorageState = { cookies: [], origins: [] };
+
+// The shared resolved-theme precondition: before a Light project measures palette, contrast or design tokens, the
+// document must actually resolve to that appearance (the class next-themes writes on <html> and the computed
+// color-scheme), so a missing seed fails here by name rather than as a palette mismatch.
+export async function expectResolvedTheme(page: Page, want: "light" | "dark", where: string): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const c = document.documentElement.classList;
+          const resolved = c.contains("dark") ? "dark" : c.contains("light") ? "light" : null;
+          return `${resolved}/${getComputedStyle(document.documentElement).colorScheme}`;
+        }),
+      { message: `${where}: the resolved theme (class/color-scheme) is ${want} before measuring` },
+    )
+    .toBe(`${want}/${want}`);
+}
