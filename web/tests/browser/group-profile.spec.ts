@@ -257,7 +257,24 @@ async function createOwnGroup(page: Page, name: string): Promise<string> {
 
 const membersOf = (groupId: string) => `/groups/${groupId}/members`;
 const memberRow = (page: Page, name: string) => page.getByTestId("member-row").filter({ hasText: name });
-const roleCell = (page: Page, name: string) => memberRow(page, name).getByRole("cell").nth(1);
+// OS005 L4i (components/membership/member-table.tsx): the members are list rows (no table roles); the role is the row's
+// pill and every row action sits in its "…" row menu (components/membership/row-menu.tsx).
+const roleCell = (page: Page, name: string) => memberRow(page, name).getByTestId("member-role");
+
+async function openRowMenu(row: Locator) {
+  await row.getByTestId("row-menu-trigger").click();
+  await expect(row.getByTestId("row-menu-panel")).toBeVisible();
+}
+
+// Remove (ConfirmSubmit, test id member-remove): once hydrated the opener asks first in the TaskSheet alertdialog, whose
+// filled "Remove member" button submits the same native form.
+async function confirmRemove(page: Page, row: Locator, name: string) {
+  await openRowMenu(row);
+  const opener = row.getByRole("button", { name: `Remove ${name}` });
+  await expect(opener).toHaveAttribute("data-state", "ready");
+  await opener.click();
+  await page.getByTestId("member-remove-submit").click();
+}
 
 // The Group owner invites a co-member as Member and returns the one-time link. OS009 (Plan A6/I-14; Beginify G120 shape
 // C): alice, a plain Organization member, issues by address (the invite directory privacy change closed the Organization
@@ -280,7 +297,7 @@ async function accept(page: Page, link: string, groupId: string) {
 
 async function removeFromGroup(page: Page, groupId: string, name: string) {
   await page.goto(membersOf(groupId));
-  await memberRow(page, name).getByRole("button", { name: `Remove ${name}` }).click();
+  await confirmRemove(page, memberRow(page, name), name);
   await page.waitForURL((u) => u.pathname === membersOf(groupId) && u.searchParams.get("status") === "removed");
   await expect(memberRow(page, name)).toHaveCount(0);
 }
@@ -289,6 +306,7 @@ async function removeFromGroup(page: Page, groupId: string, name: string) {
 async function setOrganizationRole(owner: Page, name: string, role: "Admin" | "Member") {
   await owner.goto("/organization/members");
   const row = memberRow(owner, name);
+  await openRowMenu(row);
   await chooseOption(row.getByLabel(`New role for ${name}`), role);
   await row.locator("form", { has: owner.getByRole("button", { name: "Change role" }) }).getByRole("button", { name: "Change role" }).click();
   await owner.waitForURL((u) => u.pathname === "/organization/members" && u.searchParams.get("status") === "role_changed");

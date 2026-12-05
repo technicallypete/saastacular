@@ -429,7 +429,15 @@ test("[E-LAB-4] narrowing a label's visibility empties the member's next load; r
     // carol removes dave's Group role (through the Group-administration override): his next request is the fixed 404.
     await setOverride(carol.page, "on");
     await carol.page.goto(`/groups/${groupId}/members`);
-    await carol.page.getByRole("button", { name: `Remove ${DAVE_NAME}` }).click();
+    // OS005 L4i (components/membership/row-menu.tsx): Remove sits in dave's row "…" menu and, once hydrated, asks first in
+    // the TaskSheet alertdialog (ConfirmSubmit, test id member-remove) whose "Remove member" button submits the form.
+    const daveRow = carol.page.getByTestId("member-row").filter({ hasText: DAVE_NAME });
+    await daveRow.getByTestId("row-menu-trigger").click();
+    await expect(daveRow.getByTestId("row-menu-panel")).toBeVisible();
+    const remove = daveRow.getByRole("button", { name: `Remove ${DAVE_NAME}` });
+    await expect(remove).toHaveAttribute("data-state", "ready");
+    await remove.click();
+    await carol.page.getByTestId("member-remove-submit").click();
     await carol.page.waitForURL((u) => u.searchParams.get("status") === "removed");
     await setOverride(carol.page, "off");
     const read = await fromPage(dave.context, groupLabels(groupId));
