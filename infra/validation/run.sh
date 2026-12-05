@@ -4950,8 +4950,8 @@ branding_checks() { # branding_checks DEST PROJECT IMAGE
 # G018 B-ONBOARDING-CATALOG and B-ONBOARDING-IT (Plan r5 §6.2, §6.3 b2), in the migrations suite after the branding
 # checks and before the recovery drill. B-ONBOARDING-CATALOG: TestOnboardingCatalog (CT-ONB-1 the exact version-14
 # delta with the R-ONB-1 restore-boundary cases, CT-ONB-AUD, CT-ONB-UPDOWN). B-ONBOARDING-IT: TestOnboarding (ONB-1..13
-# and ONB-2d/9e) on the attested runtime login, then the record checks. The it_count pins are the real subtest PASS
-# lines (5 catalog results incl. the two nested R-ONB-1 cases; 14 TestOnboarding subtests).
+# and ONB-2d/9e; OS005 RPL-1..10) on the attested runtime login, then the record checks. The it_count pins are the real subtest PASS
+# lines (5 catalog results incl. the two nested R-ONB-1 cases; 24 TestOnboarding subtests).
 onboarding_checks() { # onboarding_checks DEST PROJECT IMAGE
   local M="$1" project="$2" img="$3" ok=1 log="$WORK/onboarding-catalog-it.log" olog="$WORK/onboarding-it.log" n lc
   it_fresh "$M" "$project" onboarding-catalog "$log" && rls_go onboarding-catalog "$project" "$img" "$OBJ_ENV" "$log" ./internal/migrate/ '^TestOnboardingCatalog$' || ok=0
@@ -4961,10 +4961,10 @@ onboarding_checks() { # onboarding_checks DEST PROJECT IMAGE
   ok=1
   it_fresh "$M" "$project" onboarding-it "$olog" && rls_go onboarding-it "$project" "$img" "$OBJ_ENV" "$olog" ./internal/tenancy/access/ '^TestOnboarding$' || ok=0
   n="$(it_count "$olog" TestOnboarding)"
-  [[ "$n" == 14 ]] || { ok=0; tail -60 "$olog"; }
+  [[ "$n" == 24 ]] || { ok=0; tail -60 "$olog"; }
   lc="$(rls_logcheck onboarding-it "$M" "$olog")"
   [[ -z "$lc" ]] || ok=0
-  [[ $ok == 1 ]] && record B-ONBOARDING-IT PASS "TestOnboarding against real PostgreSQL at version 29 on the attested runtime login: 14/14 subtests (ONB-1 permitted creators with the trigger-written owner binding; ONB-2/2d creation denials and fixed-actor runtime SQL with zero effects; ONB-3 atomicity and the bootstrap race; ONB-4 slug conflict and cross-Organization independence; ONB-5/6 new-profile completion and its faults without an orphan profile; ONB-8 a complete Group; ONB-9/9e existing-profile selection and the eligibility reader; ONB-10 complete paged traversal with per-row decisions; ONB-11 retry as an authorized conflict; ONB-12 the display-only can_update hint; ONB-13 member self-service); record check passed" || record B-ONBOARDING-IT FAIL "TestOnboarding: ${n} subtests or a record check failed"
+  [[ $ok == 1 ]] && record B-ONBOARDING-IT PASS "TestOnboarding against real PostgreSQL at version 29 on the attested runtime login: 24/24 subtests (ONB-1 permitted creators with the trigger-written owner binding; ONB-2/2d creation denials and fixed-actor runtime SQL with zero effects; ONB-3 atomicity and the bootstrap race; ONB-4 slug conflict and cross-Organization independence; ONB-5/6 new-profile completion and its faults without an orphan profile; ONB-8 a complete Group; ONB-9/9e existing-profile selection and the eligibility reader; ONB-10 complete paged traversal with per-row decisions; ONB-11 retry as an authorized conflict; ONB-12 the display-only can_update hint; ONB-13 member self-service; OS005 RPL-1..10 the Business Profile replace: the manager switch, override audit rows, the current-profile no-op, stale and competing switches, atomic create-new, refusals with association_missing a state conflict distinct from a policy denial, lost former access, direct runtime SQL, linked and unlinked audit counts, initial completion and constraints preserved); record check passed" || record B-ONBOARDING-IT FAIL "TestOnboarding: ${n} subtests or a record check failed"
 }
 
 # G019 B-MEMBERSHIP-CATALOG and B-MEMBERSHIP-IT (Plan r1 §6.2 CT-MEM-1, §6.3 b2), in the migrations suite after the
