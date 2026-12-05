@@ -251,6 +251,25 @@ func TestBodyRendering(t *testing.T) {
 	}
 }
 
+// OS005: --body-max raises the printed-body limit for one request; the default stays 4096 and the digest and size are
+// reported either way.
+func TestBodyMax(t *testing.T) {
+	body := strings.Repeat("a", 20000)
+	srv := server(t, nil, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) })
+	_, out, _ := runCLI(t, "--url", srv.URL)
+	if r := one(t, out); r.Body != nil || r.BodyBytes != len(body) {
+		t.Errorf("default limit: %s", out)
+	}
+	_, out, _ = runCLI(t, "--url", srv.URL, "--body-max", "262144")
+	if r := one(t, out); r.Body == nil || *r.Body != body {
+		t.Errorf("--body-max 262144: body not shown")
+	}
+	_, out, _ = runCLI(t, "--url", srv.URL, "--body-max", "19999")
+	if r := one(t, out); r.Body != nil {
+		t.Errorf("--body-max 19999: body shown")
+	}
+}
+
 func TestUsage(t *testing.T) {
 	for _, args := range [][]string{
 		{},
@@ -265,6 +284,8 @@ func TestUsage(t *testing.T) {
 		{"--url", "http://127.0.0.1:1", "--method", "GE T"},
 		{"--url", "not a url"},
 		{"--url", "http://127.0.0.1:1", "extra"},
+		{"--url", "http://127.0.0.1:1", "--body-max", "-1"},
+		{"--url", "http://127.0.0.1:1", "--body-max", "16777217"},
 	} {
 		if code, _, _ := runCLI(t, args...); code != exitUsage {
 			t.Errorf("%v: exit %d, want %d", args, code, exitUsage)

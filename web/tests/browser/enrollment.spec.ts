@@ -6,9 +6,11 @@ import { type Browser, type BrowserContext, type Locator, type Page, type TestIn
 
 import { expectAxeClean } from "./support/contrast";
 import { expectRadioOptions } from "./support/form-controls";
+import { issuedAddressLink } from "./support/invitation-link";
 import { chooseOption } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
+import { contextAppearanceState } from "./support/appearance-seed";
 
 // G058 joining a workspace (Plan r3 §1.3, §1.5–§1.6, §6.2 E-ENR-1..5, §6.4) in the disposable HTTPS identity environment
 // (infra/compose/identity.yml), projects enrollment-light and enrollment-dark. Every step goes through the real BFF routes
@@ -84,7 +86,7 @@ test.afterEach(async () => {
 });
 
 async function open(browser: Browser, testInfo: TestInfo, origin = ORIGIN_A): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL: origin, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport });
+  const context = await browser.newContext({ baseURL: origin, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport, storageState: contextAppearanceState(testInfo, origin) });
   track(context);
   tracking.contexts.push(context);
   return { context, page: await context.newPage() };
@@ -232,7 +234,9 @@ async function audit(page: Page, label: string) {
 
 // --- the enrollment page (owner policy, administrators' requests) -------------------------------------------------------
 const ENROLLMENT = "/organization/enrollment";
-const requestRows = (page: Page) => page.getByTestId("enrollment-request-row");
+// OS005 L3g (components/enrollment/request-list.tsx): the requests are the rows of the list named "Access requests" (no
+// table, no column headers); each row keeps its own Approve/Deny/Revoke approval forms and test ids.
+const requestRows = (page: Page) => page.getByRole("list", { name: "Access requests" }).getByTestId("enrollment-request-row");
 const pendingRow = (page: Page) => requestRows(page).filter({ has: page.getByTestId("enrollment-approve") });
 const approvedRow = (page: Page) => requestRows(page).filter({ has: page.getByTestId("enrollment-revoke") });
 const notice = (page: Page, message: string) => expect(page.getByText(message, { exact: true })).toBeVisible();
@@ -258,7 +262,8 @@ async function setMode(page: Page, origin: string, mode: "invite_only" | "reques
 // --- G018 tail (onboarding.spec.ts helpers, reused): the admitted member creates and onboards its own Group ------------
 async function ownGroup(page: Page, origin: string, name: string, profile: string): Promise<string> {
   await page.goto(`${origin}/groups`);
-  await page.getByRole("link", { name: "New Group", exact: true }).click();
+  // The Workspaces list's New Workspace link; the /groups/new pages keep their Group wording.
+  await page.getByRole("link", { name: "New Workspace", exact: true }).click();
   await page.waitForURL((u) => u.pathname === "/groups/new");
   await page.getByRole("textbox", { name: "Group name" }).fill(name);
   await page.getByRole("button", { name: "Continue" }).click();
@@ -272,7 +277,18 @@ async function ownGroup(page: Page, origin: string, name: string, profile: strin
   await form.getByRole("textbox", { name: "Industry" }).fill("Manufacturing");
   await form.getByRole("button", { name: "Create and attach" }).click();
   await page.waitForURL((u) => u.pathname === `/groups/${id}` && u.searchParams.get("status") === "completed");
-  await expect(page.getByTestId("group-state")).toHaveText("Complete");
+  // The complete Workspace Home: the completion notice and the attached profile's card, with no onboarding state badge
+  // and no Resume onboarding (both appear only while the Workspace is incomplete).
+  await expect(page.getByTestId("status-message")).toHaveText("Onboarding is complete: the Business Profile is attached to this Workspace.");
+  await expect(page.getByTestId("group-profile").getByRole("heading", { level: 2 })).toHaveText(profile);
+  await expect(page.getByTestId("group-state")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Resume onboarding" })).toHaveCount(0);
+  // The Workspaces list draws its one row with the Complete badge, opening the Workspace.
+  await page.goto(`${origin}/groups`);
+  const row = page.getByTestId("group-row").filter({ has: page.getByTestId("group-name").filter({ hasText: new RegExp(`^${name}$`) }) });
+  await expect(row).toHaveCount(1);
+  await expect(row.getByTestId("group-state")).toHaveText("Complete");
+  await expect(row).toHaveAttribute("href", `/groups/${id}`);
   return id;
 }
 
@@ -314,6 +330,13 @@ test("[E-ENR-1] open signup on B by keyboard: the join entry, admission at the c
   await expect(page.getByTestId("transfer-form")).toHaveCount(0);
   await expect(page.getByTestId("invitation-form")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Make .+ an owner$/ })).toHaveCount(0);
+  // OS005 L4j2: the invite forms live only on the Invite page (members/invite), reached from the members page's Invite
+  // entry; a plain member gets no entry, and the Invite page itself offers no form, only its not-administered sentence.
+  await expect(page.getByTestId("members-invite-entry")).toHaveCount(0);
+  await page.goto(`${ORIGIN_B}/organization/members/invite`);
+  await expect(page.getByTestId("invite-not-administered")).toBeVisible();
+  await expect(page.getByTestId("invitation-form")).toHaveCount(0);
+  await expect(page.getByTestId("invitation-address-form")).toHaveCount(0);
   await page.goto(`${ORIGIN_B}${ENROLLMENT}`);
   await expect(page.getByTestId("enrollment-policy-readonly")).toContainText("Current mode: Open: anyone who signs in can join.");
   await expect(page.getByTestId("enrollment-policy-form")).toHaveCount(0);
@@ -333,16 +356,19 @@ test("[E-ENR-3] invite-only A: no join form; the owner's Organization invitation
   // carol (owner of A) invites the recipient's address; the one-time link is the enrollment entry (amendment04).
   await signIn(page, CAROL, ORIGIN_A);
   await page.goto("/organization/members");
+  // OS005 L4j2: the Organization invitation form lives on the Invite page, opened from the members page's Invite entry.
+  await page.getByTestId("members-invite-entry").getByTestId("members-invite").click();
+  await page.waitForURL((u) => u.pathname === "/organization/members/invite");
   const form = page.getByTestId("invitation-form");
   await form.getByLabel("Email address").fill(who.email);
   await chooseOption(form.getByLabel("Role"), "Member");
   await form.getByRole("button", { name: "Create invitation" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invitation created");
-  const m = JOIN_LINK.exec(await page.locator("main").innerText());
-  expect(m, "the Organization invitation link on the enrollment entry").not.toBeNull();
-  const [link, id, token] = m as RegExpExecArray;
+  // OS005 L4m4: the Created view draws the link masked; issuedAddressLink reads the full link from the manual-copy field
+  // its Show link reveals (no clipboard grant), with the secret's shape, observe, title and empty-hash checks.
+  const { link, id, token } = await issuedAddressLink(page);
+  expect(JOIN_LINK.test(link), "the Organization invitation link on the enrollment entry").toBe(true);
   expect(token).toMatch(SECRET);
-  observe(token);
   expect(await page.title()).not.toContain(token);
   // The recipient's traffic never carries the token in a URL or a Location header.
   const leaks: string[] = [];

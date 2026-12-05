@@ -192,7 +192,7 @@ CORE_AUTH_ROUTES="GET /internal/v1/auth/relay|GET /internal/v1/auth/session|POST
 CORE_MCP_ROUTES="GET /internal/v1/mcp/connections|POST /internal/v1/mcp/connections|POST /internal/v1/mcp/connections/rename|POST /internal/v1/mcp/connections/revoke"
 # The eight G018 onboarding method/path pairs on six paths (Plan r5 §5.3), mounted by main.go through the onboarding
 # handler's Register; pinned for B-MCP-SOURCE.
-CORE_ONBOARDING_ROUTES="GET /internal/v1/business-profiles|GET /internal/v1/business-profiles/{id}|GET /internal/v1/groups|GET /internal/v1/groups/{id}|POST /internal/v1/groups|POST /internal/v1/groups/slug-suggestion|POST /internal/v1/groups/{id}/business-profile|PUT /internal/v1/business-profiles/{id}"
+CORE_ONBOARDING_ROUTES="GET /internal/v1/business-profiles|GET /internal/v1/business-profiles/{id}|GET /internal/v1/groups|GET /internal/v1/groups/{id}|POST /internal/v1/groups|POST /internal/v1/groups/slug-suggestion|POST /internal/v1/groups/{id}/business-profile|PUT /internal/v1/business-profiles/{id}|PUT /internal/v1/groups/{id}/business-profile"
 # The sixteen G019 membership method/path pairs on fifteen paths (Plan r1 §5.3, r2 addendum §7) and the two G060
 # Group-authority pairs on /internal/v1/organization/group-authority (Plan r0 §4.2) and the OS009 Group roster pair GET
 # /internal/v1/groups/{id}/roster (Plan r3 S10; W2 RouteGroupRoster): nineteen pairs on seventeen paths,
@@ -757,7 +757,7 @@ INTEL_DEP_PINS=("intelligence/uv.lock 499b5cce611bdc667a2634f5d3aa599ed1a400003a
 # §3.7): +3, the composite profile page /profiles/[id], its label form route /profiles/[id]/groups/[group]/label and
 # the Group member card JSON route /api/profiles/[id]/groups. OS008 (Plan r3 §6.2): +2, the Organization Domains page
 # /organization/domains and its form route /organization/domains/action (the friendly address setting).
-WEB_ROUTES="account/page.tsx account/profile/avatar/remove/route.ts account/profile/avatar/route.ts account/profile/update/route.ts api/account/route.ts api/health/route.ts api/profiles/[id]/groups/route.ts api/profiles/[id]/route.ts api/ready/route.ts auth/callback/route.ts auth/login/route.ts auth/logout-all/route.ts auth/logout-return/route.ts auth/logout/route.ts auth/provider-logout/route.ts branding/logo/route.ts business-profiles/[id]/page.tsx business-profiles/[id]/update/route.ts business-profiles/page.tsx connections/mcp/create/route.ts connections/mcp/page.tsx connections/mcp/rename/route.ts connections/mcp/revoke/route.ts groups/[id]/labels/action/route.ts groups/[id]/labels/page.tsx groups/[id]/members/action/route.ts groups/[id]/members/page.tsx groups/[id]/onboarding/complete/route.ts groups/[id]/onboarding/page.tsx groups/[id]/page.tsx groups/address-check/route.ts groups/create/route.ts groups/new/page.tsx groups/page.tsx invitations/[id]/accept/route.ts invitations/[id]/page.tsx invitations/page.tsx join/abandon/route.ts join/admit/route.ts join/invitations/[id]/page.tsx join/page.tsx join/request/route.ts join/start/route.ts join/status/page.tsx organization/branding/logo/remove/route.ts organization/branding/logo/route.ts organization/branding/objects/delete/route.ts organization/branding/page.tsx organization/branding/reset/route.ts organization/branding/update/route.ts organization/domains/action/route.ts organization/domains/page.tsx organization/enrollment/action/route.ts organization/enrollment/page.tsx organization/group-authority/action/route.ts organization/group-authority/page.tsx organization/labels/action/route.ts organization/labels/page.tsx organization/members/action/route.ts organization/members/page.tsx page.tsx profiles/[id]/avatar/route.ts profiles/[id]/groups/[group]/label/route.ts profiles/[id]/page.tsx sign-in/page.tsx signup/abandon/route.ts signup/complete/route.ts signup/continue/route.ts signup/create/route.ts signup/details/page.tsx signup/page.tsx signup/prove/route.ts signup/start/route.ts "
+WEB_ROUTES="account/page.tsx account/profile/avatar/remove/route.ts account/profile/avatar/route.ts account/profile/update/route.ts api/account/route.ts api/health/route.ts api/profiles/[id]/groups/route.ts api/profiles/[id]/route.ts api/ready/route.ts auth/callback/route.ts auth/login/route.ts auth/logout-all/route.ts auth/logout-return/route.ts auth/logout/route.ts auth/provider-logout/route.ts branding/logo/route.ts business-profiles/[id]/page.tsx business-profiles/[id]/update/route.ts business-profiles/page.tsx connections/mcp/create/route.ts connections/mcp/page.tsx connections/mcp/rename/route.ts connections/mcp/revoke/route.ts groups/[id]/labels/action/route.ts groups/[id]/labels/page.tsx groups/[id]/members/action/route.ts groups/[id]/members/invite/page.tsx groups/[id]/members/page.tsx groups/[id]/members/transfer/page.tsx groups/[id]/onboarding/complete/route.ts groups/[id]/onboarding/page.tsx groups/[id]/onboarding/replace/route.ts groups/[id]/page.tsx groups/address-check/route.ts groups/create/route.ts groups/new/page.tsx groups/page.tsx invitations/[id]/accept/route.ts invitations/[id]/page.tsx invitations/page.tsx join/abandon/route.ts join/admit/route.ts join/invitations/[id]/page.tsx join/page.tsx join/request/route.ts join/start/route.ts join/status/page.tsx organization/branding/logo/remove/route.ts organization/branding/logo/route.ts organization/branding/objects/delete/route.ts organization/branding/page.tsx organization/branding/reset/route.ts organization/branding/update/route.ts organization/domains/action/route.ts organization/domains/page.tsx organization/enrollment/action/route.ts organization/enrollment/page.tsx organization/group-authority/action/route.ts organization/group-authority/page.tsx organization/labels/action/route.ts organization/labels/page.tsx organization/members/action/route.ts organization/members/invite/page.tsx organization/members/page.tsx organization/members/transfer/page.tsx page.tsx profiles/[id]/avatar/route.ts profiles/[id]/groups/[group]/label/route.ts profiles/[id]/page.tsx settings/page.tsx sign-in/page.tsx signup/abandon/route.ts signup/complete/route.ts signup/continue/route.ts signup/create/route.ts signup/details/page.tsx signup/page.tsx signup/prove/route.ts signup/start/route.ts "
 web_routes_ok() { # WEB_DIR MAP
   local w="$1" map="$2" r n c k m rc=0 other=""
   local re='^\(features\)/([a-z][a-z0-9-]{0,31})/([]A-Za-z0-9_.@()[-]+/)*(page|route)\.[a-z]+$'
@@ -1089,8 +1089,10 @@ static_web_boundary() {
   # G069 (Plan r1 S5, §3.4): next-themes is the one appearance manager. No app code touches browser storage (the provider
   # keeps the preference under storageKey); the only exception is the S19 kit sidebar file above.
   local -a prodsrc
+  # OS005 H17: the one other exception is the signed-out page's two approved fixed-script lines (drop_signed_out_storage);
+  # any other storage or cookie reference in that page, or anywhere else, still fails.
   for f in "${nokit[@]}"; do [[ "$f" == "$W/app/"* || "$f" == "$W/components/"* || "$f" == "$W/lib/"* || "$f" == "$W/src/"* ]] && prodsrc+=("$f"); done
-  hits="$(code_lines 'localStorage|sessionStorage|document\.cookie|indexedDB' "${prodsrc[@]}")"
+  hits="$(code_lines 'localStorage|sessionStorage|document\.cookie|indexedDB' "${prodsrc[@]}" | drop_signed_out_storage "$W/$SIGNED_OUT_PAGE_REL")"
   [[ -z "$hits" ]] || { ok=0; log "app code references browser storage: $hits"; }
   # Scope (Plan r1 §3.4 "the only file naming next-themes outside web/src"): app-owned production code (web/app,
   # components, lib). Tests are oracles, not a second manager: S-HEAD-ORDER renders next-themes' own script with the
@@ -1100,9 +1102,13 @@ static_web_boundary() {
   for f in "${appsrc[@]}"; do [[ "$f" == "$W/app/"* || "$f" == "$W/components/"* || "$f" == "$W/lib/"* ]] && appprod+=("$f"); done
   hits="$(code_lines "(from|import|require)[[:space:]]*\(?[[:space:]]*[\"'\`]next-themes[/\"'\`]" "${appprod[@]}" | cut -d: -f1 | LC_ALL=C sort -u)"
   [[ "$hits" == "$tp" ]] || { ok=0; log "next-themes must be named in app code (app, components, lib) only by components/layout/theme-provider.tsx (found: ${hits//$'\n'/ })"; }
-  for f in 'storageKey="appearance-mode"' 'attribute="class"' 'defaultTheme="system"'; do
+  # OS005 (E9 / Q-A): an unset preference resolves to Dark. The provider names the one shared default and lib/appearance.ts
+  # declares it as exactly "dark", so both pins are needed.
+  for f in 'storageKey="appearance-mode"' 'attribute="class"' 'defaultTheme={DEFAULT_APPEARANCE}'; do
     grep -qF -- "$f" "$tp" 2>/dev/null || { ok=0; log "components/layout/theme-provider.tsx does not declare $f"; }
   done
+  grep -qxF -- 'export const DEFAULT_APPEARANCE: AppearanceMode = "dark";' "$W/lib/appearance.ts" 2>/dev/null ||
+    { ok=0; log 'lib/appearance.ts does not declare DEFAULT_APPEARANCE as "dark"'; }
   n="$(cat "${src[@]}" | grep -o 'suppressHydrationWarning' | wc -l)"
   [[ "$n" == 1 ]] && grep -qE '^[[:space:]]*<html lang="en" suppressHydrationWarning>$' "$W/app/layout.tsx" || { ok=0; log "suppressHydrationWarning must occur exactly once, on <html> in app/layout.tsx (found $n)"; }
   ! grep -qE 'next/script|next/font' "$W/app/layout.tsx" || { ok=0; log "layout.tsx imports next/script or next/font"; }
@@ -1183,6 +1189,250 @@ css_rule_props() {
     { o = gsub(/\{/, "{", l); c = gsub(/\}/, "}", l); depth += o - c; if (depth <= 0) { depth = 0; inb = 0 } }
     END { print "#RULES " n + 0 }'
 }
+# css_rule_decls SELECTOR: on stdin (uncommented CSS), the trimmed declaration lines directly in each top-level rule whose
+# selector is exactly SELECTOR, then "#RULES <n>".
+css_rule_decls() {
+  awk -v sel="$1" '
+    { l = $0; gsub(/^[ \t]+|[ \t]+$/, "", l); s = l; sub(/[ \t]*\{$/, "{", s) }
+    depth == 0 && s == sel "{" { inb = 1; n++; depth = 1; next }
+    inb && depth == 1 && l ~ /^-?-?[a-z][a-z0-9-]*[ \t]*:/ { print l }
+    { o = gsub(/\{/, "{", l); c = gsub(/\}/, "}", l); depth += o - c; if (depth <= 0) { depth = 0; inb = 0 } }
+    END { print "#RULES " n + 0 }'
+}
+# css_strip_rule SELECTOR: stdin (uncommented CSS) without each top-level rule whose selector is exactly SELECTOR.
+css_strip_rule() {
+  awk -v sel="$1" '
+    { l = $0; gsub(/^[ \t]+|[ \t]+$/, "", l); s = l; sub(/[ \t]*\{$/, "{", s) }
+    depth == 0 && s == sel "{" { skip = 1 }
+    { o = gsub(/\{/, "{", l); c = gsub(/\}/, "}", l); if (!skip) print $0; depth += o - c; if (depth <= 0) { depth = 0; skip = 0 } }'
+}
+# token_mock_check CSSFILE: the codes of the exact-mock palette rule (see TOKEN_MOCK_*): exactly one such rule, its
+# declarations exactly TOKEN_MOCK_DECLS, and no colour literal in the stylesheet once that rule is removed.
+token_mock_check() {
+  local css="$1" T="$WORK/token-mock" want got lit='#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab)\(' rest
+  local -a codes=()
+  mkdir -p "$T"
+  css_uncomment "$css" >"$T/u.css"
+  css_rule_decls "$TOKEN_MOCK_SELECTOR" <"$T/u.css" >"$T/decls"
+  [[ "$(tail -n 1 "$T/decls")" == "#RULES 1" ]] || codes+=("TOKEN_MOCK_RULE")
+  want="$(printf '%s\n' "${TOKEN_MOCK_DECLS[@]}" | LC_ALL=C sort)"
+  got="$(grep -v '^#RULES' "$T/decls" | LC_ALL=C sort)"
+  [[ "$got" == "$want" ]] || codes+=("TOKEN_MOCK_DECLS")
+  rest="$(css_strip_rule "$TOKEN_MOCK_SELECTOR" <"$T/u.css" | grep -nE -- "$lit" || true)"
+  [[ -z "$rest" ]] || codes+=("TOKEN_LITERAL")
+  [[ ${#codes[@]} -eq 0 ]] && return 0
+  printf '%s\n' "${codes[@]}" | LC_ALL=C sort -u
+  return 1
+}
+
+# MR !266 (Codex disposition A; revised by MR !275 for one fixed appearance script): the one /auth/logout-return renderer (a Route Handler cannot address the
+# app's compiled stylesheet) copies its Dark palette into a page-scoped <style>. Its colour-carrying custom properties
+# are exactly these, each "PAGE-PROPERTY SOURCE CANONICAL-PROPERTY": SOURCE kit = the kit's Dark rule of
+# web/src/styles/theme.css (var() aliases followed within that rule; the page's --gold is the kit gold token, whose
+# --color-gold alias in web/src/styles/vestive.css is var(--vx-gold)); SOURCE app = the app's Dark panel and note tones,
+# the TOKEN_MOCK_SELECTOR rule of web/app/globals.css. The expected value is always derived from that canonical file.
+SIGNED_OUT_PAGE_REL=app/auth/logout-return/signed-out-page.ts
+# OS005 H17 (Codex b4ae42a8): the signed-out page has no theme provider, so its one fixed Appearance script reads and writes
+# next-themes' own key itself. Exactly these two whole lines are the approved browser-storage references in that file
+# (logout-return.test.mjs pins the script's key to appearance-mode and bans cookies, fetch and every other storage).
+SIGNED_OUT_STORAGE_LINES='  `      var v = window.localStorage.getItem(K);`,
+  `    try { window.localStorage.setItem(K, cur); } catch (e) {}`,'
+# drop_signed_out_storage PAGE: filters "path:line:text" rows on stdin, dropping at most one row of PAGE for each approved
+# line (exact whole-line text). Any other or repeated storage/cookie reference in PAGE, and every row of any other file,
+# passes through and still reports. Used by B-WEB-BOUNDARY and B-IDENTITY-GUARDS alike.
+drop_signed_out_storage() {
+  OK_LINES="$SIGNED_OUT_STORAGE_LINES" awk -v page="$1" '
+    BEGIN { n = split(ENVIRON["OK_LINES"], a, "\n"); for (i = 1; i <= n; i++) allow[a[i]] = 1 }
+    { p = index($0, ":"); f = substr($0, 1, p - 1); r = substr($0, p + 1); t = substr(r, index(r, ":") + 1)
+      if (f == page && (t in allow)) { delete allow[t]; next }
+      print }'
+}
+SIGNED_OUT_KIT_SELECTOR='.dark, [data-theme="dark"]'
+# MR !275 (supervisor revision of the !266 disposition, one fixed appearance script): the page also carries one Light
+# rule, "html.light{...}", whose colour-carrying properties are verified the same way. SOURCE kitl = the kit's Light rule
+# (":root, .light, [data-theme="light"]", var() aliases followed within it); SOURCE appg = the app's status-colour group
+# rule of web/app/globals.css (its multi-line selector read as one line), whose note expressions use the kit's green and
+# blue. A property may be declared once in each scope (the Dark ":root" rule and the Light rule) and nowhere else.
+SIGNED_OUT_KITL_SELECTOR=':root, .light, [data-theme="light"]'
+SIGNED_OUT_APPG_SELECTOR=':where(html), html:has(style[data-tenant-branding]:not(:empty)), [data-brand-preview]'
+SIGNED_OUT_PALETTE=(
+  "--background kit --background"
+  "--foreground kit --foreground"
+  "--muted-foreground kit --muted-foreground"
+  "--border kit --border"
+  "--primary kit --primary"
+  "--primary-foreground kit --primary-foreground"
+  "--ring kit --ring"
+  "--gold kit --vx-gold"
+  "--panel app --app-panel"
+  "--note-ok app --d31-note-ok"
+  "--note-info app --d31-note-info"
+  "--note-bad app --d31-note-bad"
+  "--background kitl --background"
+  "--foreground kitl --foreground"
+  "--muted-foreground kitl --muted-foreground"
+  "--border kitl --border"
+  "--primary kitl --primary"
+  "--primary-foreground kitl --primary-foreground"
+  "--ring kitl --ring"
+  "--gold kitl --vx-gold"
+  "--panel kitl --card"
+  "--vx-blue kitl --vx-blue"
+  "--vx-green kitl --vx-green"
+  "--note-ok appg --d31-note-ok"
+  "--note-info appg --d31-note-info"
+  "--note-bad kitl --destructive"
+)
+# css_join_selectors: stdin (uncommented CSS) with a top-level selector list written over several lines (each but the
+# last ending in a comma) joined into one line with single spaces, so a rule is addressed by its whole selector text.
+css_join_selectors() {
+  awk '{
+    t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t)
+    if (acc != "") { t = acc " " t; acc = "" }
+    if (depth == 0 && t ~ /,$/) { acc = t; next }
+    print t
+    o = gsub(/\{/, "{", t); c = gsub(/\}/, "}", t); depth += o - c; if (depth < 0) depth = 0
+  }'
+}
+# css_canon_value CSSFILE SELECTOR PROPERTY: the final value of PROPERTY in the single top-level SELECTOR rule, following
+# whole-value var(--x) aliases within that rule (at most four steps); fails when the rule is not exactly one, the
+# property is not declared exactly once there, or the alias chain does not end in a value.
+css_canon_value() {
+  local decls prop="$3" v i
+  decls="$(css_uncomment "$1" | css_join_selectors | css_rule_decls "$2")"
+  [[ "$(tail -n 1 <<<"$decls")" == "#RULES 1" ]] || return 1
+  for i in 1 2 3 4 5; do
+    [[ "$(grep -cE -- "^${prop}[[:space:]]*:" <<<"$decls")" == 1 ]] || return 1
+    v="$(grep -E -- "^${prop}[[:space:]]*:" <<<"$decls" | sed -E 's/^[^:]*:[[:space:]]*//; s/[[:space:]]*;$//')"
+    if [[ "$v" =~ ^var\((--[a-z0-9-]+)\)$ ]]; then prop="${BASH_REMATCH[1]}"; continue; fi
+    [[ -n "$v" ]] || return 1
+    printf '%s' "$v"
+    return 0
+  done
+  return 1
+}
+# signed_out_style PAGE: the stylesheet the logout-return renderer emits, on one line: its STYLE array (from
+# "const STYLE = [" to "].join("");") reduced to the contents of its string literals, joined as the renderer joins
+# them, without the code's // and /* */ comments, then with every CSS /* */ comment removed. A commented-out rule or
+# declaration is therefore absent here, whether it is a code comment or a CSS comment inside a literal.
+signed_out_style() {
+  sed -n '/^const STYLE = \[$/,/^]\.join("");$/p' "$1" | awk '
+    { line = $0; n = length(line); i = 1
+      while (i <= n) {
+        c = substr(line, i, 1); d = substr(line, i, 2)
+        if (st == 4) { if (d == "*/") { st = 0; i += 2 } else { i++ }; continue }
+        if (st == 0) {
+          if (d == "//") break
+          if (d == "/*") { st = 4; i += 2; continue }
+          if (c == "`") { st = 1 } else if (c == "\"") { st = 2 } else if (c == "\047") { st = 3 }
+          i++; continue
+        }
+        if (c == "\\") { out = out substr(line, i + 1, 1); i += 2; continue }
+        if ((st == 1 && c == "`") || (st == 2 && c == "\"") || (st == 3 && c == "\047")) { st = 0; i++; continue }
+        out = out c; i++
+      }
+      if (st == 1) out = out " "
+    }
+    END { print out }' | css_uncomment /dev/stdin
+}
+# signed_out_palette_check PAGE WEBROOT: the codes of the logout-return palette check. Each SIGNED_OUT_PALETTE entry
+# must resolve in its canonical file under WEBROOT (else SIGNED_OUT_CANON <property>). In the emitted stylesheet
+# (signed_out_style: comments removed; whitespace allowed around the colon, as CSS allows; custom property names are
+# case-sensitive) the property must be declared exactly once, with the canonical value; in PAGE's source the exact text
+# "<property>:<canonical value>" must appear once and no other bounded "<property>:" (whitespace allowed before the
+# colon); else SIGNED_OUT_DECL <property> (missing, commented out, duplicated, overridden or changed). Only those
+# verified declarations are removed; the rest of PAGE, and the rest of the emitted stylesheet (a literal assembled from
+# adjacent strings is whole only there), must carry no colour literal (else SIGNED_OUT_LITERAL), with the same literal
+# expression as the app-owned scan. In the emitted stylesheet one whole declaration, delimited by { ; }, is removed per
+# verified entry.
+signed_out_palette_check() {
+  local page="$1" web="$2" lit='#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab)\(' e name src cprop want css sel decl occ content style residual scope label
+  local rules light_style dark_style src_all light_src dark_src scope_style scope_src
+  local -a codes=()
+  content="$(cat "$page")"
+  style="$(signed_out_style "$page")"
+  residual="$(tr '{};' '\n\n\n' <<<"$style" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/^(--[A-Za-z0-9_-]+)[[:space:]]*:[[:space:]]*/\1:/')"
+  # MR !275: the Light palette is exactly one "html.light{...}" rule; every other declaration is the Dark scope. In the emitted
+  # stylesheet and in PAGE's source alike the Light scope is that rule's body and the Dark scope the rest, so a property is
+  # declared once per scope. No Light rule, or more than one, leaves the Light scope empty (every Light entry fails).
+  rules="$(grep -oE 'html\.light\{[^}]*\}' <<<"$style" || true)"
+  if [[ -n "$rules" && "$(wc -l <<<"$rules")" == 1 ]]; then
+    light_style="${rules#html.light\{}"; light_style="${light_style%\}}"; dark_style="${style/"$rules"/}"
+  else
+    light_style=""; dark_style="$style"
+  fi
+  src_all="$content"
+  if [[ "$src_all" == *'html.light{'* ]]; then
+    light_src="${src_all#*html.light\{}"; light_src="${light_src%%\}*}"; dark_src="${src_all/"html.light{$light_src}"/}"
+  else
+    light_src=""; dark_src="$src_all"
+  fi
+  for e in "${SIGNED_OUT_PALETTE[@]}"; do
+    read -r name src cprop <<<"$e"
+    case "$src" in
+      kit) css="$web/src/styles/theme.css" sel="$SIGNED_OUT_KIT_SELECTOR" scope=dark ;;
+      kitl) css="$web/src/styles/theme.css" sel="$SIGNED_OUT_KITL_SELECTOR" scope=light ;;
+      appg) css="$web/app/globals.css" sel="$SIGNED_OUT_APPG_SELECTOR" scope=light ;;
+      *) css="$web/app/globals.css" sel="$TOKEN_MOCK_SELECTOR" scope=dark ;;
+    esac
+    label="$name"; [[ "$scope" == light ]] && label="$name light"
+    want="$(css_canon_value "$css" "$sel" "$cprop")" || { codes+=("SIGNED_OUT_CANON $label"); continue; }
+    decl="$name:$want"
+    if [[ "$scope" == light ]]; then scope_style="$light_style" scope_src="$light_src"; else scope_style="$dark_style" scope_src="$dark_src"; fi
+    # Every bounded declaration of the property (not a suffix of a longer name) in the scope's emitted stylesheet,
+    # normalized around the colon: exactly the canonical one. In the scope's source: one bounded occurrence, the exact
+    # canonical text.
+    occ="$(grep -oE -- "(^|[^A-Za-z0-9_-])${name}[[:space:]]*:[^;}]*" <<<"$scope_style" | sed -E 's/^[^-]//; s/[[:space:]]*:[[:space:]]*/:/; s/[[:space:]]+$//' || true)"
+    if [[ "$occ" != "$decl" || "$(grep -oE -- "(^|[^A-Za-z0-9_-])${name}[[:space:]]*:" <<<"$scope_src" | wc -l)" != 1 || "$(grep -oF -- "$decl" <<<"$scope_src" | wc -l)" != 1 ]]; then
+      codes+=("SIGNED_OUT_DECL $label"); continue
+    fi
+    content="${content//"$decl"/}"
+    residual="$(D="$decl" awk '!done && $0 == ENVIRON["D"] { done = 1; next } { print }' <<<"$residual")"
+  done
+  { grep -qE -- "$lit" <<<"$content" || grep -qE -- "$lit" <<<"$residual"; } && codes+=("SIGNED_OUT_LITERAL")
+  [[ ${#codes[@]} -eq 0 ]] && return 0
+  printf '%s\n' "${codes[@]}" | LC_ALL=C sort -u
+  return 1
+}
+# MR !266 (supervisor disposition): the logout-return renderer is the one file besides web/app/globals.css that may
+# declare @font-face, and only these three bundled faces, each "ID FONT-URL FAMILY". Its canonical rule is the single
+# @font-face rule of web/app/globals.css whose src is that same-origin pinned URL and whose family is FAMILY.
+SIGNED_OUT_FONTS=(
+  "oswald /fonts/oswald/oswald-wght.ttf Oswald"
+  "barlow-condensed-600 /fonts/barlow-condensed/barlow-condensed-600.ttf Barlow Condensed"
+  "geist /fonts/geist/geist-wght.ttf Geist"
+)
+# css_font_faces CSSFILE: each @font-face rule of CSSFILE (comments removed; the at-keyword in any case, as CSS matches
+# it), one per line, in compact spelling: runs of whitespace collapsed, whitespace around { } ; : removed and the final ;
+# before } dropped. The at-keyword keeps its spelling, so only a lower-case rule can equal a canonical one.
+css_font_faces() {
+  css_uncomment "$1" | tr '\n' ' ' | grep -oiE '@font-face[[:space:]]*\{[^}]*\}' | sed -E 's/[[:space:]]+/ /g; s/ ?([{};:]) ?/\1/g; s/;\}/}/'
+}
+# signed_out_font_check PAGE WEBROOT: the codes of the logout-return font check. Each SIGNED_OUT_FONTS entry must have
+# exactly one canonical rule in WEBROOT/app/globals.css (else SIGNED_OUT_FONT_CANON <id>), and the stylesheet PAGE emits
+# (signed_out_style: a commented-out face is absent) must carry that rule's compact text as exactly one of its faces
+# (else SIGNED_OUT_FONT_DECL <id>: missing, commented out, duplicated or changed). PAGE's whole source, code, comments
+# and stylesheet, and the emitted stylesheet (an at-keyword assembled from adjacent strings is whole only there), must
+# each spell @font-face (in any case) exactly as many times as faces were verified; anything else (an extra, changed,
+# duplicated, upper-case or commented-out face) is FONT_FACE <page>.
+signed_out_font_check() {
+  local page="$1" web="$2" e id url family want faces style pfaces n=0
+  local -a codes=()
+  faces="$(css_font_faces "$web/app/globals.css" || true)"
+  style="$(signed_out_style "$page")"
+  pfaces="$(css_font_faces <(printf '%s\n' "$style") || true)"
+  for e in "${SIGNED_OUT_FONTS[@]}"; do
+    read -r id url family <<<"$e"
+    want="$(grep -F -- "src:url(\"$url\")" <<<"$faces" | grep -F -- "font-family:\"$family\";" || true)"
+    [[ -n "$want" && "$(wc -l <<<"$want")" == 1 ]] || { codes+=("SIGNED_OUT_FONT_CANON $id"); continue; }
+    [[ "$(grep -cxF -- "$want" <<<"$pfaces" || true)" == 1 ]] || { codes+=("SIGNED_OUT_FONT_DECL $id"); continue; }
+    n=$((n + 1))
+  done
+  [[ "$(grep -oiF -- '@font-face' "$page" | wc -l)" == "$n" && "$(grep -oiF -- '@font-face' <<<"$style" | wc -l)" == "$n" ]] || codes+=("FONT_FACE web/$SIGNED_OUT_PAGE_REL")
+  [[ ${#codes[@]} -eq 0 ]] && return 0
+  printf '%s\n' "${codes[@]}" | LC_ALL=C sort -u
+  return 1
+}
 
 static_web_tokens() {
   local ok=1 W="$REPO/web" css="$REPO/web/app/globals.css" T="$WORK/tokens" hits want f
@@ -1208,10 +1458,19 @@ static_web_tokens() {
   # tests/fixtures are outside this scan).
   local -a prod
   mapfile -t prod < <(find "$W/components" "$W/lib" "$W/app" -type f \( -name '*.ts' -o -name '*.tsx' \))
-  local lit='#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab)\('
-  hits="$(grep -nHE -- "$lit" "${prod[@]}" || true)"
-  hits+="$(grep -nE -- "$lit" "$T/app.css" || true)"
+  local lit='#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab)\(' scodes
+  local -a scan=()
+  # MR !266: the logout-return renderer alone is scanned by signed_out_palette_check (its exactly named, canonically
+  # derived palette declarations removed, then this same literal expression); every other app-owned file is scanned here.
+  for f in "${prod[@]}"; do [[ "$f" == "$W/$SIGNED_OUT_PAGE_REL" ]] || scan+=("$f"); done
+  hits="$(grep -nHE -- "$lit" "${scan[@]}" || true)"
   [[ -z "$hits" ]] || { ok=0; log "colour literal in app-owned code: $hits"; }
+  if [[ -f "$W/$SIGNED_OUT_PAGE_REL" ]]; then
+    scodes="$(signed_out_palette_check "$W/$SIGNED_OUT_PAGE_REL" "$W")" || { ok=0; log "web/$SIGNED_OUT_PAGE_REL palette: ${scodes//$'\n'/; }"; }
+  fi
+  # app.css: the one owned exact-mock palette rule is checked against its explicit allowlist; everything else is scanned.
+  local tcodes
+  tcodes="$(token_mock_check "$css")" || { ok=0; log "web/app/globals.css exact-mock palette: ${tcodes//$'\n'/; }"; }
   # Palette utilities in app-owned code only (kit files are exempt). One recorded exception (S15): the literal
   # focus-visible:outline-white on the landing CTA, the kit CtaButton's own fixed label colour.
   local pal='(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]{2,3}|(black|white)\b'
@@ -1225,7 +1484,7 @@ static_web_tokens() {
   # (utility names only: the tenant emitter's --accent-foreground custom property is not a utility).
   hits="$(grep -nHE -- '(^|[^-[:alnum:]_])((bg|from|via|to|fill)-accent\b|[a-z][a-z-]*-accent-foreground\b)' "${prod[@]}" || true)"
   [[ -z "$hits" ]] || { ok=0; log "accent used as a surface or with accent-foreground: $hits"; }
-  [[ $ok == 1 ]] && record B-WEB-TOKENS PASS "palette source = the kit's web/src/styles/theme.css (its manifest SHA-256); web/app/globals.css first statement @import \"../src/globals.css\"; no top-level :root,.light or .dark correction rule (G069 exact-kit owner decision); SEMANTIC_COLOR_TOKENS exactly the 15 saved-branding names, TokenOverrides keyed by them, no role or non-colour token exports; no colour literal in app.css or app-owned code; no palette utility in app-owned components, app or lib (the one S15 landing focus-visible:outline-white); no accent surface or accent-foreground utility" || record B-WEB-TOKENS FAIL "token contract"
+  [[ $ok == 1 ]] && record B-WEB-TOKENS PASS "palette source = the kit's web/src/styles/theme.css (its manifest SHA-256); web/app/globals.css first statement @import \"../src/globals.css\"; no top-level :root,.light or .dark correction rule (G069 exact-kit owner decision); SEMANTIC_COLOR_TOKENS exactly the 15 saved-branding names, TokenOverrides keyed by them, no role or non-colour token exports; no colour literal in app.css or app-owned code, except that web/app/auth/logout-return/signed-out-page.ts (MR !266 renderer, MR !275 one fixed appearance script) declares exactly once per scope each of its 12 named Dark palette properties (--background, --foreground, --muted-foreground, --border, --primary, --primary-foreground, --ring, --gold from the kit's Dark rule in web/src/styles/theme.css, var() aliases followed; --panel, --note-ok, --note-info, --note-bad from the app's Dark rule in web/app/globals.css) and, inside its single html.light rule, its 14 named Light properties (the same names plus --vx-blue and --vx-green; kit :root/.light rule in theme.css, --panel from the kit --card, --note-* from the app's :where(html) status-colour group) each with the value derived from that canonical rule, and carries no other colour literal; no palette utility in app-owned components, app or lib (the one S15 landing focus-visible:outline-white); no accent surface or accent-foreground utility" || record B-WEB-TOKENS FAIL "token contract"
 }
 
 # web_files ROOT: web files (NUL-separated, absolute; no node_modules, build output or lockfile). The real
@@ -1296,13 +1555,20 @@ web_components_check() {
   # named only by components/controls/button-link.tsx, and variant="cta" is used only by the root landing and by the
   # test-only token fixture page, which renders its one CTA link only for ?tenant=platform (no tenant values; the
   # Plan r1 §4 P0.2 "outside the tenant style's effect" probe of the CTA's rest/hover/active label and inset outline).
-  # (i) S22: no placeholder text in app-owned pages and components (so T12 needs no placeholder pair).
+  # (i) S22, as ported with OS005 from the source rule (EPIC-017, owner 2026-11-22: every visible form field carries a short
+  # placeholder): a placeholder is an approved short cue (3 to 60 characters, not a sentinel such as None or N/A) and its colour
+  # is the one app-owned rule in app/globals.css, so a per-field placeholder: colour utility is rejected (UI_PLACEHOLDER_STYLE).
+  local ph_bad='\bplaceholder=\{?"([^"]{0,2}|[[:space:]]+|[^"]{61,}|(None|N/A|n/a|null|undefined|TBD|TODO|Select(\.\.\.)?|-|–|—))"'
+  local ph_style='[^[:alnum:]_.?]placeholder:[a-z]'
   for f in "${src[@]}"; do
     rel="${f#"$root"/}"
     case "$rel" in web/app/* | web/components/* | web/lib/* | web/tests/fixtures/*) ;; *) continue ;; esac
     [[ "$rel" == web/components/controls/button-link.tsx || -z "$(code_lines '\b(CtaButton|ctaButtonVariants)\b' "$f")" ]] || ucodes+=("UI_CTA_TENANT $rel")
     [[ "$rel" == web/components/signup/landing.tsx || "$rel" == web/tests/fixtures/token-scopes/page.tsx || -z "$(code_lines "variant=\{?[\"'\`]cta[\"'\`]" "$f")" ]] || ucodes+=("UI_CTA_TENANT $rel")
-    case "$rel" in web/app/* | web/components/*) [[ -z "$(code_lines '\bplaceholder=' "$f")" ]] || ucodes+=("UI_PLACEHOLDER $rel") ;; esac
+    case "$rel" in web/app/* | web/components/*)
+      [[ -z "$(code_lines "$ph_bad" "$f")" ]] || ucodes+=("UI_PLACEHOLDER $rel")
+      [[ -z "$(code_lines "$ph_style" "$f")" ]] || ucodes+=("UI_PLACEHOLDER_STYLE $rel") ;;
+    esac
   done
   [[ ${#ucodes[@]} -eq 0 ]] && return 0
   printf '%s\n' "${ucodes[@]}" | LC_ALL=C sort -u
@@ -1321,7 +1587,7 @@ static_web_components() {
 # web_design_check ROOT (G048 Plan §8.2, §11.5): prints the sorted reason codes of web's design inputs under
 # ROOT and fails when there are any. The kit reference data (REF_KIT_MANIFEST, REF_BRAND_HASHES) is ROOT's own.
 web_design_check() {
-  local root="$1" f rel ent path svg el attr id tok label n urls text sha p
+  local root="$1" f rel ent path svg el attr id tok label n urls text sha p fcodes
   local lpat='vestive|vitruvian|interlock|restruct|strategic advisor|principal engineer|associate architect|book a free assessment|\$2,000|\$5,000|\$8,000'
   local -a src
   local -A asset=() pins=() seen=() count=() kit=()
@@ -1334,7 +1600,13 @@ web_design_check() {
     # bounded by the exact inventory and the SVG rules below).
     if [[ "$rel" != web/public/* ]]; then
       grep -qiE -- 'fonts\.(googleapis|gstatic)|@import[[:space:]]+url\(|url\([[:space:]]*["'\'']?https?://|(src|href)=["'\''{`]+https?://' "$f" && ucodes+=("DESIGN_REMOTE $rel")
-      [[ "$rel" != web/app/globals.css ]] && grep -qF '@font-face' "$f" && ucodes+=("FONT_FACE $rel")
+      # MR !266: the logout-return renderer alone may carry its three canonical globals.css faces, verified by
+      # signed_out_font_check.
+      if [[ "$rel" == "web/$SIGNED_OUT_PAGE_REL" ]]; then
+        fcodes="$(signed_out_font_check "$f" "$root/web")" || while IFS= read -r p; do ucodes+=("$p"); done <<<"$fcodes"
+      elif [[ "$rel" != web/app/globals.css ]] && grep -qiF '@font-face' "$f"; then
+        ucodes+=("FONT_FACE $rel")
+      fi
     fi
   done
   # globals.css: exactly the five bundled faces (G067), and web CSS url() targets exactly the fonts and the drawing.
@@ -1415,7 +1687,7 @@ web_design_check() {
 static_web_design() {
   local codes
   if codes="$(web_design_check "$REPO")"; then
-    record B-WEB-DESIGN PASS "no remote font or asset URL in web code or styles; @font-face only in globals.css, exactly 5, and web CSS url() targets exactly the 5 bundled fonts and /blueprint/overview.svg; no web file byte-identical to a design-kit asset; no kit identity or marketing literal (G069 S17: except in the web/src files byte-equal to their kit manifest row and in import lines of @/components/vestive modules; and in $REF_KIT_MANIFEST only while its SHA-256 is REF_KIT_MANIFEST_SHA); web/public exactly the ${#WEB_PUBLIC_PINS[@]} pinned files; overview.svg parses with the SVG root and viewBox, has no unsafe byte pattern, only allow-listed elements and attributes, at most 40960 bytes, and the construction, dimensions and structure motifs"
+    record B-WEB-DESIGN PASS "no remote font or asset URL in web code or styles; @font-face only in globals.css, exactly 5, except that web/app/auth/logout-return/signed-out-page.ts (the MR !266 renderer, with one fixed appearance script since MR !275) declares exactly once each of the Oswald, Barlow Condensed 600 and Geist faces, each equal (compact spelling) to its canonical globals.css rule with the same pinned same-origin /fonts URL, and no other @font-face; web CSS url() targets exactly the 5 bundled fonts and /blueprint/overview.svg; no web file byte-identical to a design-kit asset; no kit identity or marketing literal (G069 S17: except in the web/src files byte-equal to their kit manifest row and in import lines of @/components/vestive modules; and in $REF_KIT_MANIFEST only while its SHA-256 is REF_KIT_MANIFEST_SHA); web/public exactly the ${#WEB_PUBLIC_PINS[@]} pinned files; overview.svg parses with the SVG root and viewBox, has no unsafe byte pattern, only allow-listed elements and attributes, at most 40960 bytes, and the construction, dimensions and structure motifs"
   else
     log "web design: ${codes//$'\n'/; }"; record B-WEB-DESIGN FAIL "design inputs"
   fi
@@ -1494,16 +1766,142 @@ static_web_asset_controls() {
   # G069 (Plan r1 S24, S22): a CTA variant on the tenant-served sign-in page (A22), and placeholder text (A23).
   d="$(fresh A22)"; printf '%s\n' 'export const g069Control = <ButtonLink href="/" variant="cta">x</ButtonLink>;' >>"$d/web/app/sign-in/page.tsx"
   asset_case A22 "UI_CTA_TENANT web/app/sign-in/page.tsx" "$d"
+  # A23 (ported with OS005 from the source's EPIC-017 case): one valid cue (positive, accept-form.tsx) must produce no code while a
+  # one-character value, a sentinel, an over-long sentence and a per-field placeholder: colour utility each produce exactly their own code.
   d="$(fresh A23)"; printf '%s\n' 'export const g069Control = <input name="x" placeholder="x" />;' >>"$d/web/app/sign-in/page.tsx"
-  asset_case A23 "UI_PLACEHOLDER web/app/sign-in/page.tsx" "$d"
+  printf '%s\n' 'export const g069Sentinel = <input name="y" placeholder="None" />;' >>"$d/web/components/layout/profile-menu.tsx"
+  printf '%s\n' 'export const g069Long = <input name="z" placeholder="A very long placeholder sentence that reads as help text and not as a short cue here" />;' >>"$d/web/components/layout/brand-mark.tsx"
+  printf '%s\n' 'export const g069Style = <input name="w" className="placeholder:text-foreground" />;' >>"$d/web/components/layout/shell-search.tsx"
+  printf '%s\n' 'export const g069Valid = <input name="ok" placeholder="Name this item" />;' >>"$d/web/components/membership/accept-form.tsx"
+  asset_case A23 $'UI_PLACEHOLDER web/app/sign-in/page.tsx\nUI_PLACEHOLDER web/components/layout/brand-mark.tsx\nUI_PLACEHOLDER web/components/layout/profile-menu.tsx\nUI_PLACEHOLDER_STYLE web/components/layout/shell-search.tsx' "$d"
   # The kit reference data: tampered bytes lose the literal exemption while its 69 rows still parse (A24); an altered
   # row breaks the pinned row set and that file's fidelity, and also loses the exemption (A25).
   d="$(fresh A24)"; printf '# tampered\n' >>"$d/$REF_KIT_MANIFEST"
   asset_case A24 "DESIGN_LITERAL $REF_KIT_MANIFEST" "$d"
   d="$(fresh A25)"; sed -i -E 's#^[0-9a-f]{64}(  kit/src/components/ui/accordion\.tsx)$#0000000000000000000000000000000000000000000000000000000000000000\1#' "$d/$REF_KIT_MANIFEST"
   asset_case A25 $'DESIGN_LITERAL web/tests/reference/kit-source.sha256\nUI_FIDELITY web/src/components/ui/accordion.tsx\nUI_SET' "$d"
+  # G115 (MR !240): the exact-mock palette allowlist matcher (token_mock_check) on mutated copies of globals.css.
+  token_case() {
+    local id="$1" want="$2" css="$3" got verdict=pass
+    got="$(token_mock_check "$css" || true)"
+    [[ "$got" == "$want" ]] || { verdict=FAIL; ok=0; log "token control $id: expected {${want//$'\n'/; }}, got {${got//$'\n'/; }}"; }
+    printf '%s\t%s\t%s\t%s\n' "$id" "${want//$'\n'/;}" "${got//$'\n'/;}" "$verdict" >>"$WORK/asset-controls.tsv"
+  }
+  d="$(fresh T1)"; sed -i 's/--app-panel: #16120f;/--app-panel: #16120e;/' "$d/web/app/globals.css"
+  token_case T1 "TOKEN_MOCK_DECLS" "$d/web/app/globals.css"
+  d="$(fresh T2)"; sed -i 's/^  --app-panel: #16120f;$/  --app-panel: #16120f;\n  --d31-extra: #123456;/' "$d/web/app/globals.css"
+  token_case T2 "TOKEN_MOCK_DECLS" "$d/web/app/globals.css"
+  d="$(fresh T3)"; printf '%s\n' '.g115-control { color: #123456; }' >>"$d/web/app/globals.css"
+  token_case T3 "TOKEN_LITERAL" "$d/web/app/globals.css"
+  d="$(fresh T4)"; printf '%s\n' 'html { --app-panel: #16120f; }' >>"$d/web/app/globals.css"
+  token_case T4 "TOKEN_LITERAL" "$d/web/app/globals.css"
+  d="$(fresh T5)"; sed -i 's/^  --d31-note-ok: #86efac;$/  --d31-note-ok: rgb(134 239 172);/' "$d/web/app/globals.css"
+  token_case T5 "TOKEN_MOCK_DECLS" "$d/web/app/globals.css"
+  token_case T0 "" "$REPO/web/app/globals.css"
+  # MR !266 (Codex disposition A): the logout-return palette matcher (signed_out_palette_check) on mutated copies. A
+  # declaration that fails verification is not removed, so its own literal also yields SIGNED_OUT_LITERAL.
+  signed_case() {
+    local id="$1" want="$2" web="$3" got verdict=pass
+    got="$(signed_out_palette_check "$web/$SIGNED_OUT_PAGE_REL" "$web" || true)"
+    [[ "$got" == "$want" ]] || { verdict=FAIL; ok=0; log "token control $id: expected {${want//$'\n'/; }}, got {${got//$'\n'/; }}"; }
+    printf '%s\t%s\t%s\t%s\n' "$id" "${want//$'\n'/;}" "${got//$'\n'/;}" "$verdict" >>"$WORK/asset-controls.tsv"
+  }
+  local sp="web/$SIGNED_OUT_PAGE_REL"
+  d="$(fresh T7)"; sed -i 's/--panel:#16120f;/--panel:#16120e;/' "$d/$sp"
+  signed_case T7 $'SIGNED_OUT_DECL --panel\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T8)"; sed -i 's/--panel:#16120f;/--panel:#16120f;--panel:#16120f;/' "$d/$sp"
+  signed_case T8 $'SIGNED_OUT_DECL --panel\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T9)"; printf '%s\n' 'export const g266Control = "#123456";' >>"$d/$sp"
+  signed_case T9 "SIGNED_OUT_LITERAL" "$d/web"
+  d="$(fresh T10)"; sed -i 's|--muted-foreground: oklch(0.714 0.014 41.2);|--muted-foreground: oklch(0.714 0.014 41.3);|' "$d/web/src/styles/theme.css"
+  signed_case T10 $'SIGNED_OUT_DECL --muted-foreground\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T11)"; sed -i 's/^  --vx-gold: #f8ce8a;$/  --vx-gold: #f8ce8b;/' "$d/web/src/styles/theme.css"
+  signed_case T11 $'SIGNED_OUT_DECL --gold\nSIGNED_OUT_DECL --ring\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T12)"; sed -i 's/^  --d31-note-bad: #fca5a5;$/  --d31-note-bad: #fca5a6;/' "$d/web/app/globals.css"
+  signed_case T12 $'SIGNED_OUT_DECL --note-bad\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T13)"; sed -i 's/--note-info:#93c5fd;//' "$d/$sp"
+  signed_case T13 "SIGNED_OUT_DECL --note-info" "$d/web"
+  # MR !266 review: the emitted stylesheet, not the raw source text. A later override with whitespace (T14) or a comment
+  # (T16) before the colon, and a declaration only present inside a CSS comment (T15), each produce SIGNED_OUT_DECL.
+  d="$(fresh T14)"; sed -i 's|{:root{--section-y:56px}}|{:root{--section-y:56px;--panel :var(--background)}}|' "$d/$sp"
+  signed_case T14 $'SIGNED_OUT_DECL --panel\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T15)"; sed -i 's|--note-info:#93c5fd;|/*--note-info:#93c5fd;*/|' "$d/$sp"
+  signed_case T15 $'SIGNED_OUT_DECL --note-info\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T16)"; sed -i 's|{:root{--section-y:56px}}|{:root{--section-y:56px;--panel/*x*/:var(--background)}}|' "$d/$sp"
+  signed_case T16 $'SIGNED_OUT_DECL --panel\nSIGNED_OUT_LITERAL' "$d/web"
+  # An extra colour literal that is whole only in the emitted stylesheet: a hex value split by + (T17) and a colour
+  # function name split across two STYLE elements (T18).
+  d="$(fresh T17)"; sed -i '/^  `main{display:block}`,$/a\  ".g266{color:#12" + "3456}",' "$d/$sp"
+  signed_case T17 "SIGNED_OUT_LITERAL" "$d/web"
+  d="$(fresh T18)"; sed -i '/^  `main{display:block}`,$/a\  ".g266{color:rg",\n  "b(1 2 3)}",' "$d/$sp"
+  signed_case T18 "SIGNED_OUT_LITERAL" "$d/web"
+  # MR !275 (supervisor revision, one fixed appearance script): the Light palette rule (html.light) is verified like the Dark
+  # one, against the kit's Light rule and the app's status-colour group. A changed (T19) or duplicated (T23) Light
+  # declaration, a drifted kit Light value (T20, with its --ring alias) and a drifted app Light note expression (T21) produce
+  # SIGNED_OUT_DECL for the Light entry (labelled "light"), the first, second and third with the unverified literal; a
+  # missing Light declaration (T22) produces SIGNED_OUT_DECL alone; an extra literal inside the Light rule (T24) produces
+  # SIGNED_OUT_LITERAL. The Dark entries are untouched by every one of them.
+  d="$(fresh T19)"; sed -i 's/--background:oklch(1 0 0);--foreground/--background:oklch(0.99 0 0);--foreground/' "$d/$sp"
+  signed_case T19 $'SIGNED_OUT_DECL --background light\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T20)"; sed -i 's/^  --vx-gold: #8a5a00;$/  --vx-gold: #8a5a01;/' "$d/web/src/styles/theme.css"
+  signed_case T20 $'SIGNED_OUT_DECL --gold light\nSIGNED_OUT_DECL --ring light\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T21)"; sed -i 's/^  --d31-note-ok: color-mix(in oklab, var(--vx-green) 70%, var(--foreground));$/  --d31-note-ok: color-mix(in oklab, var(--vx-green) 60%, var(--foreground));/' "$d/web/app/globals.css"
+  signed_case T21 "SIGNED_OUT_DECL --note-ok light" "$d/web"
+  d="$(fresh T22)"; sed -i 's/--note-info:color-mix(in oklab, var(--vx-blue) 80%, var(--foreground));//' "$d/$sp"
+  signed_case T22 "SIGNED_OUT_DECL --note-info light" "$d/web"
+  d="$(fresh T23)"; sed -i 's/--gold:#8a5a00;--panel/--gold:#8a5a00;--gold:#8a5a00;--panel/' "$d/$sp"
+  signed_case T23 $'SIGNED_OUT_DECL --gold light\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T24)"; sed -i 's/--gold:#8a5a00;--panel/--gold:#8a5a00;--g275:#123456;--panel/' "$d/$sp"
+  signed_case T24 "SIGNED_OUT_LITERAL" "$d/web"
+  signed_case T6 "" "$REPO/web"
+  # MR !266 (supervisor disposition): the logout-return font allowance (signed_out_font_check inside web_design_check).
+  # F2, F5, F6 and F8 run the whole component and design checks on mutated copies, which proves the matcher is wired in;
+  # every other F case runs the matcher alone, as its codes are the matcher's own and each whole-check run costs the fast
+  # job about 19 s. F0 reads the real inputs. A page face that is not verified leaves its @font-face spelling unaccounted
+  # for, so it also yields FONT_FACE for the page.
+  font_case() {
+    local id="$1" want="$2" web="$3" got verdict=pass
+    got="$(signed_out_font_check "$web/$SIGNED_OUT_PAGE_REL" "$web" || true)"
+    [[ "$got" == "$want" ]] || { verdict=FAIL; ok=0; log "font control $id: expected {${want//$'\n'/; }}, got {${got//$'\n'/; }}"; }
+    printf '%s\t%s\t%s\t%s\n' "$id" "${want//$'\n'/;}" "${got//$'\n'/;}" "$verdict" >>"$WORK/asset-controls.tsv"
+  }
+  font_case F0 "" "$REPO/web"
+  d="$(fresh F1)"; sed -i '/@font-face{font-family:"Geist";/d' "$d/$sp"
+  font_case F1 "SIGNED_OUT_FONT_DECL geist" "$d/web"
+  d="$(fresh F2)"; sed -i 's/font-weight:200 700;/font-weight:300 700;/' "$d/$sp"
+  asset_case F2 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_DECL oswald' "$d"
+  d="$(fresh F3)"; sed -i 's#/fonts/barlow-condensed/barlow-condensed-600.ttf#/fonts/barlow-condensed/barlow-condensed-400.ttf#' "$d/$sp"
+  font_case F3 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_DECL barlow-condensed-600' "$d/web"
+  d="$(fresh F4)"; sed -i '/@font-face{font-family:"Geist";/p' "$d/$sp"
+  font_case F4 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_DECL geist' "$d/web"
+  d="$(fresh F5)"; printf '%s\n' 'export const g266Font = `@font-face{font-family:"Geist Mono";src:url("/fonts/geist-mono/geist-mono-wght.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}`;' >>"$d/$sp"
+  asset_case F5 "FONT_FACE web/app/auth/logout-return/signed-out-page.ts" "$d"
+  d="$(fresh F6)"; sed -i 's/font-weight: 200 700;/font-weight: 200 600;/' "$d/web/app/globals.css"
+  asset_case F6 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_DECL oswald' "$d"
+  d="$(fresh F7)"; sed -i 's/font-family: "Geist"; src/font-family: "Geist Sans"; src/' "$d/web/app/globals.css"
+  font_case F7 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_CANON geist' "$d/web"
+  d="$(fresh F8)"; printf '%s\n' 'export const g266Font = `@font-face{font-family:"Oswald";src:url("/fonts/oswald/oswald-wght.ttf") format("truetype");font-weight:200 700;font-style:normal;font-display:swap}`;' >>"$d/web/app/sign-in/page.tsx"
+  asset_case F8 "FONT_FACE web/app/sign-in/page.tsx" "$d"
+  # MR !266 review: faces are read from the emitted stylesheet and @font-face is matched in any case. The Geist face only
+  # inside a CSS comment (F9) or a code comment (F10) is missing, and its text yields FONT_FACE; an extra upper-case
+  # @FONT-FACE copy of an allowed face (F11) and a later override with whitespace before the colon inside a face (F12)
+  # are rejected.
+  d="$(fresh F9)"; sed -i 's|^  `\(@font-face{font-family:"Geist";.*}\)`,$|  `/*\1*/`,|' "$d/$sp"
+  font_case F9 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_DECL geist' "$d/web"
+  d="$(fresh F10)"; sed -i 's|^  `@font-face{font-family:"Geist";|  // `@font-face{font-family:"Geist";|' "$d/$sp"
+  font_case F10 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_DECL geist' "$d/web"
+  d="$(fresh F11)"; sed -i '/@font-face{font-family:"Geist";/{p;s/@font-face/@FONT-FACE/}' "$d/$sp"
+  font_case F11 "FONT_FACE web/app/auth/logout-return/signed-out-page.ts" "$d/web"
+  d="$(fresh F12)"; sed -i '/@font-face{font-family:"Geist";/s|font-display:swap}`,$|font-display:swap;font-family :"Geist Mono"}`,|' "$d/$sp"
+  font_case F12 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_DECL geist' "$d/web"
+  # An extra face whose at-keyword is split between adjacent strings (F13 by +, F14 upper-case across two STYLE
+  # elements) is whole only in the emitted stylesheet.
+  d="$(fresh F13)"; sed -i '/^  `main{display:block}`,$/a\  "@font-" + "face{font-family:G266}",' "$d/$sp"
+  font_case F13 "FONT_FACE web/app/auth/logout-return/signed-out-page.ts" "$d/web"
+  d="$(fresh F14)"; sed -i '/^  `main{display:block}`,$/a\  "@FONT-",\n  "FACE{font-family:G266}",' "$d/$sp"
+  font_case F14 "FONT_FACE web/app/auth/logout-return/signed-out-page.ts" "$d/web"
   asset_case A13 "" "$REPO"
-  [[ $ok == 1 ]] && record B-WEB-ASSET-CONTROLS PASS "A1-A12 (G069: a byte-altered kit file at its web/src path; asset copies, extra or altered public files, a remote and a misplaced @font-face, unsafe, oversized and motif-less SVGs, a Radix import in a test; A12b a Base UI import in an app-owned module) and A14-A19 (G049, retargeted by G067: another literal in the ESLint configuration; a duplicated, changed or missing reviewed G067 line; a literal in unrelated hidden web code; a literal in another file beside the kit reference data) and A20-A23 (G069: an altered kit file loses the literal exemption; a non-import line naming the kit modules; a CTA variant on the tenant-served sign-in page; placeholder text) and A24-A25 (the kit reference data: tampered bytes lose the literal exemption; an altered row fails the row set and that file's fidelity) each produce exactly their expected codes; A13 (the real inputs) produces none; see asset-controls.tsv" || record B-WEB-ASSET-CONTROLS FAIL "an asset control did not produce exactly its expected code set"
+  [[ $ok == 1 ]] && record B-WEB-ASSET-CONTROLS PASS "A1-A12 (G069: a byte-altered kit file at its web/src path; asset copies, extra or altered public files, a remote and a misplaced @font-face, unsafe, oversized and motif-less SVGs, a Radix import in a test; A12b a Base UI import in an app-owned module) and A14-A19 (G049, retargeted by G067: another literal in the ESLint configuration; a duplicated, changed or missing reviewed G067 line; a literal in unrelated hidden web code; a literal in another file beside the kit reference data) and A20-A23 (G069: an altered kit file loses the literal exemption; a non-import line naming the kit modules; a CTA variant on the tenant-served sign-in page; placeholder text) and A24-A25 (the kit reference data: tampered bytes lose the literal exemption; an altered row fails the row set and that file's fidelity) and T0-T5 (G115 exact-mock palette allowlist on globals.css copies: the real file produces none; a changed value, an extra declaration and an rgb() spelling each produce TOKEN_MOCK_DECLS; a literal rule and the palette entry repeated outside the owned rule each produce TOKEN_LITERAL) and T19-T24 (MR !275 Light palette of the same renderer: a changed Light declaration (T19) produces SIGNED_OUT_DECL for it with SIGNED_OUT_LITERAL; a drifted kit Light alias target --vx-gold (T20, --gold and --ring) produces SIGNED_OUT_DECL for both with SIGNED_OUT_LITERAL; a drifted app Light note expression (T21) and a missing Light declaration (T22) each produce SIGNED_OUT_DECL alone; a duplicated Light declaration (T23) produces SIGNED_OUT_DECL with SIGNED_OUT_LITERAL; an extra Light literal (T24) produces SIGNED_OUT_LITERAL) and T6-T18 (MR !266 logout-return palette matcher on copies of web, read from the source and the emitted stylesheet: T6 the real signed-out-page.ts produces none; a changed (T7) or duplicated (T8) page declaration produces SIGNED_OUT_DECL for it with SIGNED_OUT_LITERAL; an extra colour literal (T9) produces SIGNED_OUT_LITERAL; a drifted canonical kit Dark value (T10), a drifted kit alias target --vx-gold (T11, both --gold and --ring) and a drifted app note tone in globals.css (T12) produce SIGNED_OUT_DECL for the affected entries with SIGNED_OUT_LITERAL; a missing declaration (T13) produces SIGNED_OUT_DECL alone; a later override with whitespace (T14) or a comment (T16) before the colon and a declaration only inside a CSS comment (T15) produce SIGNED_OUT_DECL for it with SIGNED_OUT_LITERAL; an extra literal assembled from adjacent strings, a hex value split by + (T17) or a colour function name split across two STYLE elements (T18), produces SIGNED_OUT_LITERAL) and F0-F14 (MR !266 logout-return font allowance, read from the emitted stylesheet with @font-face in any case; F2, F5, F6 and F8 through the whole component and design checks, the others through the font matcher alone: F0 the real signed-out-page.ts faces produce none; a missing face (F1) produces SIGNED_OUT_FONT_DECL alone; an altered descriptor (F2), an altered URL (F3) and a duplicated face (F4) produce SIGNED_OUT_FONT_DECL for it with FONT_FACE for the page; an extra face (F5) produces FONT_FACE for the page; a drifted canonical globals.css rule (F6) produces SIGNED_OUT_FONT_DECL with FONT_FACE for the page and a missing canonical rule (F7) SIGNED_OUT_FONT_CANON with it; the same allowed face in another app file (F8) produces FONT_FACE for that file; a face only inside a CSS comment (F9) or a code comment (F10) produces SIGNED_OUT_FONT_DECL with FONT_FACE for the page; an extra upper-case @FONT-FACE copy of an allowed face (F11) produces FONT_FACE for the page; a later override with whitespace before the colon inside a face (F12) produces SIGNED_OUT_FONT_DECL with FONT_FACE for the page; an extra face whose at-keyword is split between adjacent strings, by + (F13) or upper-case across two STYLE elements (F14), produces FONT_FACE for the page) each produce exactly their expected codes; A13 (the real inputs) produces none; see asset-controls.tsv" || record B-WEB-ASSET-CONTROLS FAIL "an asset control did not produce exactly its expected code set"
 }
 
 # B-MCP-SOURCE (G014 successor; Plan r8 §7, r1 §7.1): the server links the MCP SDK (exactly its pinned closure),
@@ -1556,7 +1954,7 @@ static_mcp_source() {
   [[ "$(grep -oE 'mux\.Handle(Func)?\([^",)]+' "$m" | LC_ALL=C sort | tr '\n' ' ')" == 'mux.HandleFunc(identity.RouteCallback mux.HandleFunc(identity.RouteLogin mux.HandleFunc(identity.RouteLogout mux.HandleFunc(identity.RouteProviderReturn mux.HandleFunc(identity.RouteRelay mux.HandleFunc(identity.RouteSession mux.HandleFunc(mcp.RouteConnectionsCreate mux.HandleFunc(mcp.RouteConnectionsList mux.HandleFunc(mcp.RouteConnectionsRename mux.HandleFunc(mcp.RouteConnectionsRevoke ' ]] || { ok=0; log "core routes other than the six identity and four MCP setup routes"; }
   [[ "$(sed -nE 's/^[[:space:]]+Route[A-Za-z]+[[:space:]]+= "([^"]+)"$/\1/p' "$REPO/core/internal/identity/http.go" | LC_ALL=C sort | paste -sd'|')" == "$CORE_AUTH_ROUTES" ]] || { ok=0; log "identity route patterns differ from the six reviewed /internal/v1/auth routes"; }
   [[ "$(sed -nE 's/^[[:space:]]+Route[A-Za-z]+[[:space:]]+= "([^"]+)"$/\1/p' "$REPO/core/internal/mcp/routes.go" | LC_ALL=C sort | paste -sd'|')" == "$CORE_MCP_ROUTES" ]] || { ok=0; log "MCP route patterns differ from the four reviewed /internal/v1/mcp routes"; }
-  [[ "$(sed -nE 's/^[[:space:]]+Route[A-Za-z]+[[:space:]]+= "([^"]+)"$/\1/p' "$REPO/core/internal/onboarding/api/http.go" | LC_ALL=C sort | paste -sd'|')" == "$CORE_ONBOARDING_ROUTES" ]] || { ok=0; log "onboarding route patterns differ from the eight reviewed G018 pairs"; }
+  [[ "$(sed -nE 's/^[[:space:]]+Route[A-Za-z]+[[:space:]]+= "([^"]+)"$/\1/p' "$REPO/core/internal/onboarding/api/http.go" | LC_ALL=C sort | paste -sd'|')" == "$CORE_ONBOARDING_ROUTES" ]] || { ok=0; log "onboarding route patterns differ from the nine reviewed G018/OS005 pairs"; }
   [[ "$(sed -nE 's/^[[:space:]]+Route[A-Za-z]+[[:space:]]+= "([^"]+)"$/\1/p' "$REPO/core/internal/membership/api/http.go" | LC_ALL=C sort | paste -sd'|')" == "$CORE_MEMBERSHIP_ROUTES" ]] || { ok=0; log "membership route patterns differ from the nineteen reviewed G019/G060/OS009 pairs"; }
   [[ "$(sed -nE 's/^[[:space:]]+Route[A-Za-z]+[[:space:]]+= "([^"]+)"$/\1/p' "$REPO/core/internal/enrollment/api/http.go" | LC_ALL=C sort | paste -sd'|')" == "$CORE_ENROLLMENT_ROUTES" ]] || { ok=0; log "enrollment route patterns differ from the ten reviewed G058 pairs"; }
   [[ "$(sed -nE 's/^[[:space:]]+Route[A-Za-z]+[[:space:]]+= "([^"]+)"$/\1/p' "$REPO/core/internal/signup/api/http.go" | LC_ALL=C sort | paste -sd'|')" == "$CORE_SIGNUP_ROUTES" ]] || { ok=0; log "signup route patterns differ from the seven reviewed G062 pairs"; }
@@ -1585,7 +1983,7 @@ MIGRATION_00009_SHA=7fbfe7f9671d702e9ea1b4ed89f5e7c925e2409e2e3dd2dfc60e68022ade
 static_migration_set() {
   local ok=1 set
   set="$(cd "$REPO/core/migrations" && ls ./*.sql | tr '\n' ' ')"
-  [[ "$set" == "./00001_baseline.sql ./00002_identity.sql ./00003_tenancy.sql ./00004_business_profiles.sql ./00005_organization_policy.sql ./00006_row_level_security.sql ./00007_stored_objects.sql ./00008_audit_events.sql ./00009_retention_maintenance.sql ./00010_mcp_connections.sql ./00011_organization_domains.sql ./00012_session_binding_and_claim_exclusivity.sql ./00013_organization_branding.sql ./00014_group_onboarding.sql ./00015_membership_invitations.sql ./00016_organization_enrollment.sql ./00017_group_authority.sql ./00018_platform_signup.sql ./00019_mcp_connection_names.sql ./00020_labels.sql ./00021_platform_labels.sql ./00022_default_tenant.sql ./00023_account_profiles.sql ./00024_group_member_profiles.sql ./00025_friendly_address.sql ./00026_invite_directory_privacy.sql ./00027_group_address_invitations.sql " ]] || { ok=0; log "normal migration set: $set"; }
+  [[ "$set" == "./00001_baseline.sql ./00002_identity.sql ./00003_tenancy.sql ./00004_business_profiles.sql ./00005_organization_policy.sql ./00006_row_level_security.sql ./00007_stored_objects.sql ./00008_audit_events.sql ./00009_retention_maintenance.sql ./00010_mcp_connections.sql ./00011_organization_domains.sql ./00012_session_binding_and_claim_exclusivity.sql ./00013_organization_branding.sql ./00014_group_onboarding.sql ./00015_membership_invitations.sql ./00016_organization_enrollment.sql ./00017_group_authority.sql ./00018_platform_signup.sql ./00019_mcp_connection_names.sql ./00020_labels.sql ./00021_platform_labels.sql ./00022_default_tenant.sql ./00023_account_profiles.sql ./00024_group_member_profiles.sql ./00025_friendly_address.sql ./00026_invite_directory_privacy.sql ./00027_group_address_invitations.sql ./00028_new_organization_open_enrollment.sql ./00029_group_business_profile_replace.sql " ]] || { ok=0; log "normal migration set: $set"; }
   [[ "$(sha_of "$REPO/core/migrations/00001_baseline.sql")" == "$MIGRATION_00001_SHA" ]] || { ok=0; log "00001_baseline.sql differs from its accepted digest"; }
   [[ "$(sha_of "$REPO/core/migrations/00002_identity.sql")" == "$MIGRATION_00002_SHA" ]] || { ok=0; log "00002_identity.sql differs from its accepted digest"; }
   [[ "$(sha_of "$REPO/core/migrations/00003_tenancy.sql")" == "$MIGRATION_00003_SHA" ]] || { ok=0; log "00003_tenancy.sql differs from its accepted digest"; }
@@ -1597,7 +1995,7 @@ static_migration_set() {
   [[ "$(sha_of "$REPO/core/migrations/00009_retention_maintenance.sql")" == "$MIGRATION_00009_SHA" ]] || { ok=0; log "00009_retention_maintenance.sql differs from its accepted digest"; }
   [[ "$(sha_of "$REPO/core/migrations/00010_mcp_connections.sql")" == "$MIGRATION_00010_SHA" ]] || { ok=0; log "00010_mcp_connections.sql differs from its accepted digest"; }
   if find "$REPO/core" -name '9*.sql' | grep -v '/internal/migrate/testdata/synthetic/'; then ok=0; log "synthetic migration outside testdata"; fi
-  [[ $ok == 1 ]] && record B-MIGRATE-SET PASS "normal set = {00001_baseline.sql, 00002_identity.sql, 00003_tenancy.sql, 00004_business_profiles.sql, 00005_organization_policy.sql, 00006_row_level_security.sql, 00007_stored_objects.sql, 00008_audit_events.sql, 00009_retention_maintenance.sql, 00010_mcp_connections.sql, 00011_organization_domains.sql, 00012_session_binding_and_claim_exclusivity.sql, 00013_organization_branding.sql, 00014_group_onboarding.sql, 00015_membership_invitations.sql, 00016_organization_enrollment.sql, 00017_group_authority.sql, 00018_platform_signup.sql, 00019_mcp_connection_names.sql, 00020_labels.sql, 00021_platform_labels.sql, 00022_default_tenant.sql, 00023_account_profiles.sql, 00024_group_member_profiles.sql, 00025_friendly_address.sql, 00026_invite_directory_privacy.sql, 00027_group_address_invitations.sql}; 00001, 00002, 00003, 00004, 00005, 00006, 00007, 00008, 00009 and 00010 equal their accepted digests; the synthetic probe exists only under core/internal/migrate/testdata" || record B-MIGRATE-SET FAIL "migration set"
+  [[ $ok == 1 ]] && record B-MIGRATE-SET PASS "normal set = {00001_baseline.sql, 00002_identity.sql, 00003_tenancy.sql, 00004_business_profiles.sql, 00005_organization_policy.sql, 00006_row_level_security.sql, 00007_stored_objects.sql, 00008_audit_events.sql, 00009_retention_maintenance.sql, 00010_mcp_connections.sql, 00011_organization_domains.sql, 00012_session_binding_and_claim_exclusivity.sql, 00013_organization_branding.sql, 00014_group_onboarding.sql, 00015_membership_invitations.sql, 00016_organization_enrollment.sql, 00017_group_authority.sql, 00018_platform_signup.sql, 00019_mcp_connection_names.sql, 00020_labels.sql, 00021_platform_labels.sql, 00022_default_tenant.sql, 00023_account_profiles.sql, 00024_group_member_profiles.sql, 00025_friendly_address.sql, 00026_invite_directory_privacy.sql, 00027_group_address_invitations.sql, 00028_new_organization_open_enrollment.sql, 00029_group_business_profile_replace.sql}; 00001, 00002, 00003, 00004, 00005, 00006, 00007, 00008, 00009 and 00010 equal their accepted digests; the synthetic probe exists only under core/internal/migrate/testdata" || record B-MIGRATE-SET FAIL "migration set"
 }
 
 static_dockerignore() {
@@ -2221,6 +2619,8 @@ suite_root() {
      grep -qP '^migration\t00023_account_profiles\.sql\tpending' "$WORK/root-migrate.log" &&
      grep -qP '^migration\t00024_group_member_profiles\.sql\tpending' "$WORK/root-migrate.log" &&
      grep -qP '^migration\t00027_group_address_invitations\.sql\tpending' "$WORK/root-migrate.log" &&
+     grep -qP '^migration\t00028_new_organization_open_enrollment\.sql\tpending' "$WORK/root-migrate.log" &&
+     grep -qP '^migration\t00029_group_business_profile_replace\.sql\tpending' "$WORK/root-migrate.log" &&
      grep -qP '^applied\t00001_baseline\.sql$' "$WORK/root-migrate.log" &&
      grep -qP '^applied\t00002_identity\.sql$' "$WORK/root-migrate.log" &&
      grep -qP '^applied\t00003_tenancy\.sql$' "$WORK/root-migrate.log" &&
@@ -2246,6 +2646,8 @@ suite_root() {
      grep -qP '^applied\t00023_account_profiles\.sql$' "$WORK/root-migrate.log" &&
      grep -qP '^applied\t00024_group_member_profiles\.sql$' "$WORK/root-migrate.log" &&
      grep -qP '^applied\t00027_group_address_invitations\.sql$' "$WORK/root-migrate.log" &&
+     grep -qP '^applied\t00028_new_organization_open_enrollment\.sql$' "$WORK/root-migrate.log" &&
+     grep -qP '^applied\t00029_group_business_profile_replace\.sql$' "$WORK/root-migrate.log" &&
      grep -qP '^migration\t00001_baseline\.sql\tapplied\t' "$WORK/root-migrate.log" &&
      grep -qP '^migration\t00002_identity\.sql\tapplied\t' "$WORK/root-migrate.log" &&
      grep -qP '^migration\t00003_tenancy\.sql\tapplied\t' "$WORK/root-migrate.log" &&
@@ -2271,7 +2673,9 @@ suite_root() {
      grep -qP '^migration\t00023_account_profiles\.sql\tapplied\t' "$WORK/root-migrate.log" &&
      grep -qP '^migration\t00024_group_member_profiles\.sql\tapplied\t' "$WORK/root-migrate.log" &&
      grep -qP '^migration\t00027_group_address_invitations\.sql\tapplied\t' "$WORK/root-migrate.log" &&
-     [[ "$(grep -P '^current_version\t' "$WORK/root-migrate.log" | tr '\n' ' ')" == $'current_version\t0 current_version\t27 current_version\t27 ' ]]; then :
+     grep -qP '^migration\t00028_new_organization_open_enrollment\.sql\tapplied\t' "$WORK/root-migrate.log" &&
+     grep -qP '^migration\t00029_group_business_profile_replace\.sql\tapplied\t' "$WORK/root-migrate.log" &&
+     [[ "$(grep -P '^current_version\t' "$WORK/root-migrate.log" | tr '\n' ' ')" == $'current_version\t0 current_version\t29 current_version\t29 ' ]]; then :
   else ok_docs=0; tail -30 "$WORK/root-migrate.log"; log "migrate block"; fi
 
   local core_port web_port
@@ -2860,6 +3264,8 @@ FROM pg_roles r WHERE r.rolname = '${db}_runtime'"
 # $MIG_RELATIONS.
 # OS009 (W1's version-27 catalog pins, coordinator relay): 97 at version 27, unchanged from the version-25 baseline, so
 # 00026 and 00027 add no relation and the version-26 rollback/inspect steps share the literal.
+# OS005 (Plan r5 §10.3 H5): still 97 at version 29; 00028 replaces two functions and 00029 replaces functions and adds
+# a trigger, no relation, so the version-28 rollback/inspect steps share the literal.
 MIG_RELATIONS=97
 
 # G064 B-IT-ISOLATION (Plan r2 §6): T-1, T-1a, T-1b, T-1c, T-2, T-3, T-4, T-5a-c, T-6 (reporter fail-closed) and the T-7
@@ -3292,7 +3698,7 @@ suite_migrations() {
   # B-PLATFORM-ADDRESS-CATALOG names).
   # The seven steps run only at versions 0 (fresh version and status), 25 (apply, reapply, re-apply) and 24 (rollback,
   # inspect), so B-MIGRATE-CATALOG expects exactly the unique rows P, roles 0 and roles 97 (OS008: the apply, reapply and
-  # re-apply steps now run at version 27 (OS009) and the rollback and inspect steps at version 26 (both 97: W1's version-27 catalog pin); OS008 retired the 94
+  # re-apply steps now run at version 29 (OS005; OS009 had 27) and the rollback and inspect steps at version 28 (both 97: 00028 and 00029 add no relation); OS008 retired the 94
   # row, G075 the 89 row, G071 the 88 row, G057 the 79 row, G063 the 71 row, G060 the 56 row, G018 staging repair R1 the
   # 48).
   r_expect="app_owner=$owner runtime_super=f runtime_bypassrls=f runtime_member_owner=f runtime_member_migrator=f runtime_owned=0 migrator_grant=inherit=f,set=t app_objects_beyond_metadata="
@@ -3315,21 +3721,21 @@ suite_migrations() {
   mig_step 1-fresh-version 0 "$version_line" '^current_version\t0$'
   compose "$M" down -v >/dev/null 2>&1 || { ok=0; log "down -v before the fresh-status step failed"; }
   docker volume ls -q --filter "label=com.docker.compose.project=$project" | grep -q . && { ok=0; log "volumes survived down -v before the fresh-status step"; }
-  mig_step 2-fresh-status 0 "$status_line" '^migration\t00001_baseline\.sql\tpending' '^migration\t00002_identity\.sql\tpending' '^migration\t00003_tenancy\.sql\tpending' '^migration\t00004_business_profiles\.sql\tpending' '^migration\t00005_organization_policy\.sql\tpending' '^migration\t00006_row_level_security\.sql\tpending' '^migration\t00007_stored_objects\.sql\tpending' '^migration\t00008_audit_events\.sql\tpending' '^migration\t00009_retention_maintenance\.sql\tpending' '^migration\t00010_mcp_connections\.sql\tpending' '^migration\t00011_organization_domains\.sql\tpending' '^migration\t00012_session_binding_and_claim_exclusivity\.sql\tpending' '^migration\t00013_organization_branding\.sql\tpending' '^migration\t00014_group_onboarding\.sql\tpending' '^migration\t00015_membership_invitations\.sql\tpending' '^migration\t00016_organization_enrollment\.sql\tpending' '^migration\t00017_group_authority\.sql\tpending' '^migration\t00018_platform_signup\.sql\tpending' '^migration\t00019_mcp_connection_names\.sql\tpending' '^migration\t00020_labels\.sql\tpending' '^migration\t00021_platform_labels\.sql\tpending' '^migration\t00022_default_tenant\.sql\tpending' '^migration\t00023_account_profiles\.sql\tpending' '^migration\t00024_group_member_profiles\.sql\tpending' '^migration\t00025_friendly_address\.sql\tpending' '^migration\t00026_invite_directory_privacy\.sql\tpending' '^migration\t00027_group_address_invitations\.sql\tpending' '^current_version\t0$'
-  mig_step 3-apply "$MIG_RELATIONS" "$(docs_block "$doc" migrations:apply)" '^applied\t00001_baseline\.sql$' '^applied\t00002_identity\.sql$' '^applied\t00003_tenancy\.sql$' '^applied\t00004_business_profiles\.sql$' '^applied\t00005_organization_policy\.sql$' '^applied\t00006_row_level_security\.sql$' '^applied\t00007_stored_objects\.sql$' '^applied\t00008_audit_events\.sql$' '^applied\t00009_retention_maintenance\.sql$' '^applied\t00010_mcp_connections\.sql$' '^applied\t00011_organization_domains\.sql$' '^applied\t00012_session_binding_and_claim_exclusivity\.sql$' '^applied\t00013_organization_branding\.sql$' '^applied\t00014_group_onboarding\.sql$' '^applied\t00015_membership_invitations\.sql$' '^applied\t00016_organization_enrollment\.sql$' '^applied\t00017_group_authority\.sql$' '^applied\t00018_platform_signup\.sql$' '^applied\t00019_mcp_connection_names\.sql$' '^applied\t00020_labels\.sql$' '^applied\t00021_platform_labels\.sql$' '^applied\t00022_default_tenant\.sql$' '^applied\t00023_account_profiles\.sql$' '^applied\t00024_group_member_profiles\.sql$' '^applied\t00025_friendly_address\.sql$' '^applied\t00026_invite_directory_privacy\.sql$' '^applied\t00027_group_address_invitations\.sql$' '^current_version\t27$'
-  mig_step 4-reapply "$MIG_RELATIONS" "$(docs_block "$doc" migrations:reapply)" '^rolled_back\t00027_group_address_invitations\.sql$' '^applied\t00027_group_address_invitations\.sql$' '^current_version\t27$'
-  mig_step 5-rollback "$MIG_RELATIONS" "$(docs_block "$doc" migrations:rollback)" '^rolled_back\t00027_group_address_invitations\.sql$' '^current_version\t26$'
-  mig_step 6-inspect "$MIG_RELATIONS" "$(docs_block "$doc" migrations:inspect)" '^migration\t00001_baseline\.sql\tapplied\t' '^migration\t00002_identity\.sql\tapplied\t' '^migration\t00003_tenancy\.sql\tapplied\t' '^migration\t00004_business_profiles\.sql\tapplied\t' '^migration\t00005_organization_policy\.sql\tapplied\t' '^migration\t00006_row_level_security\.sql\tapplied\t' '^migration\t00007_stored_objects\.sql\tapplied\t' '^migration\t00008_audit_events\.sql\tapplied\t' '^migration\t00009_retention_maintenance\.sql\tapplied\t' '^migration\t00010_mcp_connections\.sql\tapplied\t' '^migration\t00011_organization_domains\.sql\tapplied\t' '^migration\t00012_session_binding_and_claim_exclusivity\.sql\tapplied\t' '^migration\t00013_organization_branding\.sql\tapplied\t' '^migration\t00014_group_onboarding\.sql\tapplied\t' '^migration\t00015_membership_invitations\.sql\tapplied\t' '^migration\t00016_organization_enrollment\.sql\tapplied\t' '^migration\t00017_group_authority\.sql\tapplied\t' '^migration\t00018_platform_signup\.sql\tapplied\t' '^migration\t00019_mcp_connection_names\.sql\tapplied\t' '^migration\t00020_labels\.sql\tapplied\t' '^migration\t00021_platform_labels\.sql\tapplied\t' '^migration\t00022_default_tenant\.sql\tapplied\t' '^migration\t00023_account_profiles\.sql\tapplied\t' '^migration\t00024_group_member_profiles\.sql\tapplied\t' '^migration\t00025_friendly_address\.sql\tapplied\t' '^migration\t00026_invite_directory_privacy\.sql\tapplied\t' '^migration\t00027_group_address_invitations\.sql\tpending' '^current_version\t26$'
-  mig_step 7-apply "$MIG_RELATIONS" "$(docs_block "$doc" migrations:apply)" '^applied\t00027_group_address_invitations\.sql$' '^current_version\t27$'
+  mig_step 2-fresh-status 0 "$status_line" '^migration\t00001_baseline\.sql\tpending' '^migration\t00002_identity\.sql\tpending' '^migration\t00003_tenancy\.sql\tpending' '^migration\t00004_business_profiles\.sql\tpending' '^migration\t00005_organization_policy\.sql\tpending' '^migration\t00006_row_level_security\.sql\tpending' '^migration\t00007_stored_objects\.sql\tpending' '^migration\t00008_audit_events\.sql\tpending' '^migration\t00009_retention_maintenance\.sql\tpending' '^migration\t00010_mcp_connections\.sql\tpending' '^migration\t00011_organization_domains\.sql\tpending' '^migration\t00012_session_binding_and_claim_exclusivity\.sql\tpending' '^migration\t00013_organization_branding\.sql\tpending' '^migration\t00014_group_onboarding\.sql\tpending' '^migration\t00015_membership_invitations\.sql\tpending' '^migration\t00016_organization_enrollment\.sql\tpending' '^migration\t00017_group_authority\.sql\tpending' '^migration\t00018_platform_signup\.sql\tpending' '^migration\t00019_mcp_connection_names\.sql\tpending' '^migration\t00020_labels\.sql\tpending' '^migration\t00021_platform_labels\.sql\tpending' '^migration\t00022_default_tenant\.sql\tpending' '^migration\t00023_account_profiles\.sql\tpending' '^migration\t00024_group_member_profiles\.sql\tpending' '^migration\t00025_friendly_address\.sql\tpending' '^migration\t00026_invite_directory_privacy\.sql\tpending' '^migration\t00027_group_address_invitations\.sql\tpending' '^migration\t00028_new_organization_open_enrollment\.sql\tpending' '^migration\t00029_group_business_profile_replace\.sql\tpending' '^current_version\t0$'
+  mig_step 3-apply "$MIG_RELATIONS" "$(docs_block "$doc" migrations:apply)" '^applied\t00001_baseline\.sql$' '^applied\t00002_identity\.sql$' '^applied\t00003_tenancy\.sql$' '^applied\t00004_business_profiles\.sql$' '^applied\t00005_organization_policy\.sql$' '^applied\t00006_row_level_security\.sql$' '^applied\t00007_stored_objects\.sql$' '^applied\t00008_audit_events\.sql$' '^applied\t00009_retention_maintenance\.sql$' '^applied\t00010_mcp_connections\.sql$' '^applied\t00011_organization_domains\.sql$' '^applied\t00012_session_binding_and_claim_exclusivity\.sql$' '^applied\t00013_organization_branding\.sql$' '^applied\t00014_group_onboarding\.sql$' '^applied\t00015_membership_invitations\.sql$' '^applied\t00016_organization_enrollment\.sql$' '^applied\t00017_group_authority\.sql$' '^applied\t00018_platform_signup\.sql$' '^applied\t00019_mcp_connection_names\.sql$' '^applied\t00020_labels\.sql$' '^applied\t00021_platform_labels\.sql$' '^applied\t00022_default_tenant\.sql$' '^applied\t00023_account_profiles\.sql$' '^applied\t00024_group_member_profiles\.sql$' '^applied\t00025_friendly_address\.sql$' '^applied\t00026_invite_directory_privacy\.sql$' '^applied\t00027_group_address_invitations\.sql$' '^applied\t00028_new_organization_open_enrollment\.sql$' '^applied\t00029_group_business_profile_replace\.sql$' '^current_version\t29$'
+  mig_step 4-reapply "$MIG_RELATIONS" "$(docs_block "$doc" migrations:reapply)" '^rolled_back\t00029_group_business_profile_replace\.sql$' '^applied\t00029_group_business_profile_replace\.sql$' '^current_version\t29$'
+  mig_step 5-rollback "$MIG_RELATIONS" "$(docs_block "$doc" migrations:rollback)" '^rolled_back\t00029_group_business_profile_replace\.sql$' '^current_version\t28$'
+  mig_step 6-inspect "$MIG_RELATIONS" "$(docs_block "$doc" migrations:inspect)" '^migration\t00001_baseline\.sql\tapplied\t' '^migration\t00002_identity\.sql\tapplied\t' '^migration\t00003_tenancy\.sql\tapplied\t' '^migration\t00004_business_profiles\.sql\tapplied\t' '^migration\t00005_organization_policy\.sql\tapplied\t' '^migration\t00006_row_level_security\.sql\tapplied\t' '^migration\t00007_stored_objects\.sql\tapplied\t' '^migration\t00008_audit_events\.sql\tapplied\t' '^migration\t00009_retention_maintenance\.sql\tapplied\t' '^migration\t00010_mcp_connections\.sql\tapplied\t' '^migration\t00011_organization_domains\.sql\tapplied\t' '^migration\t00012_session_binding_and_claim_exclusivity\.sql\tapplied\t' '^migration\t00013_organization_branding\.sql\tapplied\t' '^migration\t00014_group_onboarding\.sql\tapplied\t' '^migration\t00015_membership_invitations\.sql\tapplied\t' '^migration\t00016_organization_enrollment\.sql\tapplied\t' '^migration\t00017_group_authority\.sql\tapplied\t' '^migration\t00018_platform_signup\.sql\tapplied\t' '^migration\t00019_mcp_connection_names\.sql\tapplied\t' '^migration\t00020_labels\.sql\tapplied\t' '^migration\t00021_platform_labels\.sql\tapplied\t' '^migration\t00022_default_tenant\.sql\tapplied\t' '^migration\t00023_account_profiles\.sql\tapplied\t' '^migration\t00024_group_member_profiles\.sql\tapplied\t' '^migration\t00025_friendly_address\.sql\tapplied\t' '^migration\t00026_invite_directory_privacy\.sql\tapplied\t' '^migration\t00027_group_address_invitations\.sql\tapplied\t' '^migration\t00028_new_organization_open_enrollment\.sql\tapplied\t' '^migration\t00029_group_business_profile_replace\.sql\tpending' '^current_version\t28$'
+  mig_step 7-apply "$MIG_RELATIONS" "$(docs_block "$doc" migrations:apply)" '^applied\t00029_group_business_profile_replace\.sql$' '^current_version\t29$'
   # Production refuses destructive commands before connecting.
   for step in down reapply; do
     local rc=0; out="$(compose_migrate "$M" run --rm -e APP_ENV=production migrate "$step" 2>&1)" || rc=$?
     [[ $rc == 2 ]] && grep -q "refusing $step with APP_ENV=production" <<<"$out" || { ok=0; log "production $step: exit $rc"; }
   done
-  out="$(compose_migrate "$M" run --rm migrate version 2>&1)"; grep -qP '^current_version\t27$' <<<"$out" || { ok=0; log "production refusals changed the version"; }
-  [[ $ok == 1 ]] && record B-MIGRATE-CLI PASS "MIGRATIONS.md commands verbatim on a fresh volume with 00001_baseline, 00002_identity, 00003_tenancy, 00004_business_profiles, 00005_organization_policy, 00006_row_level_security, 00007_stored_objects, 00008_audit_events, 00009_retention_maintenance, 00010_mcp_connections, 00011_organization_domains, 00012_session_binding_and_claim_exclusivity, 00013_organization_branding, 00014_group_onboarding, 00015_membership_invitations, 00016_organization_enrollment, 00017_group_authority, 00018_platform_signup, 00019_mcp_connection_names, 00020_labels, 00021_platform_labels, 00022_default_tenant, 00023_account_profiles, 00024_group_member_profiles, 00025_friendly_address, 00026_invite_directory_privacy and 00027_group_address_invitations: version, status (fresh, all twenty-seven pending), up (to 27), reapply (00027), down (to 26), status+version (00027 pending), up (to 27) with asserted output; down/reapply refused with APP_ENV=production (exit 2, version unchanged)" || record B-MIGRATE-CLI FAIL "migration commands"
+  out="$(compose_migrate "$M" run --rm migrate version 2>&1)"; grep -qP '^current_version\t29$' <<<"$out" || { ok=0; log "production refusals changed the version"; }
+  [[ $ok == 1 ]] && record B-MIGRATE-CLI PASS "MIGRATIONS.md commands verbatim on a fresh volume with 00001_baseline, 00002_identity, 00003_tenancy, 00004_business_profiles, 00005_organization_policy, 00006_row_level_security, 00007_stored_objects, 00008_audit_events, 00009_retention_maintenance, 00010_mcp_connections, 00011_organization_domains, 00012_session_binding_and_claim_exclusivity, 00013_organization_branding, 00014_group_onboarding, 00015_membership_invitations, 00016_organization_enrollment, 00017_group_authority, 00018_platform_signup, 00019_mcp_connection_names, 00020_labels, 00021_platform_labels, 00022_default_tenant, 00023_account_profiles, 00024_group_member_profiles, 00025_friendly_address, 00026_invite_directory_privacy, 00027_group_address_invitations, 00028_new_organization_open_enrollment and 00029_group_business_profile_replace: version, status (fresh, all twenty-nine pending), up (to 29), reapply (00029), down (to 28), status+version (00029 pending), up (to 29) with asserted output; down/reapply refused with APP_ENV=production (exit 2, version unchanged)" || record B-MIGRATE-CLI FAIL "migration commands"
   if [[ "$(wc -l <"$P_LOG")" == 14 && "$(cut -f2- "$P_LOG" | LC_ALL=C sort -u | tr '\n' '|')" == "$p_expect|roles"$'\t'"${r_expect}0|roles"$'\t'"${r_expect}${MIG_RELATIONS}|" ]]; then
-    record B-MIGRATE-CATALOG PASS "14 catalog lines after each of the 7 steps (incl. fresh version and fresh status before the baseline): $p_expect at every step; ${r_expect}0 at version 0 (fresh version, fresh status) ${r_expect}${MIG_RELATIONS} at version 27 (apply, reapply, re-apply; OS008's 00025 adds a column, functions and a trigger, no relation) and at version 26 (rollback, inspect): the 35 G004-G006 relations, the 3 G009 stored-object relations, the 4 G014 connection relations, the 6 G016 domain relations, the 2 G017 branding relations, the 6 G019 invitation relations, the 15 G058 enrollment relations, the 8 G062 signup relations, the 9 G020 label relations, the 1 G057 platform-label index, the 5 G074 profile relations and the 3 G075 Group member profile relations (00014, 00017, 00019, 00022 and 00025 add no relation; no step runs at another version)"
+    record B-MIGRATE-CATALOG PASS "14 catalog lines after each of the 7 steps (incl. fresh version and fresh status before the baseline): $p_expect at every step; ${r_expect}0 at version 0 (fresh version, fresh status) ${r_expect}${MIG_RELATIONS} at version 29 (apply, reapply, re-apply; OS008's 00025 adds a column, functions and a trigger, no relation; OS005's 00028 and 00029 replace functions and add a trigger, no relation) and at version 28 (rollback, inspect): the 35 G004-G006 relations, the 3 G009 stored-object relations, the 4 G014 connection relations, the 6 G016 domain relations, the 2 G017 branding relations, the 6 G019 invitation relations, the 15 G058 enrollment relations, the 8 G062 signup relations, the 9 G020 label relations, the 1 G057 platform-label index, the 5 G074 profile relations and the 3 G075 Group member profile relations (00014, 00017, 00019, 00022 and 00025 add no relation; no step runs at another version)"
   else record B-MIGRATE-CATALOG FAIL "catalog assertions (see $P_LOG)"; fi
 
   # G064 (Plan r2 §2.1, §3.1, §6): at the bound top version with the verified catalog, one read-only `migrate status` of
@@ -3739,10 +4145,10 @@ GO_IT_migrations=(migrate-it\|B-MIGRATE-IT identity-catalog\|B-IDENTITY-CATALOG 
   audit-persist-verify\|B-AUDIT-MIGRATION audit-it\|B-AUDIT-IT retention-catalog\|B-RETENTION-CATALOG retention-it\|B-RETENTION-IT
   mcp-catalog\|B-MCP-CATALOG mcp-it\|B-MCP-IT mcp-facade-it\|B-MCP-IT domains-catalog\|B-DOMAINS-CATALOG domains-it\|B-DOMAINS-IT
   friendly-address-it\|B-DOMAINS-IT friendly-address-http\|B-DOMAINS-IT
-  branding-catalog\|B-BRANDING-CATALOG branding-it\|B-BRANDING-IT onboarding-catalog\|B-ONBOARDING-CATALOG onboarding-it\|B-ONBOARDING-IT
+  branding-catalog\|B-BRANDING-CATALOG branding-it\|B-BRANDING-IT onboarding-catalog\|B-ONBOARDING-CATALOG onboarding-replace-catalog\|B-ONBOARDING-CATALOG onboarding-it\|B-ONBOARDING-IT
   membership-catalog\|B-MEMBERSHIP-CATALOG invite-privacy-catalog\|B-MEMBERSHIP-CATALOG address-invitations-catalog\|B-MEMBERSHIP-CATALOG
   membership-it\|B-MEMBERSHIP-IT address-issue-it\|B-MEMBERSHIP-IT address-accept-it\|B-MEMBERSHIP-IT group-roster-it\|B-MEMBERSHIP-IT
-  enrollment-catalog\|B-ENROLLMENT-CATALOG enrollment-it\|B-ENROLLMENT-IT address-callback-it\|B-ENROLLMENT-IT signup-catalog\|B-SIGNUP-CATALOG signup-it\|B-SIGNUP-IT labels-catalog\|B-LABELS-CATALOG
+  enrollment-catalog\|B-ENROLLMENT-CATALOG enrollment-it\|B-ENROLLMENT-IT address-callback-it\|B-ENROLLMENT-IT signup-catalog\|B-SIGNUP-CATALOG signup-it\|B-SIGNUP-IT signup-open-enrollment-catalog\|B-SIGNUP-CATALOG labels-catalog\|B-LABELS-CATALOG
   labels-it\|B-LABELS-IT labels-ordering\|B-LABELS-ORDERING platform-address-catalog\|B-PLATFORM-ADDRESS-CATALOG
   friendly-address-catalog\|B-PLATFORM-ADDRESS-CATALOG
   profile-catalog\|B-PROFILE-CATALOG profile-it\|B-PROFILE-IT group-profile-catalog\|B-GROUP-PROFILE-CATALOG
@@ -4170,7 +4576,7 @@ rls_it() { # rls_it DEST PROJECT IMAGE ITENV
   [[ "$triggers" == 0 ]] || log "E-RLS: $triggers escalation trigger line(s): return to Codex (rls-erls.jsonl)"
   lc="$(rls_logcheck rls-it "$M" "$log")"
   [[ -z "$lc" ]] || ok=0
-  [[ $ok == 1 ]] && record B-RLS-IT PASS "TestRLSIsolation against real PostgreSQL at version 27 on the attested runtime login: 23/23 subtest results pass (G075 RLS-GMP: the Group member card projection as the runtime login over the oracle world (self, shared Group, Organization oversight under both override settings, selected-Group narrowing, no sibling card, shared Business Profile confers nothing, a subject the G074 predicate refuses yields zero rows, no 42P17 cycle), the two writer paths with raw cross-user INSERT/UPDATE refused, the binding guard and the 201-row overflow bound; G074 RLS-PROFILE: the relationship predicate matrix, self-only writes on both profile tables, the gated projection, the member join and the gated invitation candidates P-PICK-1/2/3; G020 RLS-LABEL with its reads, writes and isolated foreign-key parts, RLS-LABEL-FIXTURE with its T5 cases (a), (b) and (d)-(g), the two label relations compared in every RLS-SCOPE case and RLS-ORG's fixed-actor label counts; G018 RLS-SCOPE-INSERT; G019 RLS-SCOPE-MUTATE; RLS-ATTEST incl. the privileged-assertion negative, RLS-SCOPE: the independent oracle's 40 cases (G060: Organization staff with the Group-management override off and on) agree exactly, visible sets, ok/no_update and the Plan-owned mechanism of every refused update; last-path removal and restoration; RLS-CTX every field varied independently; RLS-ORG; RLS-AUTH fixed-actor privacy, E1-E3 and the E5 controls (a)-(e); RLS-IMMUT lock positives and mutation negatives; RLS-PROJ views equal base, read-only, own-fact readers); TestRLSPool 7/7 (P1-P10 on one backend: no carried authority, refused poisoned initialization with discard, clean reuse or discard after cancellation, rollback and errors); TestRLSFootprint (E-RLS-1..3 recorded, $triggers trigger lines); TestRLSIdentityPool 6/6 (I1-I5, E5 (f)) and TestRLSFirstSignInRace (G016 D-2(a): 32 concurrent first sign-ins of one unmapped principal on a routing tenant host each refused organization_not_member by the final issuance guard, no user, principal or session created); access.decision records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-RLS-IT FAIL "row-level security isolation ($n/21 isolation, $p/7 pool, footprint $f, $i/6 identity pool, race $r; scope ${scope:-none}; logcheck: ${lc:-ok})"
+  [[ $ok == 1 ]] && record B-RLS-IT PASS "TestRLSIsolation against real PostgreSQL at version 29 on the attested runtime login: 23/23 subtest results pass (G075 RLS-GMP: the Group member card projection as the runtime login over the oracle world (self, shared Group, Organization oversight under both override settings, selected-Group narrowing, no sibling card, shared Business Profile confers nothing, a subject the G074 predicate refuses yields zero rows, no 42P17 cycle), the two writer paths with raw cross-user INSERT/UPDATE refused, the binding guard and the 201-row overflow bound; G074 RLS-PROFILE: the relationship predicate matrix, self-only writes on both profile tables, the gated projection, the member join and the gated invitation candidates P-PICK-1/2/3; G020 RLS-LABEL with its reads, writes and isolated foreign-key parts, RLS-LABEL-FIXTURE with its T5 cases (a), (b) and (d)-(g), the two label relations compared in every RLS-SCOPE case and RLS-ORG's fixed-actor label counts; G018 RLS-SCOPE-INSERT; G019 RLS-SCOPE-MUTATE; RLS-ATTEST incl. the privileged-assertion negative, RLS-SCOPE: the independent oracle's 40 cases (G060: Organization staff with the Group-management override off and on) agree exactly, visible sets, ok/no_update and the Plan-owned mechanism of every refused update; last-path removal and restoration; RLS-CTX every field varied independently; RLS-ORG; RLS-AUTH fixed-actor privacy, E1-E3 and the E5 controls (a)-(e); RLS-IMMUT lock positives and mutation negatives; RLS-PROJ views equal base, read-only, own-fact readers); TestRLSPool 7/7 (P1-P10 on one backend: no carried authority, refused poisoned initialization with discard, clean reuse or discard after cancellation, rollback and errors); TestRLSFootprint (E-RLS-1..3 recorded, $triggers trigger lines); TestRLSIdentityPool 6/6 (I1-I5, E5 (f)) and TestRLSFirstSignInRace (G016 D-2(a): 32 concurrent first sign-ins of one unmapped principal on a routing tenant host each refused organization_not_member by the final issuance guard, no user, principal or session created); access.decision records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-RLS-IT FAIL "row-level security isolation ($n/21 isolation, $p/7 pool, footprint $f, $i/6 identity pool, race $r; scope ${scope:-none}; logcheck: ${lc:-ok})"
 }
 
 # B-RLS-ORDERING: TestRLSOrdering (OR-1..5; G060 OR-6 and OR-7; G020 OR-8) with G007's deterministic barriers, then the log checks.
@@ -4437,7 +4843,7 @@ audit_it() { # audit_it DEST PROJECT IMAGE
   [[ "$triggers" == 0 ]] || log "E-AUDIT: $triggers escalation trigger line(s): return to Codex (audit-eaudit.jsonl)"
   lc="$(rls_logcheck audit-it "$M" "$log")"
   [[ -z "$lc" ]] || ok=0
-  [[ $ok == 1 ]] && record B-AUDIT-IT PASS "TestAudit against real PostgreSQL at version 27 (the attested runtime login; the canonical ACL comparison of amendment 01), the fake WorkOS through the real G004 services and the private MinIO (the scoped credential): 12/12 subtests pass (AT-ATTEST; AT-INV all 54 catalog actions observed from real calls (G075: group_member_profile.updated from a real facade label edit; G074: profile.updated from a real facade name edit; G020: label.created, label.updated, label.deleted, label.assigned and label.unassigned from real label operations; G063: mcp.connection_renamed from a real RenameMCPConnection; G060: access.override_used from an override-based Group administration write; G058: the owner's enrollment policy write and the operator readiness close, backfill and attestation, and the applicant's request with the owner's approval and revocation, each row's actor, Organization, subject, resource and reason asserted), AUDIT-INV $inv; AT-FMT exact fields for user, system and unknown events, forged actor, foreign or unestablished Organization, foreign and nonexistent Group, trigger-owned and malformed appends refused with their detector codes, malformed correlation stored as NULL, the Group admin's signed URL of a Group object carries that Group (G060: an Organization admin with no binding in the Group is refused not_found and no url row is written); AT-ATOM same-transaction rename and sign-in (both branches), a planted fault fails rename, sign-in, rotation, enable and grant with no effect (G063: a connection rename under a planted fault leaves the name, the row and every security fact unchanged with no event, and after the fault its event shares the row's transaction), revocation priority for logout current/all/provider and disable under a revocation fault (revocation.unaudited recorded) and under every-insert and column-privilege faults (audit.gap failed, grants restored and re-verified), a stalled recorder rollback bounded with its connection destroyed, a recording fault leaves the denial unchanged plus one audit.record_failed; AT-ID sign-in, rotation, logout fan-out over expired-but-unrevoked sessions, provider logout confirmed and failed, system disable/enable, attributed and unattributed post-consume failures, none pre-consume, global rows never tenant-visible, a frozen-database revocation never success, a lost COMMIT reply at most one event; AT-OBJ put, ready, signed URL with TTL, delete and tombstone, no URL, signature or key in any row, an issuance fault returns no URL, provider faults record upload_failed and deletion_pending, T2 lost reply reconciled; AT-READ owner-only reads, every other role forbidden with zero SQL rows, multi-tenant and selected-Group cases, cross-tenant cursor refused, pooled reuse, downgrade and revocation; AT-LIM page and window bounds, cursor binding, strictly decreasing continuation under concurrent appends, E-AUDIT-1/2 ($triggers trigger lines); AT-LAB label producers: attribution, reasons, no-op silence, one-transaction deletion and audit faults; AT-PRO the G074 profile producer: the three reasons, actor = subject, no-op silence, global rows never tenant-readable, forgeries and audit faults; AT-GMP the G075 Group member profile producer: actor/subject/Organization/Group/resource shape for a self and an admin edit, the role_label_changed reason, never the label text, no-op silence, Organization-readable through the tenant audit read, forgeries and audit faults refused with zero effects, and no label event from the membership-removal cascade; AT-PRIV no canary in any row or read, a planted canary detected, no deletion path); access.decision, storage.operation, audit.record_failed and audit.gap records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-AUDIT-IT FAIL "audit producers ($n/12 subtests; inventory ${inv:-none}; logcheck: ${lc:-ok})"
+  [[ $ok == 1 ]] && record B-AUDIT-IT PASS "TestAudit against real PostgreSQL at version 29 (the attested runtime login; the canonical ACL comparison of amendment 01), the fake WorkOS through the real G004 services and the private MinIO (the scoped credential): 12/12 subtests pass (AT-ATTEST; AT-INV all 54 catalog actions observed from real calls (G075: group_member_profile.updated from a real facade label edit; G074: profile.updated from a real facade name edit; G020: label.created, label.updated, label.deleted, label.assigned and label.unassigned from real label operations; G063: mcp.connection_renamed from a real RenameMCPConnection; G060: access.override_used from an override-based Group administration write; G058: the owner's enrollment policy write and the operator readiness close, backfill and attestation, and the applicant's request with the owner's approval and revocation, each row's actor, Organization, subject, resource and reason asserted), AUDIT-INV $inv; AT-FMT exact fields for user, system and unknown events, forged actor, foreign or unestablished Organization, foreign and nonexistent Group, trigger-owned and malformed appends refused with their detector codes, malformed correlation stored as NULL, the Group admin's signed URL of a Group object carries that Group (G060: an Organization admin with no binding in the Group is refused not_found and no url row is written); AT-ATOM same-transaction rename and sign-in (both branches), a planted fault fails rename, sign-in, rotation, enable and grant with no effect (G063: a connection rename under a planted fault leaves the name, the row and every security fact unchanged with no event, and after the fault its event shares the row's transaction), revocation priority for logout current/all/provider and disable under a revocation fault (revocation.unaudited recorded) and under every-insert and column-privilege faults (audit.gap failed, grants restored and re-verified), a stalled recorder rollback bounded with its connection destroyed, a recording fault leaves the denial unchanged plus one audit.record_failed; AT-ID sign-in, rotation, logout fan-out over expired-but-unrevoked sessions, provider logout confirmed and failed, system disable/enable, attributed and unattributed post-consume failures, none pre-consume, global rows never tenant-visible, a frozen-database revocation never success, a lost COMMIT reply at most one event; AT-OBJ put, ready, signed URL with TTL, delete and tombstone, no URL, signature or key in any row, an issuance fault returns no URL, provider faults record upload_failed and deletion_pending, T2 lost reply reconciled; AT-READ owner-only reads, every other role forbidden with zero SQL rows, multi-tenant and selected-Group cases, cross-tenant cursor refused, pooled reuse, downgrade and revocation; AT-LIM page and window bounds, cursor binding, strictly decreasing continuation under concurrent appends, E-AUDIT-1/2 ($triggers trigger lines); AT-LAB label producers: attribution, reasons, no-op silence, one-transaction deletion and audit faults; AT-PRO the G074 profile producer: the three reasons, actor = subject, no-op silence, global rows never tenant-readable, forgeries and audit faults; AT-GMP the G075 Group member profile producer: actor/subject/Organization/Group/resource shape for a self and an admin edit, the role_label_changed reason, never the label text, no-op silence, Organization-readable through the tenant audit read, forgeries and audit faults refused with zero effects, and no label event from the membership-removal cascade; AT-PRIV no canary in any row or read, a planted canary detected, no deletion path); access.decision, storage.operation, audit.record_failed and audit.gap records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-AUDIT-IT FAIL "audit producers ($n/12 subtests; inventory ${inv:-none}; logcheck: ${lc:-ok})"
 }
 
 # ===================================================================================
@@ -4519,7 +4925,7 @@ domains_checks() { # domains_checks DEST PROJECT IMAGE
   [[ "$h" == 10 && "$r" == 5 ]] || tail -60 "$hlog"
   lc="$(rls_logcheck domains-it "$M" "$dlog" "$alog" "$hlog")"
   [[ -z "$lc" ]] || ok=0
-  [[ $ok == 1 ]] && record B-DOMAINS-IT PASS "TestDomains against real PostgreSQL at version 11 on the attested runtime login: 12/12 subtests (DOM-1 operation x role matrix with zero effects after the RLS attestation; DOM-2 concurrent duplicate claims and the claim fence; DOM-3 concurrent slug updates, UUIDs stable; DOM-4 races, late and stale adapter results, the replacement claim and the withdrawal retry; DOM-5 reassignment needs fresh proof; DOM-6 freshness, stored TLS expiry and confirmed proof loss fail closed; DOM-7 the resolver per state through the auth reader; DOM-8 exact audit rows per operation; DOM-9 restore and configuration mismatch; DOM-10 footprint, $f E-DOM-F lines recorded, $triggers trigger lines, no performance guarantee; G057 DOM-11 a slug change keeps the platform label, its routing and the bound sessions, no role can write the label; DOM-12 the platform label routes to the exact UUID, the slug, unknown, reserved and suffix-confusion hosts route nowhere); OS008 TestFriendlyAddress at version 27 on the attested runtime login: 5/5 (FA-ELIGIBILITY without a slug or label, and for a name held as another Organization's label, the one generic conflict with nothing stored; FA-ROLES owner and admin set, member and Group owner read only; FA-AUDIT one organization.policy_changed row per effective change; FA-DECISION organization.get_policy and organization.set_policy records without the slug or label); TestFriendlyAddressHTTP 10/10 (share address, opt-in, idempotent opt-in, opt-out, cross-tenant isolation, member forbidden, CSRF wrong and missing, unauthenticated, friendly-origin refusal, body-shape refusal); TestFriendlyAddressNamespaceRace 5/5 (label then claim, claim then label, advertised then label, label then advertised, concurrent); access records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-DOMAINS-IT FAIL "domain lifecycle ($n/12 subtests, footprint $f; friendly address children: TestFriendlyAddress $a/5, TestFriendlyAddressHTTP $h/10, TestFriendlyAddressNamespaceRace $r/5; failing: ${failed:-none}; logcheck: ${lc:-ok})"
+  [[ $ok == 1 ]] && record B-DOMAINS-IT PASS "TestDomains against real PostgreSQL at version 11 on the attested runtime login: 12/12 subtests (DOM-1 operation x role matrix with zero effects after the RLS attestation; DOM-2 concurrent duplicate claims and the claim fence; DOM-3 concurrent slug updates, UUIDs stable; DOM-4 races, late and stale adapter results, the replacement claim and the withdrawal retry; DOM-5 reassignment needs fresh proof; DOM-6 freshness, stored TLS expiry and confirmed proof loss fail closed; DOM-7 the resolver per state through the auth reader; DOM-8 exact audit rows per operation; DOM-9 restore and configuration mismatch; DOM-10 footprint, $f E-DOM-F lines recorded, $triggers trigger lines, no performance guarantee; G057 DOM-11 a slug change keeps the platform label, its routing and the bound sessions, no role can write the label; DOM-12 the platform label routes to the exact UUID, the slug, unknown, reserved and suffix-confusion hosts route nowhere); OS008 TestFriendlyAddress at version 29 on the attested runtime login: 5/5 (FA-ELIGIBILITY without a slug or label, and for a name held as another Organization's label, the one generic conflict with nothing stored; FA-ROLES owner and admin set, member and Group owner read only; FA-AUDIT one organization.policy_changed row per effective change; FA-DECISION organization.get_policy and organization.set_policy records without the slug or label); TestFriendlyAddressHTTP 10/10 (share address, opt-in, idempotent opt-in, opt-out, cross-tenant isolation, member forbidden, CSRF wrong and missing, unauthenticated, friendly-origin refusal, body-shape refusal); TestFriendlyAddressNamespaceRace 5/5 (label then claim, claim then label, advertised then label, label then advertised, concurrent); access records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-DOMAINS-IT FAIL "domain lifecycle ($n/12 subtests, footprint $f; friendly address children: TestFriendlyAddress $a/5, TestFriendlyAddressHTTP $h/10, TestFriendlyAddressNamespaceRace $r/5; failing: ${failed:-none}; logcheck: ${lc:-ok})"
 }
 
 # G017 B-BRANDING-CATALOG and B-BRANDING-IT (Plan r2 §6.2, §6.3), in the migrations suite after the domain checks and
@@ -4543,22 +4949,28 @@ branding_checks() { # branding_checks DEST PROJECT IMAGE
 
 # G018 B-ONBOARDING-CATALOG and B-ONBOARDING-IT (Plan r5 §6.2, §6.3 b2), in the migrations suite after the branding
 # checks and before the recovery drill. B-ONBOARDING-CATALOG: TestOnboardingCatalog (CT-ONB-1 the exact version-14
-# delta with the R-ONB-1 restore-boundary cases, CT-ONB-AUD, CT-ONB-UPDOWN). B-ONBOARDING-IT: TestOnboarding (ONB-1..13
-# and ONB-2d/9e) on the attested runtime login, then the record checks. The it_count pins are the real subtest PASS
-# lines (5 catalog results incl. the two nested R-ONB-1 cases; 14 TestOnboarding subtests).
+# delta with the R-ONB-1 restore-boundary cases, CT-ONB-AUD, CT-ONB-UPDOWN), then OS005 TestGroupBusinessProfileReplaceMigration
+# (00029; CT-RPL-1..3) as its own invocation on a fresh version-29 copy, since TestOnboardingCatalog resets the catalog and
+# ends at version 14 while the 00029 test requires the template's version 29. B-ONBOARDING-IT: TestOnboarding (ONB-1..13
+# and ONB-2d/9e; OS005 RPL-1..10) on the attested runtime login, then the record checks. The it_count pins are the real subtest PASS
+# lines (5 catalog results incl. the two nested R-ONB-1 cases; 6 replace-migration results incl. the three nested CT-RPL-3
+# drift cases; 24 TestOnboarding subtests).
 onboarding_checks() { # onboarding_checks DEST PROJECT IMAGE
-  local M="$1" project="$2" img="$3" ok=1 log="$WORK/onboarding-catalog-it.log" olog="$WORK/onboarding-it.log" n lc
+  local M="$1" project="$2" img="$3" ok=1 log="$WORK/onboarding-catalog-it.log" rlog="$WORK/onboarding-replace-catalog-it.log" olog="$WORK/onboarding-it.log" n m lc
   it_fresh "$M" "$project" onboarding-catalog "$log" && rls_go onboarding-catalog "$project" "$img" "$OBJ_ENV" "$log" ./internal/migrate/ '^TestOnboardingCatalog$' || ok=0
   n="$(it_count "$log" TestOnboardingCatalog)"
   [[ "$n" == 5 ]] || { ok=0; tail -40 "$log"; }
-  [[ $ok == 1 ]] && record B-ONBOARDING-CATALOG PASS "TestOnboardingCatalog against real PostgreSQL at version 14: 5/5 subtest results (CT-ONB-1 the exact version-14 delta: the column-limited runtime INSERT grants, the four INSERT policies, the Group bootstrap-owner trigger, the one SECURITY DEFINER eligibility reader and the ACL postcondition, with R-ONB-1 the restore-boundary negative and positive; CT-ONB-AUD the widened access.denied operation constraint; CT-ONB-UPDOWN clean down/up and the history-preserving down refusal)" || record B-ONBOARDING-CATALOG FAIL "TestOnboardingCatalog: ${n} subtest results"
+  it_fresh "$M" "$project" onboarding-replace-catalog "$rlog" && rls_go onboarding-replace-catalog "$project" "$img" "$OBJ_ENV" "$rlog" ./internal/migrate/ '^TestGroupBusinessProfileReplaceMigration$' || ok=0
+  m="$(it_count "$rlog" TestGroupBusinessProfileReplaceMigration)"
+  [[ "$m" == 6 ]] || { ok=0; tail -40 "$rlog"; }
+  [[ $ok == 1 ]] && record B-ONBOARDING-CATALOG PASS "TestOnboardingCatalog against real PostgreSQL at version 14: 5/5 subtest results (CT-ONB-1 the exact version-14 delta: the column-limited runtime INSERT grants, the four INSERT policies, the Group bootstrap-owner trigger, the one SECURITY DEFINER eligibility reader and the ACL postcondition, with R-ONB-1 the restore-boundary negative and positive; CT-ONB-AUD the widened access.denied operation constraint; CT-ONB-UPDOWN clean down/up and the history-preserving down refusal); TestGroupBusinessProfileReplaceMigration on a fresh version-29 copy: 6/6 subtest results (OS005 00029: CT-RPL-1 the exact version-28 and version-29 pins: touched bodies, the 90-operation constraint, the four association policies, the UPDATE (business_profile_id)-only association ACL, triggers and constraints; CT-RPL-2 the upgrade from a seeded predecessor: associations unchanged, the manager and override replace paths and their audit rows; CT-RPL-3 the Down refuses a drifted body, replace history and a replaced attached association at version 29, the clean Down restores version 28 exactly, the Up refuses a drifted version-28 body, and its drift-update-predicate, drift-update-roles and drift-acl children prove refusal before any mutation)" || record B-ONBOARDING-CATALOG FAIL "TestOnboardingCatalog: ${n} subtest results; TestGroupBusinessProfileReplaceMigration: ${m} subtest results"
   ok=1
   it_fresh "$M" "$project" onboarding-it "$olog" && rls_go onboarding-it "$project" "$img" "$OBJ_ENV" "$olog" ./internal/tenancy/access/ '^TestOnboarding$' || ok=0
   n="$(it_count "$olog" TestOnboarding)"
-  [[ "$n" == 14 ]] || { ok=0; tail -60 "$olog"; }
+  [[ "$n" == 24 ]] || { ok=0; tail -60 "$olog"; }
   lc="$(rls_logcheck onboarding-it "$M" "$olog")"
   [[ -z "$lc" ]] || ok=0
-  [[ $ok == 1 ]] && record B-ONBOARDING-IT PASS "TestOnboarding against real PostgreSQL at version 27 on the attested runtime login: 14/14 subtests (ONB-1 permitted creators with the trigger-written owner binding; ONB-2/2d creation denials and fixed-actor runtime SQL with zero effects; ONB-3 atomicity and the bootstrap race; ONB-4 slug conflict and cross-Organization independence; ONB-5/6 new-profile completion and its faults without an orphan profile; ONB-8 a complete Group; ONB-9/9e existing-profile selection and the eligibility reader; ONB-10 complete paged traversal with per-row decisions; ONB-11 retry as an authorized conflict; ONB-12 the display-only can_update hint; ONB-13 member self-service); record check passed" || record B-ONBOARDING-IT FAIL "TestOnboarding: ${n} subtests or a record check failed"
+  [[ $ok == 1 ]] && record B-ONBOARDING-IT PASS "TestOnboarding against real PostgreSQL at version 29 on the attested runtime login: 24/24 subtests (ONB-1 permitted creators with the trigger-written owner binding; ONB-2/2d creation denials and fixed-actor runtime SQL with zero effects; ONB-3 atomicity and the bootstrap race; ONB-4 slug conflict and cross-Organization independence; ONB-5/6 new-profile completion and its faults without an orphan profile; ONB-8 a complete Group; ONB-9/9e existing-profile selection and the eligibility reader; ONB-10 complete paged traversal with per-row decisions; ONB-11 retry as an authorized conflict; ONB-12 the display-only can_update hint; ONB-13 member self-service; OS005 RPL-1..10 the Business Profile replace: the manager switch, override audit rows, the current-profile no-op, stale and competing switches, atomic create-new, refusals with association_missing a state conflict distinct from a policy denial, lost former access, direct runtime SQL, linked and unlinked audit counts, initial completion and constraints preserved); record check passed" || record B-ONBOARDING-IT FAIL "TestOnboarding: ${n} subtests or a record check failed"
 }
 
 # G019 B-MEMBERSHIP-CATALOG and B-MEMBERSHIP-IT (Plan r1 §6.2 CT-MEM-1, §6.3 b2), in the migrations suite after the
@@ -4578,7 +4990,7 @@ membership_checks() { # membership_checks DEST PROJECT IMAGE
   n="$(it_count "$log" TestMembershipCatalog)"
   [[ "$n" == 6 ]] || { ok=0; tail -40 "$log"; }
   # OS009 (Plan r3 §6.1, §6.3; the port of Beginify G124 00056 and G120 00057 as 00026 and 00027): each catalog
-  # invocation on its own fresh copy of the version-27 template, in this one check. A FAIL names each failing invocation.
+  # invocation on its own fresh copy of the version-29 template, in this one check. A FAIL names each failing invocation.
   # OS009 W1 pins (coordinator relay): TestInviteDirectoryPrivacyMigration 2 and TestGroupAddressInvitationsMigration 8
   # subtest results.
   it_fresh "$M" "$project" invite-privacy-catalog "$iplog" && rls_go invite-privacy-catalog "$project" "$img" "$OBJ_ENV" "$iplog" ./internal/migrate/ '^TestInviteDirectoryPrivacyMigration$' || { ok=0; failed+="invite-privacy-catalog "; }
@@ -4608,7 +5020,7 @@ membership_checks() { # membership_checks DEST PROJECT IMAGE
   [[ "$c" == 13 ]] || { ok=0; failed+="TestGroupRoster=$c "; tail -60 "$grlog"; }
   lc="$(rls_logcheck membership-it "$M" "$mlog" "$ailog" "$aalog" "$grlog")"
   [[ -z "$lc" ]] || ok=0
-  [[ $ok == 1 ]] && record B-MEMBERSHIP-IT PASS "TestMembership and TestAuthority against real PostgreSQL at version 27 on the attested runtime login: 32/32 and 19/19 subtest results (G060 TestAuthority: AUT-1 owner enable/disable with the organization.policy_changed reasons, AUT-2 admin, Group owner and member refused, AUT-3 direct runtime SQL by an admin meets the owner-only guard, AUT-4 the generic policy patch never sets the override, AUT-5 fresh Organizations default to false, AUT-6 a disabled owner's raw UPDATE meets the enabled-owner guard; MEM-OVR-1..3 and 5..8 bounded override administration, its exclusions, revocation, the never-consumed self-targeted intent and the override issuer's invitations; O-OVR-2/4 a stale override or disabled issuer refuses the claim; G060 MEM-13b departure audit-fault rollback; MEM-10 Organization-invitation consumption; MEM-11 its 8 negatives: expired, revoked, consumed by another, wrong and foreign token, token-kind crossover, address case, disabled recipient, issuer demoted; MEM-14 the own-Organizations reader, every-page retirement, stop and resume, and the identity finalization refusing a new membership, a rejoin and a late sole ownership and waiting in both lock orders; MEM-8 the 99→100 pending cap race, the refused 101st and 101-row paging; MEM-9 visibility, in-place upgrade with consumed_binding_id and the refused consumed revoke; MEM-2 both owners administer with hints; MEM-6 five denial attributions; MEM-7 transfer audit-fault rollback with its control; MEM-13 dependent departure after succession and readmission; OS009 address-issue-it: Group address invitation issue and its indistinguishable answers; OS009 address-accept-it: address invitation acceptance, refusals, replay rows and the feasibility proof; OS009 group-roster-it: the read-only Group roster admitted only on the caller's current membership at both layers, keyset paging and the 101-row bound); access records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-MEMBERSHIP-IT FAIL "TestMembership: ${n}, TestAuthority: ${a} subtest results; failed: ${failed:-none} (logcheck: ${lc:-ok})"
+  [[ $ok == 1 ]] && record B-MEMBERSHIP-IT PASS "TestMembership and TestAuthority against real PostgreSQL at version 29 on the attested runtime login: 32/32 and 19/19 subtest results (G060 TestAuthority: AUT-1 owner enable/disable with the organization.policy_changed reasons, AUT-2 admin, Group owner and member refused, AUT-3 direct runtime SQL by an admin meets the owner-only guard, AUT-4 the generic policy patch never sets the override, AUT-5 fresh Organizations default to false, AUT-6 a disabled owner's raw UPDATE meets the enabled-owner guard; MEM-OVR-1..3 and 5..8 bounded override administration, its exclusions, revocation, the never-consumed self-targeted intent and the override issuer's invitations; O-OVR-2/4 a stale override or disabled issuer refuses the claim; G060 MEM-13b departure audit-fault rollback; MEM-10 Organization-invitation consumption; MEM-11 its 8 negatives: expired, revoked, consumed by another, wrong and foreign token, token-kind crossover, address case, disabled recipient, issuer demoted; MEM-14 the own-Organizations reader, every-page retirement, stop and resume, and the identity finalization refusing a new membership, a rejoin and a late sole ownership and waiting in both lock orders; MEM-8 the 99→100 pending cap race, the refused 101st and 101-row paging; MEM-9 visibility, in-place upgrade with consumed_binding_id and the refused consumed revoke; MEM-2 both owners administer with hints; MEM-6 five denial attributions; MEM-7 transfer audit-fault rollback with its control; MEM-13 dependent departure after succession and readmission; OS009 address-issue-it: Group address invitation issue and its indistinguishable answers; OS009 address-accept-it: address invitation acceptance, refusals, replay rows and the feasibility proof; OS009 group-roster-it: the read-only Group roster admitted only on the caller's current membership at both layers, keyset paging and the 101-row bound); access records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-MEMBERSHIP-IT FAIL "TestMembership: ${n}, TestAuthority: ${a} subtest results; failed: ${failed:-none} (logcheck: ${lc:-ok})"
 }
 
 # G058 B-ENROLLMENT-CATALOG and B-ENROLLMENT-IT (Plan r3 §6.2/§6.3, §11.2; addendum §A.6; correction 01 §C.6), in the
@@ -4639,7 +5051,7 @@ enrollment_checks() { # enrollment_checks DEST PROJECT IMAGE
   [[ "$c" == "4 3 9 3 2 1 2" ]] || { ok=0; failed+="address-callback-it=$c "; tail -60 "$aclog"; }
   lc="$(rls_logcheck enrollment-it "$M" "$elog" "$aclog")"
   [[ -z "$lc" ]] || ok=0
-  [[ $ok == 1 ]] && record B-ENROLLMENT-IT PASS "TestEnrollment, TestEnrollmentAdmission and TestEnrollmentRequests against real PostgreSQL at version 27 on the attested runtime login: 2/2, 14/14 and 15/15 subtest results (ENR-1 closed default and ready by construction; ENR-3 policy authority and readiness; ENR-7 first-time invitation claim and lift; ENR-23 stale invitation rolled back; ENR-8 replay and wrong token; open restricted and closed; ENR-11 claim fault rollback; ENR-HOST, ENR-AUD, ENR-LOST, ENR-REMOVED, ENR-INTENT; O-ENR-8 three claim/departure interleavings; ENR-9/9D/9R approve, deny and revoke; ENR-RQA manager authority; ENR-RQE expiry; ENR-RQB atomic append; ENR-RQL class-40 versus unknown COMMIT; O-ENR-RQ one_pending, O-ENR-7 two consumers, O-ENR-RV and O-ENR-6 both orders; OS009 address-callback-it: the address invitation callback while busy, a dropped success, an existing recipient, status across the deadline, privacy, concurrent Groups and the invite-only callback after expiry); access records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-ENROLLMENT-IT FAIL "enrollment: TestEnrollment ${n}, TestEnrollmentAdmission ${a}, TestEnrollmentRequests ${q} subtest results; failed: ${failed:-none} (logcheck: ${lc:-ok})"
+  [[ $ok == 1 ]] && record B-ENROLLMENT-IT PASS "TestEnrollment, TestEnrollmentAdmission and TestEnrollmentRequests against real PostgreSQL at version 29 on the attested runtime login: 2/2, 14/14 and 15/15 subtest results (ENR-1 closed default and ready by construction; ENR-3 policy authority and readiness; ENR-7 first-time invitation claim and lift; ENR-23 stale invitation rolled back; ENR-8 replay and wrong token; open restricted and closed; ENR-11 claim fault rollback; ENR-HOST, ENR-AUD, ENR-LOST, ENR-REMOVED, ENR-INTENT; O-ENR-8 three claim/departure interleavings; ENR-9/9D/9R approve, deny and revoke; ENR-RQA manager authority; ENR-RQE expiry; ENR-RQB atomic append; ENR-RQL class-40 versus unknown COMMIT; O-ENR-RQ one_pending, O-ENR-7 two consumers, O-ENR-RV and O-ENR-6 both orders; OS009 address-callback-it: the address invitation callback while busy, a dropped success, an existing recipient, status across the deadline, privacy, concurrent Groups and the invite-only callback after expiry); access records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-ENROLLMENT-IT FAIL "enrollment: TestEnrollment ${n}, TestEnrollmentAdmission ${a}, TestEnrollmentRequests ${q} subtest results; failed: ${failed:-none} (logcheck: ${lc:-ok})"
 }
 
 # G062 B-SIGNUP-CATALOG and B-SIGNUP-IT (Plan r5 §2 harness row, §5.2 SUP-4..8/12, §5.3 b1/b2), in the migrations suite after
@@ -4649,21 +5061,26 @@ enrollment_checks() { # enrollment_checks DEST PROJECT IMAGE
 # PASS lines: 9 CT-SUP-1 subtests; 7 provisioning subtests (incl. the generic-plan regression); TestSignupSlugRace has no
 # subtests (its top-level line is counted, the TestMCPFootprint precedent); 5 continuation subtests. G057 (Plan r5 §5.2 T4):
 # provisioning gains the configured-reserved-label case (8) and TestSignupSlugRace its first subtest, the forced label
-# collision (1, counted beside the top-level line).
+# collision (1, counted beside the top-level line). OS005 (00028): TestNewOrganizationOpenEnrollmentMigration (4 subtests) is
+# its own B-SIGNUP-CATALOG invocation on a fresh version-29 copy, after signup-it, so the signup-catalog copy keeps its
+# historical TestSignupCatalog-only semantics and the T-2r repeat still directly follows that role-mutating invocation;
+# the B-SIGNUP-IT log check runs before it, and the two catalog invocations share one B-SIGNUP-CATALOG record.
 signup_checks() { # signup_checks DEST PROJECT IMAGE
-  local M="$1" project="$2" img="$3" ok=1 log="$WORK/signup-catalog-it.log" slog="$WORK/signup-it.log" n p r s c lc
-  it_fresh "$M" "$project" signup-catalog "$log" && rls_go signup-catalog "$project" "$img" "$OBJ_ENV" "$log" ./internal/migrate/ '^TestSignupCatalog$' || ok=0
+  local M="$1" project="$2" img="$3" ok=1 cok=1 log="$WORK/signup-catalog-it.log" slog="$WORK/signup-it.log" nlog="$WORK/signup-open-enrollment-catalog-it.log" n e p r s c lc
+  it_fresh "$M" "$project" signup-catalog "$log" && rls_go signup-catalog "$project" "$img" "$OBJ_ENV" "$log" ./internal/migrate/ '^TestSignupCatalog$' || cok=0
   n="$(it_count "$log" TestSignupCatalog)"
-  [[ "$n" == 9 ]] || { ok=0; tail -40 "$log"; }
-  [[ $ok == 1 ]] && record B-SIGNUP-CATALOG PASS "TestSignupCatalog against real PostgreSQL at versions 17 and 18: 9/9 subtests (CT-SUP-1 precondition: 00018 refused without the provision writer or with LOGIN/INHERIT, nothing applied; tables; policies; privileges; the four DEFINER bodies; negatives incl. TENANT/LOGIN/empty shapes, foreign-Organization completion and owner/runtime INSERT refusals; the provision writer's exact grants and non-grants; return-path CHECKs; updown: down refused with signup rows, exact version-17 catalog after down and version-18 after up)" || record B-SIGNUP-CATALOG FAIL "TestSignupCatalog: ${n} subtest results"
-  ok=1
+  [[ "$n" == 9 ]] || { cok=0; tail -40 "$log"; }
   it_isolation_t2_repeat "$M" "$project" signup-catalog "$slog" && rls_go signup-it "$project" "$img" "$OBJ_ENV" "$slog" ./internal/signup/ '^(TestSignupProvisioning|TestSignupSlugRace|TestSignupContinuation)$' || ok=0
   p="$(it_count "$slog" TestSignupProvisioning)"; c="$(it_count "$slog" TestSignupContinuation)"
   r="$(grep -c -- '^--- PASS: TestSignupSlugRace ' "$slog" || true)"; s="$(it_count "$slog" TestSignupSlugRace)"
   [[ "$p" == 8 && "$r" == 1 && "$s" == 1 && "$c" == 5 ]] || { ok=0; tail -60 "$slog"; }
   lc="$(rls_logcheck signup-it "$M" "$slog")"
   [[ -z "$lc" ]] || ok=0
-  [[ $ok == 1 ]] && record B-SIGNUP-IT PASS "TestSignupProvisioning, TestSignupSlugRace and TestSignupContinuation against real PostgreSQL at version 27 on the runtime pool with the in-process fake provider: 8/8, 1 with 1/1 and 5/5 results (created with audit attribution and the generated platform label; a configured reserved 26-character label never issued; injected faults retain nothing; SUP-7 lost response, acknowledged retry and re-mint, expired credential, concurrent identical retries, disabled creator and the disable race; the generic-plan backend; 5x two-user slug race with one winner and zero loser writes; a forced platform-label collision retried with a fresh label; continuation happy path to tenant_created, captured R/N/P, wrong root context, wrong tenant host and expiry, completion at another host, account substitution, removed owner and a moved host); no canary in the PostgreSQL log, planted canary detected" || record B-SIGNUP-IT FAIL "signup: TestSignupProvisioning ${p}, TestSignupSlugRace ${r} (subtests ${s}), TestSignupContinuation ${c} results (logcheck: ${lc:-ok})"
+  it_fresh "$M" "$project" signup-open-enrollment-catalog "$nlog" && rls_go signup-open-enrollment-catalog "$project" "$img" "$OBJ_ENV" "$nlog" ./internal/migrate/ '^TestNewOrganizationOpenEnrollmentMigration$' || cok=0
+  e="$(it_count "$nlog" TestNewOrganizationOpenEnrollmentMigration)"
+  [[ "$e" == 4 ]] || { cok=0; tail -40 "$nlog"; }
+  [[ $cok == 1 ]] && record B-SIGNUP-CATALOG PASS "TestSignupCatalog against real PostgreSQL at versions 17 and 18: 9/9 subtests (CT-SUP-1 precondition: 00018 refused without the provision writer or with LOGIN/INHERIT, nothing applied; tables; policies; privileges; the four DEFINER bodies; negatives incl. TENANT/LOGIN/empty shapes, foreign-Organization completion and owner/runtime INSERT refusals; the provision writer's exact grants and non-grants; return-path CHECKs; updown: down refused with signup rows, exact version-17 catalog after down and version-18 after up); TestNewOrganizationOpenEnrollmentMigration on its own fresh version-29 copy: 4/4 subtests (OS005 00028: NAO-EXISTING the Up leaves existing Organizations' saved policy unchanged, the invite_only default and the provision writer's INSERT (enrollment_mode) only; NAO-PROVISION a new Organization is open with zero Workspaces and only the creator's org_owner binding; NAO-ADMISSION open admission grants org_member only while invite_only and request_access refuse enrollment_closed; NAO-DOWN-UP the Down restores invite_only provisioning and the Up the open form, each refusing a drifted body without change)" || record B-SIGNUP-CATALOG FAIL "TestSignupCatalog: ${n} subtest results; TestNewOrganizationOpenEnrollmentMigration: ${e} subtest results"
+  [[ $ok == 1 ]] && record B-SIGNUP-IT PASS "TestSignupProvisioning, TestSignupSlugRace and TestSignupContinuation against real PostgreSQL at version 29 on the runtime pool with the in-process fake provider: 8/8, 1 with 1/1 and 5/5 results (created with audit attribution and the generated platform label; a configured reserved 26-character label never issued; injected faults retain nothing; SUP-7 lost response, acknowledged retry and re-mint, expired credential, concurrent identical retries, disabled creator and the disable race; the generic-plan backend; 5x two-user slug race with one winner and zero loser writes; a forced platform-label collision retried with a fresh label; continuation happy path to tenant_created, captured R/N/P, wrong root context, wrong tenant host and expiry, completion at another host, account substitution, removed owner and a moved host); no canary in the PostgreSQL log, planted canary detected" || record B-SIGNUP-IT FAIL "signup: TestSignupProvisioning ${p}, TestSignupSlugRace ${r} (subtests ${s}), TestSignupContinuation ${c} results (logcheck: ${lc:-ok})"
 }
 
 # G020 B-LABELS-CATALOG, B-LABELS-IT and B-LABELS-ORDERING (Plan r2 §2 harness row, §5.3 b2), in the migrations suite
@@ -4685,14 +5102,14 @@ labels_checks() { # labels_checks DEST PROJECT IMAGE
   [[ "$n" == 15 ]] || { ok=0; tail -60 "$llog"; }
   lc="$(rls_logcheck labels-it "$M" "$llog")"
   [[ -z "$lc" ]] || ok=0
-  [[ $ok == 1 ]] && record B-LABELS-IT PASS "TestLabels against real PostgreSQL at version 27 on the attested runtime login: 15/15 subtests covering LAB-1..17, LAB-6..8 being one subtest (LAB-1/2 the Organization- and Group-scope lifecycles; LAB-3 name collisions; LAB-4 the 200-definition bound; LAB-5 input refusals before any write; LAB-6..8 assign and unassign on the real Group target; LAB-9 delete removes the definition's assignments in one transaction; LAB-10 foreign, unknown, cross-Group, unsupported, ambiguous and malformed targets; LAB-11 Organization-owned labels for Organization owners and admins only, Group roles and the override confer nothing; LAB-12 Group-owned labels for the exact owning Group's roles only, members read target_members, staff and the override nothing; LAB-13..16 the test-only fixture target; LAB-17 the deletion context); access records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-LABELS-IT FAIL "TestLabels: ${n} subtest results (logcheck: ${lc:-ok})"
+  [[ $ok == 1 ]] && record B-LABELS-IT PASS "TestLabels against real PostgreSQL at version 29 on the attested runtime login: 15/15 subtests covering LAB-1..17, LAB-6..8 being one subtest (LAB-1/2 the Organization- and Group-scope lifecycles; LAB-3 name collisions; LAB-4 the 200-definition bound; LAB-5 input refusals before any write; LAB-6..8 assign and unassign on the real Group target; LAB-9 delete removes the definition's assignments in one transaction; LAB-10 foreign, unknown, cross-Group, unsupported, ambiguous and malformed targets; LAB-11 Organization-owned labels for Organization owners and admins only, Group roles and the override confer nothing; LAB-12 Group-owned labels for the exact owning Group's roles only, members read target_members, staff and the override nothing; LAB-13..16 the test-only fixture target; LAB-17 the deletion context); access records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-LABELS-IT FAIL "TestLabels: ${n} subtest results (logcheck: ${lc:-ok})"
   ok=1
   it_fresh "$M" "$project" labels-ordering "$olog" && rls_go labels-ordering "$project" "$img" "$OBJ_ENV" "$olog" ./internal/tenancy/access/ '^TestLabelsOrdering$' || ok=0
   n="$(it_count "$olog" TestLabelsOrdering)"
   [[ "$n" == 4 ]] || { ok=0; tail -60 "$olog"; }
   lc="$(rls_logcheck labels-ordering "$M" "$olog")"
   [[ -z "$lc" ]] || ok=0
-  [[ $ok == 1 ]] && record B-LABELS-ORDERING PASS "TestLabelsOrdering against real PostgreSQL at version 27: 4/4 subtests pass, none skipped (O-LAB-1 assignment versus definition deletion in both orders, no orphan; O-LAB-2 narrowed visibility, a removed Group role and a selected-Group switch govern the next read; O-LAB-3 a duplicate assignment race: one already_assigned, one row, one audit row; O-LAB-4 creations racing the 200 bound serialize on the scope row, a mixed pair commits both); access records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-LABELS-ORDERING FAIL "TestLabelsOrdering: ${n} subtest results (logcheck: ${lc:-ok})"
+  [[ $ok == 1 ]] && record B-LABELS-ORDERING PASS "TestLabelsOrdering against real PostgreSQL at version 29: 4/4 subtests pass, none skipped (O-LAB-1 assignment versus definition deletion in both orders, no orphan; O-LAB-2 narrowed visibility, a removed Group role and a selected-Group switch govern the next read; O-LAB-3 a duplicate assignment race: one already_assigned, one row, one audit row; O-LAB-4 creations racing the 200 bound serialize on the scope row, a mixed pair commits both); access records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-LABELS-ORDERING FAIL "TestLabelsOrdering: ${n} subtest results (logcheck: ${lc:-ok})"
 }
 
 # G057 B-PLATFORM-ADDRESS-CATALOG (Plan r5 §3.1, §3.5, §5.3; D-15), in the migrations suite after the label checks and
@@ -4735,7 +5152,7 @@ profile_checks() { # profile_checks DEST PROJECT IMAGE
   [[ "$n" == 11 && "$a" == 21 ]] || { ok=0; tail -80 "$plog"; }
   lc="$(rls_logcheck profile-it "$M" "$plog")"
   [[ -z "$lc" ]] || ok=0
-  [[ $ok == 1 ]] && record B-PROFILE-IT PASS "TestProfile and TestProfileAvatar against real PostgreSQL at version 27 with the private MinIO on the attested runtime login: 11/11 and 21/21 subtest results (PRO-AV-0 the avatars key family round trip on the scoped credential; PRO-1 create, change and clear the explicit name with E1 and the DTO fields; PRO-2 one global row from two tenant contexts; PRO-3 stale versions and input refusals; PRO-4 concurrent edits; PRO-5 raw runtime writes as another subject refused on both tables; PRO-9 attributed denials; PRO-10 statement counts and the picker's predicate calls bounded by its page; PRO-11 the relationship matrix with one not_found identity; PRO-12/13 revocation in one session, the gated picker (R1) and the member pages; PRO-14 an explicit name survives a provider rename and clearing returns the current provider name; EP-2 PRO-AV-4a/4b the fail-closed reconcile (no Delete after an unknown COMMIT with a failed locked read, both outcomes settled by the next own operation); PRO-AV-7/8/9/11/12 reconcile-then-gate (a persistent Delete fault, the 20-row sweep cap, a crashed upload inside and after the lease, the NULL-reference gate and concurrent first Sets, cleanup failure and an abandoned row after removal: no Put and no row while an unresolved row remains); PRO-AV-10 I-CUR; PRO-AV-13/14 the write-ahead upload marker (a writer paused past the lease gets no Put and leaves no orphan bytes over two cycles; an issued Put with an unproven outcome, a live-context unknown and a deadline cut-off each with a late remote commit, is neither compensated nor tombstoned, stays held after the lease while no bytes are observed, keeps observed bytes accounted under a Delete fault and is settled only after its bytes were observed and deleted); PRO-6 set, identical bytes, replace and remove with the provider state; PRO-7 normalization refusals store nothing; PRO-AV-1/2/3/5 fault seams (a refused Put compensated at once and the next Set published, a transport failure held as unproven); PRO-AV-G delivery decided on every read and verified before any byte); access and profile.storage records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-PROFILE-IT FAIL "profile (TestProfile $n/11, TestProfileAvatar $a/21 subtest results; logcheck: ${lc:-ok})"
+  [[ $ok == 1 ]] && record B-PROFILE-IT PASS "TestProfile and TestProfileAvatar against real PostgreSQL at version 29 with the private MinIO on the attested runtime login: 11/11 and 21/21 subtest results (PRO-AV-0 the avatars key family round trip on the scoped credential; PRO-1 create, change and clear the explicit name with E1 and the DTO fields; PRO-2 one global row from two tenant contexts; PRO-3 stale versions and input refusals; PRO-4 concurrent edits; PRO-5 raw runtime writes as another subject refused on both tables; PRO-9 attributed denials; PRO-10 statement counts and the picker's predicate calls bounded by its page; PRO-11 the relationship matrix with one not_found identity; PRO-12/13 revocation in one session, the gated picker (R1) and the member pages; PRO-14 an explicit name survives a provider rename and clearing returns the current provider name; EP-2 PRO-AV-4a/4b the fail-closed reconcile (no Delete after an unknown COMMIT with a failed locked read, both outcomes settled by the next own operation); PRO-AV-7/8/9/11/12 reconcile-then-gate (a persistent Delete fault, the 20-row sweep cap, a crashed upload inside and after the lease, the NULL-reference gate and concurrent first Sets, cleanup failure and an abandoned row after removal: no Put and no row while an unresolved row remains); PRO-AV-10 I-CUR; PRO-AV-13/14 the write-ahead upload marker (a writer paused past the lease gets no Put and leaves no orphan bytes over two cycles; an issued Put with an unproven outcome, a live-context unknown and a deadline cut-off each with a late remote commit, is neither compensated nor tombstoned, stays held after the lease while no bytes are observed, keeps observed bytes accounted under a Delete fault and is settled only after its bytes were observed and deleted); PRO-6 set, identical bytes, replace and remove with the provider state; PRO-7 normalization refusals store nothing; PRO-AV-1/2/3/5 fault seams (a refused Put compensated at once and the next Set published, a transport failure held as unproven); PRO-AV-G delivery decided on every read and verified before any byte); access and profile.storage records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-PROFILE-IT FAIL "profile (TestProfile $n/11, TestProfileAvatar $a/21 subtest results; logcheck: ${lc:-ok})"
 }
 
 # G075 B-GROUP-PROFILE-CATALOG and B-GROUP-PROFILE-IT (Plan r2 §5, §6), in the migrations suite after the profile checks
@@ -4764,7 +5181,7 @@ group_profile_checks() { # group_profile_checks DEST PROJECT IMAGE
   [[ "$o" == 3 ]] || { ok=0; tail -60 "$olog"; }
   lo="$(rls_logcheck group-profile-ordering "$M" "$olog")"
   [[ -z "$lo" ]] || ok=0
-  [[ $ok == 1 ]] && record B-GROUP-PROFILE-IT PASS "TestGroupMemberProfile, TestGroupMemberProfileMatrix and TestGroupProfileOrdering against real PostgreSQL at version 27 on the attested runtime login: 7/7, 7/7 and 3/3 subtest results (GMP-1 self set, replace and clear with the version chain; GMP-2 a Group owner and GMP-3 a Group admin edit a member's label, a stale version conflicts with zero effects; GMP-NEG peer forbidden, Organization owner/admin forbidden under both override settings, non-member, selected-other target and no current binding not_found, forged rows refused by the guard's binding check; GMP-5 the label grammar (100 code points, controls and separators, trimming, clear on blank); GMP-6 stale and future versions conflict, an identical value is a silent success; GMP-7 the label goes with the membership on every removal path (RemoveMember, LeaveScope, the Organization-departure cascade, retirement) and readmission starts empty with no label event; GMP-8 trigger-owned audit rows (admin edit names the editor, a self edit the member, never the text) and an audit fault refuses the write; GMP-10 denials attributed to profile.groups.list and profile.group_label.update; GMP-11 the facade matrix S1-S4, N1-N7, the selected-Group rows and live revocation, one not_found identity; GMP-12 a label confers no authority; GMP-13 overflow: more than 200 authorized cards narrow in Organization-only context, a selected Group shows one, unauthorized cards never count; O-GMP-1 two concurrent first edits leave one row and one audit row; O-GMP-2 a label edit racing the member's removal in both orders leaves no orphan and no label event after the removal; O-GMP-3 an admin's edit racing the admin's own demotion refuses); access records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-GROUP-PROFILE-IT FAIL "group member profiles (TestGroupMemberProfile $n/7, TestGroupMemberProfileMatrix $m/7, TestGroupProfileOrdering $o/3 subtest results; logcheck: ${lc:-ok}/${lo:-ok})"
+  [[ $ok == 1 ]] && record B-GROUP-PROFILE-IT PASS "TestGroupMemberProfile, TestGroupMemberProfileMatrix and TestGroupProfileOrdering against real PostgreSQL at version 29 on the attested runtime login: 7/7, 7/7 and 3/3 subtest results (GMP-1 self set, replace and clear with the version chain; GMP-2 a Group owner and GMP-3 a Group admin edit a member's label, a stale version conflicts with zero effects; GMP-NEG peer forbidden, Organization owner/admin forbidden under both override settings, non-member, selected-other target and no current binding not_found, forged rows refused by the guard's binding check; GMP-5 the label grammar (100 code points, controls and separators, trimming, clear on blank); GMP-6 stale and future versions conflict, an identical value is a silent success; GMP-7 the label goes with the membership on every removal path (RemoveMember, LeaveScope, the Organization-departure cascade, retirement) and readmission starts empty with no label event; GMP-8 trigger-owned audit rows (admin edit names the editor, a self edit the member, never the text) and an audit fault refuses the write; GMP-10 denials attributed to profile.groups.list and profile.group_label.update; GMP-11 the facade matrix S1-S4, N1-N7, the selected-Group rows and live revocation, one not_found identity; GMP-12 a label confers no authority; GMP-13 overflow: more than 200 authorized cards narrow in Organization-only context, a selected Group shows one, unauthorized cards never count; O-GMP-1 two concurrent first edits leave one row and one audit row; O-GMP-2 a label edit racing the member's removal in both orders leaves no orphan and no label event after the removal; O-GMP-3 an admin's edit racing the admin's own demotion refuses); access records catalogued, no canary in them or the PostgreSQL log, planted canary detected" || record B-GROUP-PROFILE-IT FAIL "group member profiles (TestGroupMemberProfile $n/7, TestGroupMemberProfileMatrix $m/7, TestGroupProfileOrdering $o/3 subtest results; logcheck: ${lc:-ok}/${lo:-ok})"
 }
 
 # B-MCP-IT: the MCP transport, lifecycle, audit, G015 discovery and recovery tests (core/internal/mcp, real HTTP over
@@ -5571,7 +5988,7 @@ recovery_drill() { # recovery_drill DEST PROJECT IMAGE: B-RECOVERY-DRILL, then B
   local setup=1
   compose "$M" down -v >"$RD_L/reset.log" 2>&1 || setup=0
   obj_minio "$M" "$project" || setup=0
-  compose_migrate "$M" run --rm migrate up >"$RD_L/migrate.log" 2>&1 && grep -qP '^current_version\t27$' "$RD_L/migrate.log" || setup=0
+  compose_migrate "$M" run --rm migrate up >"$RD_L/migrate.log" 2>&1 && grep -qP '^current_version\t29$' "$RD_L/migrate.log" || setup=0
   make_env_file "$RD_TGTENV" "$RD_TP"
   keys=(WEB_PORT CORE_PORT INTELLIGENCE_PORT POSTGRES_PORT REDIS_PORT MINIO_API_PORT MINIO_CONSOLE_PORT)
   for i in "${!keys[@]}"; do sed -i "s/^${keys[$i]}=.*/${keys[$i]}=${PORTS_REC[$i]}/" "$RD_TGTENV"; done
@@ -5598,7 +6015,7 @@ recovery_drill() { # recovery_drill DEST PROJECT IMAGE: B-RECOVERY-DRILL, then B
   local fails steps; fails="$(awk -F'\t' '$2 == "FAIL" { printf "%s ", $1 }' "$RD_RES")"; steps="$(awk -F'\t' '$2 == "PASS" { printf "%s ", $1 }' "$RD_RES")"
   [[ -f "$RD_ROOT/$B1/manifest.tsv" ]] && rd_measure
   if [[ -z "$fails" ]] && grep -q $'^RD-O\tPASS' "$RD_RES"; then
-    record B-RECOVERY-DRILL PASS "source = the migrations project at version 27, target = $RD_TP on the same copy (own env file, PORTS_REC); steps: $steps(RD-S tool refusals incl. invalid ledger references and the sync-only avatar.delete; RD-B seed (G074: memberA2's name and avatar X1, ownerB's avatar Y1), administrator write refused by the X3 lock safeguard with an exact release, in-flight runtime and provider writes drained, late writers refused while fenced, B1 (format g013-backup/2, the two avatars user-owned rows) under the established fence with release deferred then unfence, the recorded administrator window required, failing backups never COMPLETE (incl. a failure whose INCOMPLETE marker cannot be written: fence still released, verified), a TERM during a capture under an operator-established fence keeps that fence held (record, database ACL, provider, status) until unfence restores the prior state while the integrated-capture TERM releases; RD-K fence/unfence SIGKILL recovery and preserved prior state; RD-P six restriction kinds and two avatar withdrawals, ledger appends and sync (exactly two avatar.delete entries, a second sync appends none), a source purge, B2; RD-I corrupted B2 detected by status and the sink, quarantined, restore refused; RD-R nine refusals before mutation incl. a reused receipts directory, and a synthetic g013-backup/1 set that still verifies and actually restores into the fresh target (restored-closed, data and catalog equal to B1, exactly its non-avatar keys with their digests and Organization binding and no user-id, status avatar counts 0), the target then reset and re-created fresh; RD-F staged restore with a receipt-bound continuation that refuses a foreign object; RD-V restored avatars bound to exactly their user; RD-A invalidation; RD-L seven gate refusals incl. an invalidation receipt of another restore; RD-Y replay with a stopped provider and an injected audit fault, gap receipted, the two avatar.delete entries partial (references cleared) then applied, wrong references never already applied; RD-G TestRecoveryVerify V1-V10 (V10: neither withdrawn avatar resurfaces, the name override is restored, a fresh upload succeeds); RD-O a restriction appended and attested after replay refused until replayed, ledger drift during replay refused, then reopen sign-off, B3 and status ok); measurements in recovery-drill.tsv"
+    record B-RECOVERY-DRILL PASS "source = the migrations project at version 29, target = $RD_TP on the same copy (own env file, PORTS_REC); steps: $steps(RD-S tool refusals incl. invalid ledger references and the sync-only avatar.delete; RD-B seed (G074: memberA2's name and avatar X1, ownerB's avatar Y1), administrator write refused by the X3 lock safeguard with an exact release, in-flight runtime and provider writes drained, late writers refused while fenced, B1 (format g013-backup/2, the two avatars user-owned rows) under the established fence with release deferred then unfence, the recorded administrator window required, failing backups never COMPLETE (incl. a failure whose INCOMPLETE marker cannot be written: fence still released, verified), a TERM during a capture under an operator-established fence keeps that fence held (record, database ACL, provider, status) until unfence restores the prior state while the integrated-capture TERM releases; RD-K fence/unfence SIGKILL recovery and preserved prior state; RD-P six restriction kinds and two avatar withdrawals, ledger appends and sync (exactly two avatar.delete entries, a second sync appends none), a source purge, B2; RD-I corrupted B2 detected by status and the sink, quarantined, restore refused; RD-R nine refusals before mutation incl. a reused receipts directory, and a synthetic g013-backup/1 set that still verifies and actually restores into the fresh target (restored-closed, data and catalog equal to B1, exactly its non-avatar keys with their digests and Organization binding and no user-id, status avatar counts 0), the target then reset and re-created fresh; RD-F staged restore with a receipt-bound continuation that refuses a foreign object; RD-V restored avatars bound to exactly their user; RD-A invalidation; RD-L seven gate refusals incl. an invalidation receipt of another restore; RD-Y replay with a stopped provider and an injected audit fault, gap receipted, the two avatar.delete entries partial (references cleared) then applied, wrong references never already applied; RD-G TestRecoveryVerify V1-V10 (V10: neither withdrawn avatar resurfaces, the name override is restored, a fresh upload succeeds); RD-O a restriction appended and attested after replay refused until replayed, ledger drift during replay refused, then reopen sign-off, B3 and status ok); measurements in recovery-drill.tsv"
   else
     record B-RECOVERY-DRILL FAIL "failed steps: ${fails:-none} (reached: $steps)"
     record B-MAINTENANCE-DRILL UNMET "the recovery drill did not reach its reopen step"
@@ -6130,13 +6547,13 @@ persist() { # persist DEST
   # stack and end the harness (set -e) before the background joins and the results.
   run_docs_block "$dest" README.md platform:start "$WORK/persist-start.log" || { ok=0; record B-PERSIST FAIL "restart: platform:start failed (see persist-start.log)"; return 1; }
   out="$(compose_migrate "$dest" run --rm migrate status 2>&1)" || ok=0
-  grep -qP '^migration\t00001_baseline\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00002_identity\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00003_tenancy\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00004_business_profiles\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00005_organization_policy\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00006_row_level_security\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00007_stored_objects\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00008_audit_events\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00009_retention_maintenance\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00010_mcp_connections\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00011_organization_domains\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00012_session_binding_and_claim_exclusivity\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00013_organization_branding\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00014_group_onboarding\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00015_membership_invitations\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00016_organization_enrollment\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00017_group_authority\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00018_platform_signup\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00019_mcp_connection_names\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00020_labels\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00021_platform_labels\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00022_default_tenant\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00023_account_profiles\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00024_group_member_profiles\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00025_friendly_address\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00026_invite_directory_privacy\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00027_group_address_invitations\.sql\tapplied\t' <<<"$out" && grep -qP '^current_version\t27$' <<<"$out" || { ok=0; log "migration history lost: $out"; }
+  grep -qP '^migration\t00001_baseline\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00002_identity\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00003_tenancy\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00004_business_profiles\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00005_organization_policy\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00006_row_level_security\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00007_stored_objects\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00008_audit_events\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00009_retention_maintenance\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00010_mcp_connections\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00011_organization_domains\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00012_session_binding_and_claim_exclusivity\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00013_organization_branding\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00014_group_onboarding\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00015_membership_invitations\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00016_organization_enrollment\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00017_group_authority\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00018_platform_signup\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00019_mcp_connection_names\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00020_labels\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00021_platform_labels\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00022_default_tenant\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00023_account_profiles\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00024_group_member_profiles\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00025_friendly_address\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00026_invite_directory_privacy\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00027_group_address_invitations\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00028_new_organization_open_enrollment\.sql\tapplied\t' <<<"$out" && grep -qP '^migration\t00029_group_business_profile_replace\.sql\tapplied\t' <<<"$out" && grep -qP '^current_version\t29$' <<<"$out" || { ok=0; log "migration history lost: $out"; }
   out="$(compose "$dest" run --rm --no-deps --entrypoint /bin/sh minio-init -c "$mc; mc cat \"obj/\${OBJECT_STORE_BUCKET}/g001-marker.txt\"" 2>/dev/null)" || ok=0
   [[ "$out" == kept ]] || { ok=0; log "minio object lost"; }
   if out="$(compose "$dest" exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli GET g001-marker')"; then
     [[ -z "$(tr -d '\r\n' <<<"$out")" ]] || { ok=0; log "redis kept data across restart"; }
   else ok=0; log "redis GET after restart failed"; fi
-  [[ $ok == 1 ]] && record B-PERSIST PASS "after README stop/start: migration history (version 27: 00001_baseline, 00002_identity, 00003_tenancy, 00004_business_profiles, 00005_organization_policy, 00006_row_level_security, 00007_stored_objects, 00008_audit_events, 00009_retention_maintenance, 00010_mcp_connections, 00011_organization_domains, 00012_session_binding_and_claim_exclusivity, 00013_organization_branding, 00014_group_onboarding, 00015_membership_invitations, 00016_organization_enrollment, 00017_group_authority, 00018_platform_signup, 00019_mcp_connection_names, 00020_labels, 00021_platform_labels, 00022_default_tenant, 00023_account_profiles, 00024_group_member_profiles, 00025_friendly_address, 00026_invite_directory_privacy and 00027_group_address_invitations) and a MinIO object (written with the scoped service credential) survive; a Redis key does not (ephemeral)" || record B-PERSIST FAIL "persistence behaviour"
+  [[ $ok == 1 ]] && record B-PERSIST PASS "after README stop/start: migration history (version 29: 00001_baseline, 00002_identity, 00003_tenancy, 00004_business_profiles, 00005_organization_policy, 00006_row_level_security, 00007_stored_objects, 00008_audit_events, 00009_retention_maintenance, 00010_mcp_connections, 00011_organization_domains, 00012_session_binding_and_claim_exclusivity, 00013_organization_branding, 00014_group_onboarding, 00015_membership_invitations, 00016_organization_enrollment, 00017_group_authority, 00018_platform_signup, 00019_mcp_connection_names, 00020_labels, 00021_platform_labels, 00022_default_tenant, 00023_account_profiles, 00024_group_member_profiles, 00025_friendly_address, 00026_invite_directory_privacy, 00027_group_address_invitations, 00028_new_organization_open_enrollment and 00029_group_business_profile_replace) and a MinIO object (written with the scoped service credential) survive; a Redis key does not (ephemeral)" || record B-PERSIST FAIL "persistence behaviour"
 }
 
 variants_rename() {
@@ -6183,9 +6600,9 @@ variants_rename() {
   [[ "$res" == "renamed_db_auth_reader,renamed_db_claim_writer,renamed_db_migrator,renamed_db_owner,renamed_db_policy_reader,renamed_db_provision_writer,renamed_db_retention,renamed_db_runtime" ]] || { ok=0; log "roles after the database rename: $res"; }
   wait_http 127.0.0.1 "${PORTS_REN[1]}" /readyz 200 60 || { ok=0; log "core not ready after the database rename"; }
   res="$(compose_migrate "$D" run --rm --build migrate up 2>&1)"
-  grep -qP '^current_version\t27$' <<<"$res" || { ok=0; log "migrate up after rename: $res"; }
+  grep -qP '^current_version\t29$' <<<"$res" || { ok=0; log "migrate up after rename: $res"; }
   [[ "$(catalog_p "$D")" == "objects=2 owners=renamed_db_owner extra_acl=0 table_privs=0 seq_privs=0" ]] || { ok=0; log "metadata after rename: $(catalog_p "$D")"; }
-  [[ $ok == 1 ]] && record B-DBRENAME PASS "DATABASE_NAME change on a fresh volume: renamed_db with renamed_db_{migrator,owner,retention,runtime} and the G008 helpers renamed_db_{policy_reader,auth_reader} and the G019 helper renamed_db_claim_writer and the G062 helper renamed_db_provision_writer; core ready; migrate up (to version 27) as renamed_db_migrator -> metadata owned by renamed_db_owner and owner-only" || record B-DBRENAME FAIL "database rename"
+  [[ $ok == 1 ]] && record B-DBRENAME PASS "DATABASE_NAME change on a fresh volume: renamed_db with renamed_db_{migrator,owner,retention,runtime} and the G008 helpers renamed_db_{policy_reader,auth_reader} and the G019 helper renamed_db_claim_writer and the G062 helper renamed_db_provision_writer; core ready; migrate up (to version 29) as renamed_db_migrator -> metadata owned by renamed_db_owner and owner-only" || record B-DBRENAME FAIL "database rename"
   save_logs "$D" ren
   compose "$D" down -v >/dev/null 2>&1 || true
 }
@@ -6284,7 +6701,7 @@ variants_off() {
   # (explicit ledger_build calls keep their own kinds); restored at the end of this function.
   LEDGER_KIND=named:B-TOGGLE-OFF
   run_docs_block "$O" "$gs" archetype:start "$WORK/off-start.log" || { ok=0; OFF_CODES+="start "; tail -30 "$WORK/off-start.log"; }
-  run_docs_block "$O" docs/foundation/MIGRATIONS.md migrations:apply "$WORK/off-migrate.log" && grep -qP '^current_version\t27$' "$WORK/off-migrate.log" || { ok=0; OFF_CODES+="migrate-apply "; log "migrate up in the disabled variant"; }
+  run_docs_block "$O" docs/foundation/MIGRATIONS.md migrations:apply "$WORK/off-migrate.log" && grep -qP '^current_version\t29$' "$WORK/off-migrate.log" || { ok=0; OFF_CODES+="migrate-apply "; log "migrate up in the disabled variant"; }
   run_docs_block "$O" docs/foundation/MIGRATIONS.md migrations:inspect "$WORK/off-inspect.log" &&
     grep -qP '^migration\t00001_baseline\.sql\tapplied\t' "$WORK/off-inspect.log" && grep -qP '^migration\t00002_identity\.sql\tapplied\t' "$WORK/off-inspect.log" &&
     grep -qP '^migration\t00003_tenancy\.sql\tapplied\t' "$WORK/off-inspect.log" &&
@@ -6310,7 +6727,9 @@ variants_off() {
     grep -qP '^migration\t00023_account_profiles\.sql\tapplied\t' "$WORK/off-inspect.log" &&
     grep -qP '^migration\t00024_group_member_profiles\.sql\tapplied\t' "$WORK/off-inspect.log" &&
     grep -qP '^migration\t00027_group_address_invitations\.sql\tapplied\t' "$WORK/off-inspect.log" &&
-    [[ "$(grep -cP '^current_version\t27$' "$WORK/off-inspect.log")" == 2 ]] || { ok=0; OFF_CODES+="migrate-inspect "; log "migrate status/version in the disabled variant"; }
+    grep -qP '^migration\t00028_new_organization_open_enrollment\.sql\tapplied\t' "$WORK/off-inspect.log" &&
+    grep -qP '^migration\t00029_group_business_profile_replace\.sql\tapplied\t' "$WORK/off-inspect.log" &&
+    [[ "$(grep -cP '^current_version\t29$' "$WORK/off-inspect.log")" == 2 ]] || { ok=0; OFF_CODES+="migrate-inspect "; log "migrate status/version in the disabled variant"; }
   compose "$O" config --services | grep -qx intelligence && { ok=0; OFF_CODES+="service "; log "intelligence service present"; }
   # Built images are named <project>-<service>, so inspect their sources and contents.
   compose "$O" config --format json 2>/dev/null | yq_stdin -p json -o tsv '.services[] | ((.build.dockerfile // "") + " " + (.image // ""))' | grep -qiE 'intelligence|python' && { ok=0; OFF_CODES+="image "; log "python or intelligence image configured"; }
@@ -6338,7 +6757,7 @@ variants_off() {
   [[ $bok == 1 ]] && record B-BROWSER-OFF PASS "full browser suite on the intelligence-disabled variant: $(grep -c . "$WORK/browser-off-tests.tsv") tests, every required scenario ID passes in each required project, 0 skipped/flaky/unexpected" || record B-BROWSER-OFF FAIL "browser suite on the disabled variant"
   save_logs "$O" off
   run_docs_block "$O" "$gs" archetype:stop "$WORK/off-stop.log" || { ok=0; OFF_CODES+="stop "; log "disabled variant archetype:stop failed; see diagnostics/off-stop.log"; }
-  [[ $ok == 1 ]] && record B-TOGGLE-OFF PASS "disabled variant: GETTING-STARTED start/check/stop and MIGRATIONS apply verbatim; migrate up to version 27 (00001_baseline, 00002_identity, 00003_tenancy, 00004_business_profiles, 00005_organization_policy, 00006_row_level_security, 00007_stored_objects, 00008_audit_events, 00009_retention_maintenance, 00010_mcp_connections, 00011_organization_domains, 00012_session_binding_and_claim_exclusivity, 00013_organization_branding, 00014_group_onboarding, 00015_membership_invitations, 00016_organization_enrollment, 00017_group_authority, 00018_platform_signup, 00019_mcp_connection_names, 00020_labels, 00021_platform_labels, 00022_default_tenant, 00023_account_profiles, 00024_group_member_profiles, 00025_friendly_address, 00026_invite_directory_privacy and 00027_group_address_invitations); no intelligence service, Python image or container, AI/intelligence configuration or files; core ready without an intelligence entry; the PYTHON_VERSION detector control holds (python:3.13.16-slim $pyctl)" || record B-TOGGLE-OFF FAIL "intelligence-disabled variant (detector control image $pyctl); subconditions: $(off_fail_codes)"
+  [[ $ok == 1 ]] && record B-TOGGLE-OFF PASS "disabled variant: GETTING-STARTED start/check/stop and MIGRATIONS apply verbatim; migrate up to version 29 (00001_baseline, 00002_identity, 00003_tenancy, 00004_business_profiles, 00005_organization_policy, 00006_row_level_security, 00007_stored_objects, 00008_audit_events, 00009_retention_maintenance, 00010_mcp_connections, 00011_organization_domains, 00012_session_binding_and_claim_exclusivity, 00013_organization_branding, 00014_group_onboarding, 00015_membership_invitations, 00016_organization_enrollment, 00017_group_authority, 00018_platform_signup, 00019_mcp_connection_names, 00020_labels, 00021_platform_labels, 00022_default_tenant, 00023_account_profiles, 00024_group_member_profiles, 00025_friendly_address, 00026_invite_directory_privacy, 00027_group_address_invitations, 00028_new_organization_open_enrollment and 00029_group_business_profile_replace); no intelligence service, Python image or container, AI/intelligence configuration or files; core ready without an intelligence entry; the PYTHON_VERSION detector control holds (python:3.13.16-slim $pyctl)" || record B-TOGGLE-OFF FAIL "intelligence-disabled variant (detector control image $pyctl); subconditions: $(off_fail_codes)"
   compose "$O" down -v >/dev/null 2>&1 || true
   LEDGER_KIND=authoritative
 }
@@ -6415,8 +6834,10 @@ identity_guards() {
   [[ -z "$hits" ]] || echo TEST_SYMBOLS
   hits="$(grep -rlE 'cookies\(\)' "$root/web/app" "$root/web/lib" "$root/web/components" 2>/dev/null | grep -vxF "$root/web/lib/session.ts" || true)"
   [[ -z "$hits" ]] || echo COOKIES
-  # G069 (Plan r1 §3.4): the appearance preference is next-themes' own (storageKey); no app file is allowed browser storage.
-  hits="$(grep -rlE 'localStorage|sessionStorage|document\.cookie|indexedDB' "$root/web/app" "$root/web/lib" "$root/web/components" 2>/dev/null || true)"
+  # G069 (Plan r1 §3.4): the appearance preference is next-themes' own (storageKey); no app file is allowed browser storage,
+  # except the signed-out page's two approved fixed-script lines (OS005 H17, drop_signed_out_storage).
+  hits="$( { grep -rnHE 'localStorage|sessionStorage|document\.cookie|indexedDB' "$root/web/app" "$root/web/lib" "$root/web/components" 2>/dev/null || true; } |
+    drop_signed_out_storage "$root/web/$SIGNED_OUT_PAGE_REL")"
   [[ -z "$hits" ]] || echo BROWSER_STORAGE
   ! grep -qE '"(next-auth|@auth/[^"]+|@workos-inc/[^"]+|@workos/[^"]+)"[[:space:]]*:' "$root/web/package.json" || echo AUTH_SDK
   ! grep -rqE 'NEXT_PUBLIC_IDENTITY' "$root/web/app" "$root/web/lib" "$root/web/components" "$root/web/next.config.ts" 2>/dev/null || echo PUBLIC_IDENTITY
@@ -6453,8 +6874,12 @@ static_identity_guards() {
   idfresh N9; sed -i 's|^  display_name text NULL|  org_id       text NULL,\n&|' "$d/core/migrations/00002_identity.sql"; idcase N9 VENDOR_CLAIMS
   idfresh N10; printf 'IDENTITY_MFA_REQUIRED=true\n' >>"$d/.env.example"; idcase N10 MFA_CONFIG
   idfresh N11; printf '      MCP_CONNECT_JWKS_FILE: /keys/jwks.json\n' >>"$d/infra/compose/local.yml"; idcase N11 MCP_TEST_ANCHOR
+  # OS005 H17: the signed-out page keeps only its two approved storage lines. N12 adds another storage line to that file;
+  # N13 repeats an approved line there (each approved line is allowed once).
+  idfresh N12; printf '%s\n' 'export const leak = () => window.sessionStorage.getItem("sid");' >>"$d/web/$SIGNED_OUT_PAGE_REL"; idcase N12 BROWSER_STORAGE
+  idfresh N13; printf '%s\n' '  `    try { window.localStorage.setItem(K, cur); } catch (e) {}`,' >>"$d/web/$SIGNED_OUT_PAGE_REL"; idcase N13 BROWSER_STORAGE
   rm -rf "$base"
-  [[ $ok == 1 && $n == 11 ]] && record B-IDENTITY-GUARDS PASS "the implementation violates no G004 guard (WorkOS SDK and token libraries only in core/internal/identity/workos; identitytest only from _test.go; no bypass, emulator or test-key symbol in production code; cookies() only in web/lib/session.ts; no credential in browser storage; no Next auth or WorkOS browser SDK; no NEXT_PUBLIC_IDENTITY; the identity client sends exactly outboundHeaders plus Authorization, X-Login-Binding and Content-Type; no organization, role or permission data persisted or decoded; no MFA configuration variable; the G014 MCP test trust anchor refused outside APP_ENV=test by the config loader and set only by the identity test overlay); each of the 11 seeded violations is reported with exactly its code" || record B-IDENTITY-GUARDS FAIL "identity guards"
+  [[ $ok == 1 && $n == 13 ]] && record B-IDENTITY-GUARDS PASS "the implementation violates no G004 guard (WorkOS SDK and token libraries only in core/internal/identity/workos; identitytest only from _test.go; no bypass, emulator or test-key symbol in production code; cookies() only in web/lib/session.ts; no credential in browser storage (the signed-out page's two approved fixed-script lines excepted); no Next auth or WorkOS browser SDK; no NEXT_PUBLIC_IDENTITY; the identity client sends exactly outboundHeaders plus Authorization, X-Login-Binding and Content-Type; no organization, role or permission data persisted or decoded; no MFA configuration variable; the G014 MCP test trust anchor refused outside APP_ENV=test by the config loader and set only by the identity test overlay); each of the 13 seeded violations (N12/N13: an extra or repeated storage line in the signed-out page) is reported with exactly its code" || record B-IDENTITY-GUARDS FAIL "identity guards"
 }
 
 # B-IDENTITY-CATALOG (migrations suite, at version 3 after the MIGRATIONS.md steps): exactly the 14 reviewed identity
@@ -6478,7 +6903,7 @@ FROM pg_class c WHERE c.relnamespace = 'app'::regnamespace
   rm -f "$itenv"
   passed="$(grep -c -- '--- PASS: TestIdentityCatalog/' "$log" || true)"; failed="$(grep -cE -- '--- (FAIL|SKIP)' "$log" || true)"
   grep -q -- '^--- PASS: TestIdentityCatalog ' "$log" && [[ "$passed" -ge 1 && "$failed" == 0 ]] || { ok=0; tail -30 "$log"; }
-  [[ $ok == 1 ]] && record B-IDENTITY-CATALOG PASS "at version 27 (row-level security on users, sessions, identity_principals and login_transactions; runtime CRUD only in its context shape; constraint controls through the attested setup connection): exactly the 14 reviewed identity objects (5 tables, 9 indexes) plus the 13 G005 tenancy relations, the 8 G006 BusinessProfile relations, the 3 G009 stored-object relations, the 4 G014 MCP connection relations, the 6 G016 domain relations, the 2 G017 branding relations, the 6 G019 invitation relations, the 15 G058 enrollment relations, the 8 G062 signup relations, the 9 G020 label relations, the 1 G057 platform-label index, the 5 G074 profile relations and the 3 G075 Group member profile relations (97 in all), owned by ${db}_owner; 00001_baseline.sql byte-identical to the base; TestIdentityCatalog against real PostgreSQL: $passed/$passed subtests pass, none skipped" || record B-IDENTITY-CATALOG FAIL "identity catalog"
+  [[ $ok == 1 ]] && record B-IDENTITY-CATALOG PASS "at version 29 (row-level security on users, sessions, identity_principals and login_transactions; runtime CRUD only in its context shape; constraint controls through the attested setup connection): exactly the 14 reviewed identity objects (5 tables, 9 indexes) plus the 13 G005 tenancy relations, the 8 G006 BusinessProfile relations, the 3 G009 stored-object relations, the 4 G014 MCP connection relations, the 6 G016 domain relations, the 2 G017 branding relations, the 6 G019 invitation relations, the 15 G058 enrollment relations, the 8 G062 signup relations, the 9 G020 label relations, the 1 G057 platform-label index, the 5 G074 profile relations and the 3 G075 Group member profile relations (97 in all), owned by ${db}_owner; 00001_baseline.sql byte-identical to the base; TestIdentityCatalog against real PostgreSQL: $passed/$passed subtests pass, none skipped" || record B-IDENTITY-CATALOG FAIL "identity catalog"
 }
 
 # --- identity project probes ------------------------------------------------------------------------------------------
@@ -6866,7 +7291,7 @@ identity_probes() { # identity_probes DEST
   [[ "$st" == 503 && "$body" == *"Sign-out failed"* && "$(idn_get p4-logout .cache_control)" == no-store ]] || { ok=0; log "sign-out with PostgreSQL paused: $st"; }
   # C7: the provider sign-out's return route with the store unavailable answers 503 and claims no outcome.
   docker pause "$pg" >/dev/null 2>&1
-  idn_hp "$web" p4-return --url http://127.0.0.1:3000/auth/logout-return --header "Host: org-a.localhost:543" --header-file "Cookie=/in/cookie-logout" --timeout 20s
+  idn_hp "$web" p4-return --url http://127.0.0.1:3000/auth/logout-return --header "Host: org-a.localhost:543" --header-file "Cookie=/in/cookie-logout" --timeout 20s --body-max 262144
   docker unpause "$pg" >/dev/null 2>&1
   st="$(idn_get p4-return .status)"; body="$(idn_get p4-return .body)"
   [[ "$st" == 503 && "$body" == *"Sign-out status unavailable"* && "$body" != *"WorkOS session"* && "$(idn_get p4-return .cache_control)" == no-store ]] || { ok=0; log "logout return with PostgreSQL paused: $st"; }

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 
 import { polygonPoints } from "./support/angle";
+import { expectProjectTheme } from "./support/appearance-seed";
 import { BLUEPRINT_PATH, BLUEPRINT_SHA256, SHELL_FONT_PATHS } from "./support/assets";
 import { contrast, cssToRgba, distance, hex, hexToRgb, over, rgb, type RGBA } from "./support/color";
 import { box, compositeSamples, crossCentre, dialogSettled, fillOf, haloOf, settled } from "./support/contrast";
@@ -27,7 +28,7 @@ import {
   type RenderedFont,
 } from "./support/fonts";
 import { expect, test } from "./support/page-errors";
-import { APPEARANCE_CONTROL, APPEARANCE_POPUP, appearanceControl, CSS_VARIABLE, PALETTE_NAMES, parkPointer, resetFocus, SCRIM, SOURCES, waitForHydration, type PaletteName } from "./support/modes";
+import { APPEARANCE_CONTROL, APPEARANCE_POPUP, appearanceControl, CSS_VARIABLE, PALETTE_NAMES, parkPointer, resetFocus, SCRIM, SOURCES, storeMode, waitForEntryHydration, waitForHydration, type PaletteName } from "./support/modes";
 import { decodePng, pixelAt, type Image, type RGB } from "./support/png";
 import { RESPONSIVE, SKIP_LINK, SOURCE_ANGLE, SOURCE_REFERENCE, STACKS, type Expectation, type Role } from "./support/source-reference";
 import { reflowLayout } from "./support/spacing";
@@ -173,6 +174,8 @@ test("[S-DESIGN] the supplied visual language is observable in computed styles",
   await page.goto("/");
   await waitForHydration(page);
   await page.mouse.move(0, 0);
+  // OS005 (E9 follow-up): the palette, Close and dialog colours below are the project's appearance (SOURCES[mode]).
+  await expectProjectTheme(page, "[S-DESIGN] /");
 
   // Rhea geometry (kit, `--radius` 0.625rem): controls and fields rounded-2xl = 18px; the appearance control is the
   // kit SelectTrigger as shipped (18px, a 1px border kept transparent over its bg-input/50 fill); the dialog
@@ -314,9 +317,14 @@ test("[S-PALETTE] the reviewed successor palette sources and their mapped consum
   const mode = modeOf(testInfo);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // OS005 r5 (E9, Codex 1c2bb62b): the OS-following check below needs the stored System choice, not the project's Light seed
+  // or the unset Dark default.
+  await storeMode(page, "system");
   await page.goto("/");
   await waitForHydration(page);
   await page.mouse.move(0, 0);
+  // After its own System store: the stored System resolves to the emulated OS scheme (the project's colorScheme).
+  await expectProjectTheme(page, "[S-PALETTE] / (stored System)");
   await expectSources(page, mode);
   // A role as painted over the page ground (translucent roles composited, as the browser paints them).
   const src = async (role: Role): Promise<RGB> => over(await cssToRgba(page, roleColor(mode, role)), hexToRgb(SOURCES[mode].background));
@@ -465,6 +473,8 @@ test("[S-FIDELITY] source reference geometry, type, colour roles and rendered st
   // Measured only after the bounded phase-B readiness gate (§7.4 B0): never on fallback metrics.
   await openReady(page);
   await page.mouse.move(0, 0);
+  // OS005 (E9 follow-up): the colour-role rows below are measured in the project's appearance.
+  await expectProjectTheme(page, "[S-FIDELITY] /");
   // The hydration probe closes the help dialog with Escape, which returns keyboard-visible focus to the trigger; the kit
   // Button draws its focus state as a ring (box-shadow) and a ring-coloured border, so the rest rows below are measured
   // with focus moved off the trigger.
@@ -671,7 +681,8 @@ const FONT_NODES: FontNode[] = [
   // it is open; the trigger itself shows a symbol, not text.
   { name: "appearance options", selector: `${APPEARANCE_POPUP} [data-slot=select-item] > :first-child`, family: "Geist", weight: "400", state: "appearance" },
   { name: "About bullet", selector: "#about [data-slot=bullet-item] > span:last-child", family: "Geist", weight: "400" },
-  { name: "footer meta", selector: "footer [data-slot=text]", family: "Barlow Condensed", weight: "400" },
+  // OS005 (L2d2): the footer line is the body sans (app-shell.tsx FOOTER_TEXT).
+  { name: "footer meta", selector: "footer [data-slot=text]", family: "Geist", weight: "400" },
   { name: "lead", selector: LEAD, family: "Geist", weight: "400" },
   { name: "cell body", selector: CELL_BODY, family: "Geist", weight: "400" },
   { name: "index (meta)", selector: INDEX, family: "Barlow Condensed", weight: "400" },
@@ -810,6 +821,8 @@ test("[S-FONTS] control 6: held fonts are detected as fallback while the page st
     evidence.verdicts = verdicts;
     expect(verdicts.map((v) => ({ [v.name]: v.verdict })), "the held fonts are detected").toEqual([{ H1: "fallback" }, { kicker: "fallback" }, { lead: "fallback" }]);
     mark("fallback detected");
+    // OS005 (E9 follow-up): the colour roles below are the project's appearance.
+    await expectProjectTheme(page, "[S-FONTS] control 6 /");
     for (const [name, loc, role] of [["H1", targets.H1, "foreground"], ["kicker", targets.kicker, "accent"], ["lead", targets.lead, "foreground/80"]] as const) {
       const r = await loc.evaluate((el) => {
         const range = document.createRange();
@@ -1049,6 +1062,8 @@ for (const vp of [
     expect((await response.headerValue("content-type")) ?? "", "content type").toMatch(/^image\/svg\+xml/);
     expect(createHash("sha256").update(body).digest("hex"), "SVG SHA-256").toBe(BLUEPRINT_SHA256);
     await page.mouse.move(0, 0);
+    // OS005 (E9 follow-up): the ground and stroke composites are the project's appearance (SOURCES[mode]).
+    await expectProjectTheme(page, `[S-BLUEPRINT] ${vp.name} /`);
 
     // 1. Decorative semantics.
     const layer = page.locator(LAYER);
@@ -1202,7 +1217,8 @@ test("[S-ANGLE] sign-in: the primary action is the kit Button, unclipped with a 
   for (const [w, h] of [[1280, 800], [320, 640]]) {
     await page.setViewportSize({ width: w, height: h });
     await page.goto("/sign-in");
-    await waitForHydration(page);
+    // OS005: the signed-out sign-in draws no Keyboard help (entry chrome); the appearance control is its probe.
+    await waitForEntryHydration(page);
     const submit = page.locator(SIGN_IN_SUBMIT);
     await expect(submit).toHaveCount(1);
     await expect(submit).toHaveAccessibleName("Sign in");
@@ -1267,7 +1283,8 @@ test("[S-SCREENSHOTS] shell, overview imagery, open dialog, sign-in and a form p
     // /sign-in (Plan §7.1 row 3): the brand H1 and the kit Button primary action (S24). That page uses a subset of the
     // bundled faces, so it waits for the faces it uses (document.fonts.ready) rather than the B0 gate of /.
     await page.goto("/sign-in");
-    await waitForHydration(page);
+    // OS005: the signed-out sign-in draws no Keyboard help (entry chrome); the appearance control is its probe.
+    await waitForEntryHydration(page);
     expect(await page.evaluate(() => document.fonts.ready.then(() => document.fonts.status)), "sign-in fonts ready").toBe("loaded");
     await expect(page.locator(SIGN_IN_SUBMIT)).toBeVisible();
     await page.mouse.move(0, 0);

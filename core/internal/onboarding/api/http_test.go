@@ -89,6 +89,63 @@ func fixture(t *testing.T) (*http.ServeMux, *fakeDB) {
 	return mux, db
 }
 
+// TestOnboardingReplaceBodies (OS005 Plan r5): the PUT replace's closed body shape, decided entirely before its
+// admission and the facade (the scope carries no context, so reaching the admission would panic): a malformed path id
+// is not_found; a missing mode or expected profile, a creation field, a mixed or unknown mode is invalid_request; a
+// malformed expected or candidate id is invalid_request field invalid_id. Initial completion still refuses the
+// replace-only field before its admission.
+func TestOnboardingReplaceBodies(t *testing.T) {
+	h, db := fixtureHandler(t)
+	const pid = "0f18a000-0000-4000-8000-00000000c001"
+	answer := func(name, id string, act func(*recorder, *http.Request, scope, body), in body) (int, map[string]any) {
+		t.Helper()
+		r := httptest.NewRequest("PUT", "/internal/v1/groups/"+id+"/business-profile", nil)
+		r.SetPathValue("id", id)
+		w := httptest.NewRecorder()
+		act(&recorder{ResponseWriter: w}, r, scope{}, in)
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatalf("%s: body %q: %v", name, w.Body.String(), err)
+		}
+		return w.Code, out
+	}
+	s := func(v string) *string { return &v }
+	prof := &profileBody{DisplayName: "Acme"}
+	for _, c := range []struct {
+		name, id string
+		in       body
+		status   int
+		code     string
+		field    any
+	}{
+		{"malformed Group id", "not-a-uuid", body{Mode: s("existing"), ExpectedBusinessProfileID: s(pid), BusinessProfileID: s(pid)}, 404, "not_found", nil},
+		{"no mode", gid, body{ExpectedBusinessProfileID: s(pid), BusinessProfileID: s(pid)}, 400, "invalid_request", nil},
+		{"no expected", gid, body{Mode: s("existing"), BusinessProfileID: s(pid)}, 400, "invalid_request", nil},
+		{"name", gid, body{Mode: s("existing"), ExpectedBusinessProfileID: s(pid), BusinessProfileID: s(pid), Name: s("x")}, 400, "invalid_request", nil},
+		{"slug", gid, body{Mode: s("existing"), ExpectedBusinessProfileID: s(pid), BusinessProfileID: s(pid), Slug: s("x")}, 400, "invalid_request", nil},
+		{"existing with a profile", gid, body{Mode: s("existing"), ExpectedBusinessProfileID: s(pid), BusinessProfileID: s(pid), Profile: prof}, 400, "invalid_request", nil},
+		{"existing without an id", gid, body{Mode: s("existing"), ExpectedBusinessProfileID: s(pid)}, 400, "invalid_request", nil},
+		{"new with an id", gid, body{Mode: s("new"), ExpectedBusinessProfileID: s(pid), BusinessProfileID: s(pid), Profile: prof}, 400, "invalid_request", nil},
+		{"new without a profile", gid, body{Mode: s("new"), ExpectedBusinessProfileID: s(pid)}, 400, "invalid_request", nil},
+		{"unknown mode", gid, body{Mode: s("replace"), ExpectedBusinessProfileID: s(pid), BusinessProfileID: s(pid)}, 400, "invalid_request", nil},
+		{"malformed expected", gid, body{Mode: s("existing"), ExpectedBusinessProfileID: s("x"), BusinessProfileID: s(pid)}, 400, "invalid_request", "invalid_id"},
+		{"malformed expected, new", gid, body{Mode: s("new"), ExpectedBusinessProfileID: s("x"), Profile: prof}, 400, "invalid_request", "invalid_id"},
+		{"malformed candidate", gid, body{Mode: s("existing"), ExpectedBusinessProfileID: s(pid), BusinessProfileID: s("x")}, 400, "invalid_request", "invalid_id"},
+	} {
+		code, out := answer(c.name, c.id, h.replaceGroup, c.in)
+		if code != c.status || out["error"] != c.code || out["field"] != c.field {
+			t.Errorf("replace %s: %d %v, want %d %s field %v", c.name, code, out, c.status, c.code, c.field)
+		}
+	}
+	code, out := answer("completion", gid, h.completeGroup, body{Mode: s("existing"), BusinessProfileID: s(pid), ExpectedBusinessProfileID: s(pid)})
+	if code != 400 || out["error"] != "invalid_request" || out["field"] != nil {
+		t.Errorf("completion with expected_business_profile_id: %d %v, want 400 invalid_request", code, out)
+	}
+	if n := len(h.admit.active); n != 0 || len(db.stmts) != 0 {
+		t.Errorf("a refused body took an admission (%d) or ran a statement (%v)", n, db.stmts)
+	}
+}
+
 func fixtureHandler(t *testing.T) (*Handler, *fakeDB) {
 	t.Helper()
 	db := &fakeDB{}
@@ -209,6 +266,9 @@ func TestOnboardingHTTP(t *testing.T) {
 			}
 			if p.path == "/internal/v1/groups/slug-suggestion" && m == "GET" {
 				continue // a {id} value of GET /groups/{id}: not_found after the session (below)
+			}
+			if p.path == "/internal/v1/groups/"+gid+"/business-profile" && m == "PUT" {
+				continue // RouteReplaceGroup, the OS005 replace (TestOnboardingReplaceBodies)
 			}
 			closedAnswer(t, m+" "+p.path, serve(mux, m, p.path+q(hostA), nil, ""), 405, "method_not_allowed")
 		}

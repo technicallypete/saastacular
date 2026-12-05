@@ -377,18 +377,74 @@ func (w *rlsOracleWorld) visible(t *testing.T, tx pgx.Tx) (rlsVisible, map[strin
 var rlsUpdatable = map[string]bool{"groups.name": true, "groups.slug": true, "business_profiles.display_name": true,
 	"business_profiles.legal_name": true, "business_profiles.description": true, "business_profiles.industry": true,
 	"business_profiles.website": true, "organizations.group_admins_edit_business_profiles": true, "role_bindings.role": true,
-	"users.display_name": true, "users.updated_at": true, "users.status": true, "users.disabled_at": true}
+	"users.display_name": true, "users.updated_at": true, "users.status": true, "users.disabled_at": true,
+	// Version 29 (00029): GRANT UPDATE (business_profile_id) only; id, organization_id and group_id stay ungranted.
+	"group_business_profiles.business_profile_id": true}
+
+// rlsRetargetProfile is the profile label updateSQL writes into group_business_profiles.business_profile_id.
+const rlsRetargetProfile = "pAUnlinked"
+
+// associationMechanism derives the version-29 outcome of a raw business_profile_id UPDATE of one association row from
+// the 00029 group_business_profiles_update policy text and the fixture alone (never from an observed run):
+//
+//	USING      organization_id = ctx_org AND rls_org_role IS NOT NULL AND (ctx_group IS NULL OR group_id = ctx_group)
+//	           AND ((Organization owner/admin AND override) OR target-Group owner/admin)
+//	WITH CHECK the same, with app.rls_profile_eligible(new profile) added to the target-Group branch.
+//
+// "zero": the row is outside the SELECT set or USING (no error, no row). "check": USING admits the row and WITH CHECK
+// refuses the new row (42501). "admitted": the policy alone admits the change, which an oracle "no_update" may never
+// name. rls_profile_eligible (00014) is true only for a profile already associated with a Group the actor owns or
+// administers inside the selected-Group restriction (the created-in-this-transaction branch does not apply to a
+// fixture profile); it is STABLE, so the row being updated counts with its old profile only.
+func (w *rlsOracleWorld) associationMechanism(c rlsCase, u rlsUpdate) string {
+	var row rlsAssociation
+	for _, a := range w.fx.Associations {
+		if a.Label == u.Row {
+			row = a
+		}
+	}
+	orgRole := ""
+	groupRole := map[string]string{}
+	for _, b := range w.fx.Bindings {
+		if b.User == c.Context.Actor && b.Org == c.Context.Org {
+			if b.ScopeType == "organization" {
+				orgRole = b.Role
+			} else {
+				groupRole[b.Group] = b.Role
+			}
+		}
+	}
+	gmgr := func(g string) bool { return groupRole[g] == "group_owner" || groupRole[g] == "group_admin" }
+	inScope := func(g string) bool { return c.Context.Group == "" || g == c.Context.Group }
+	override := (orgRole == "org_owner" || orgRole == "org_admin") && c.Context.Override
+	// The statement's WHERE id = $1 reads the row, so the SELECT set applies as well as USING.
+	visible := c.Visible != nil && slices.Contains(c.Visible.Associations, u.Row)
+	if row.Label == "" || !visible || row.Org != c.Context.Org || orgRole == "" || !inScope(row.Group) || !(override || gmgr(row.Group)) {
+		return "zero"
+	}
+	if override {
+		return "admitted"
+	}
+	for _, a := range w.fx.Associations {
+		if a.Profile == rlsRetargetProfile && a.Org == c.Context.Org && gmgr(a.Group) && inScope(a.Group) {
+			return "admitted"
+		}
+	}
+	return "check"
+}
 
 // rlsMechanism is the Plan-owned mechanism of a refused raw UPDATE (§4.2, §4.4): "privilege" (42501 before any row is
 // read) for a column runtime cannot update; "check" (WITH CHECK 42501) for a row in the UPDATE policy's existing-row set
-// (groups, profiles and Organizations: the read set; role_bindings: the actor's own in-context bindings; users: self);
-// "zero" otherwise.
+// (groups, profiles and Organizations: the read set; role_bindings: the actor's own in-context bindings; users: self;
+// group_business_profiles.business_profile_id: associationMechanism, version 29); "zero" otherwise.
 func (w *rlsOracleWorld) rlsMechanism(c rlsCase, u rlsUpdate) string {
 	if !rlsUpdatable[u.Table+"."+u.Column] {
 		return "privilege"
 	}
 	in := func(set []string) bool { return slices.Contains(set, u.Row) }
 	switch u.Table {
+	case "group_business_profiles":
+		return w.associationMechanism(c, u)
 	case "groups":
 		return map[bool]string{true: "check", false: "zero"}[c.Visible != nil && in(c.Visible.Groups)]
 	case "business_profiles":
@@ -480,7 +536,7 @@ func (w *rlsOracleWorld) updateSQL(t *testing.T, u rlsUpdate, n int) (string, []
 		"display_name": fmt.Sprintf("'Oracle Display %d'", n), "description": fmt.Sprintf("'Oracle Description %d'", n),
 		"legal_name": fmt.Sprintf("'Oracle Legal %d'", n), "industry": fmt.Sprintf("'Oracle Industry %d'", n),
 		"website": "'https://oracle.example.invalid'", "group_admins_edit_business_profiles": "NOT group_admins_edit_business_profiles",
-		"organization_id": "'" + w.id["B"] + "'", "group_id": "'" + w.id["A4"] + "'", "business_profile_id": "'" + w.id["pAUnlinked"] + "'",
+		"organization_id": "'" + w.id["B"] + "'", "group_id": "'" + w.id["A4"] + "'", "business_profile_id": "'" + w.id[rlsRetargetProfile] + "'",
 		"status": "'disabled', disabled_at = now()", "display": "'x'"}[u.Column]
 	if val == "" {
 		t.Fatalf("no new value for %s.%s", u.Table, u.Column)
@@ -671,6 +727,9 @@ func TestRLSIsolation(t *testing.T) {
 							// r4: the oracle names the owner-guard protection; an unnamed error of the same class is not it.
 							t.Errorf("%s: %s.%s on %s: SQLSTATE %q constraint %q rows %d, want %s %s", c.Name, u.Table, u.Column, u.Row, st, cn, n, rlsGuardState[u.Guard], u.Guard)
 						case u.Guard != "":
+						case want == "admitted":
+							// The policy text admits what the oracle forbids: an oracle/derivation inconsistency, never a pass.
+							t.Errorf("%s: %s.%s on %s: the version-29 policy admits this change, oracle no_update (SQLSTATE %q rows %d)", c.Name, u.Table, u.Column, u.Row, st, n)
 						case want == "zero" && !(st == "" && n == 0):
 							t.Errorf("%s: %s.%s on %s: SQLSTATE %q rows %d, want zero rows (Plan mechanism)", c.Name, u.Table, u.Column, u.Row, st, n)
 						case (want == "privilege" || want == "check") && st != "42501":
@@ -1393,7 +1452,11 @@ ON CONFLICT DO NOTHING`, u); err != nil {
 					{`UPDATE app.role_bindings SET scope_id = scope_id`, "42501", ""},
 					{`UPDATE app.groups SET organization_id = organization_id`, "42501", ""},
 					{`UPDATE app.business_profiles SET organization_id = organization_id`, "42501", ""},
-					{`UPDATE app.group_business_profiles SET business_profile_id = business_profile_id`, "42501", ""},
+					// Version 29 (00029): the runtime holds UPDATE on business_profile_id only, so each association key column
+					// is still a privilege refusal before any row or trigger is reached.
+					{`UPDATE app.group_business_profiles SET id = id`, "42501", ""},
+					{`UPDATE app.group_business_profiles SET organization_id = organization_id`, "42501", ""},
+					{`UPDATE app.group_business_profiles SET group_id = group_id`, "42501", ""},
 					{`INSERT INTO app.role_bindings (organization_id, subject_user_id, scope_type, scope_id, role, source) VALUES ('` + o + `', '` + u + `', 'organization', '` + o + `', 'org_owner', 'membership')`, "42501", ""},
 					{`DELETE FROM app.group_business_profiles`, "42501", ""},
 					{`UPDATE app.sessions SET user_id = user_id`, "42501", ""},
@@ -1401,6 +1464,21 @@ ON CONFLICT DO NOTHING`, u); err != nil {
 					if st, cn, _ := rlsStmtC(t, tx, c.sql); st != c.state || cn != c.constraint {
 						t.Errorf("%s %s: SQLSTATE %q constraint %q, want %s %q", mode.name, c.sql, st, cn, c.state, c.constraint)
 					}
+				}
+				// Version 29 (00029 group_business_profiles_update), same-value profile update, both modes: exactly gbpA1.
+				// USING admits only the association of a Group gOwnerA1 owns or administers (A1; it is a member of A3, holds
+				// nothing in A2, and the override is off), and WITH CHECK admits pA12 because rls_profile_eligible finds it
+				// already attached to A1, which gOwnerA1 owns (inside the selected Group too). Nothing changes: the key
+				// trigger passes and the capture fires only on a changed value.
+				same := `UPDATE app.group_business_profiles SET business_profile_id = business_profile_id`
+				if st, cn, n := rlsStmtC(t, tx, same); st != "" || cn != "" || n != 1 {
+					t.Errorf("%s %s: SQLSTATE %q constraint %q rows %d, want success on one row (gbpA1)", mode.name, same, st, cn, n)
+				}
+				// A real retarget by the same Group owner is refused by WITH CHECK: pAUnlinked is attached to no Group, so
+				// rls_profile_eligible is false and the target Group alone never qualifies a candidate.
+				retarget := `UPDATE app.group_business_profiles SET business_profile_id = '` + w.id[rlsRetargetProfile] + `' WHERE group_id = '` + g + `'`
+				if st, cn, _ := rlsStmtC(t, tx, retarget); st != "42501" || cn != "" {
+					t.Errorf("%s %s: SQLSTATE %q constraint %q, want 42501 (WITH CHECK)", mode.name, retarget, st, cn)
 				}
 			})
 		}

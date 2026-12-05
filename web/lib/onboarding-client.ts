@@ -1,7 +1,20 @@
 import "server-only";
 
 import { runtimeConfig } from "./config";
-import { errorCategory, outboundHeaders, type RequestContext } from "./request-context";
+import { deriveContext, errorCategory, outboundHeaders, type RequestContext } from "./request-context";
+import { badRequest, field, readCookie, readForm, seeOther } from "./session";
+import {
+  type Nav,
+  type NavSearch,
+  ONBOARDING_PANE,
+  onboardingLocation,
+  onboardingNav,
+  PICKER_VIA,
+  pickerBack,
+  PROFILE_PANE,
+  profileNav,
+  withNav,
+} from "./settings-model";
 
 // G018 (Plan r5 §1.4–§1.6, §5.3–§5.4): the server-only client of core's internal onboarding contract
 // (/internal/v1/groups, /internal/v1/business-profiles) and the pure form helpers of the onboarding pages and routes.
@@ -383,6 +396,34 @@ export async function completeOnboarding(
   return r.ok && (r.value.id !== id || !r.value.complete) ? { ok: false, error: "malformed" } : r;
 }
 
+// OS005 (Plan r5 §7.1, E1; lane L5c; source G119 Plan r2 §4.2, §4.4): PUT /internal/v1/groups/{id}/business-profile
+// replaces a completed Group's Business Profile with a new or an existing one. `expected` is the association the page
+// read from core (never a value taken from the list); a stale one is conflict (field association_changed) and a Group
+// without an association conflict (field association_missing), with nothing changed. Success is the Group, still
+// complete: for an existing profile its association is that profile (core answers the unchanged Group for a no-op), for a
+// new one a profile other than `expected`. Anything else is malformed, which the route treats as an outcome core may have
+// committed. A malformed path id is not_found and a malformed expected or chosen id invalid_request, without a call.
+export async function replaceBusinessProfile(
+  ctx: RequestContext,
+  credential: string,
+  m: Mutation,
+  id: string,
+  expected: string,
+  choice: Completion,
+): Promise<OnboardingResult<GroupView>> {
+  if (!UUID.test(id)) return { ok: false, error: "not_found" };
+  if (!UUID.test(expected) || (choice.mode === "existing" && !UUID.test(choice.businessProfileId))) return { ok: false, error: "invalid_request" };
+  const body: Record<string, unknown> = { origin: m.origin, csrf_token: m.csrfToken, mode: choice.mode, expected_business_profile_id: expected };
+  if (choice.mode === "new") body.profile = choice.profile;
+  else body.business_profile_id = choice.businessProfileId;
+  const answer = await call(ctx, { method: "PUT", path: `/internal/v1/groups/${id}/business-profile`, credential, body, successBytes: GROUP_MAX_BYTES });
+  const r = wrapped(answer, 200, "group", group);
+  if (!r.ok) return r;
+  const now = r.value.businessProfileId;
+  const consistent = r.value.id === id && r.value.complete && (choice.mode === "existing" ? now === choice.businessProfileId : now !== expected);
+  return consistent ? r : { ok: false, error: "malformed" };
+}
+
 // GET /internal/v1/business-profiles?origin=&limit=[&after=]: one page of the Business Profiles the caller may read
 // (G060 r1 C2: a metadata listing with the can_select and can_update hints per row). A page may hold fewer rows than the
 // limit while next is present (next is the last scanned id).
@@ -416,6 +457,40 @@ export async function listProfiles(
 // with no selectable row still leads to the following page.
 export function selectableProfiles(page: ProfilePage): ProfilePage {
   return { profiles: page.profiles.filter((p) => p.canSelect), next: page.next };
+}
+
+// OS005 (Plan r4 §4.5; lane L5): a completed Workspace picker's read rows. currentId is the Group read's association
+// (never a list value). On this page it is marked Current in place; otherwise it is read by id through `read` (core
+// decides that read) and pinned once above the rows; a missing, malformed or refused read pins nothing and reports
+// currentUnavailable. The page's rows, their order and its cursor stay core's, unaltered.
+export type PickerRow = Pick<ProfileSummary, "id" | "displayName" | "industry" | "canUpdate"> & { current: boolean };
+export type PickerReadRows = { rows: PickerRow[]; next: string | null; currentUnavailable: boolean };
+
+export async function pickerReadRows(
+  page: ProfilePage,
+  currentId: string | null,
+  read: (id: string) => Promise<OnboardingResult<{ profile: ProfileView; canUpdate: boolean }>>,
+): Promise<PickerReadRows> {
+  const rows: PickerRow[] = page.profiles.map((p) => ({ id: p.id, displayName: p.displayName, industry: p.industry, canUpdate: p.canUpdate, current: p.id === currentId }));
+  if (currentId === null || rows.some((r) => r.current)) return { rows, next: page.next, currentUnavailable: false };
+  const current = UUID.test(currentId) ? await read(currentId) : undefined;
+  if (current === undefined || !current.ok || current.value.profile.id !== currentId) return { rows, next: page.next, currentUnavailable: true };
+  const { profile, canUpdate } = current.value;
+  const pinned: PickerRow = { id: profile.id, displayName: profile.displayName, industry: profile.industry, canUpdate, current: true };
+  return { rows: [pinned, ...rows], next: page.next, currentUnavailable: false };
+}
+
+// OS005 (lane L5c; source G119 Plan r2 §4.4, §5.4): the completed picker's replace notices. The replace route redirects
+// to the picker with `status` (a save or core's no-op) or with error=association_changed (the association moved since the
+// page was read; the page then shows the freshly read selection). Closed values only; anything else shows nothing.
+export const ASSOCIATION_CHANGED = "association_changed";
+export const STALE_ASSOCIATION = "This Workspace's Business Profile changed since the page was opened, so nothing was saved. The current profile is selected below.";
+const REPLACE_STATUS: Readonly<Record<string, string>> = {
+  replaced: "The Business Profile was saved for this Workspace.",
+  unchanged: "This Workspace already uses that Business Profile; nothing changed.",
+};
+export function replaceStatus(code: unknown): string | undefined {
+  return typeof code === "string" && Object.hasOwn(REPLACE_STATUS, code) ? REPLACE_STATUS[code] : undefined;
 }
 
 // GET /internal/v1/business-profiles/{id}?origin=: the shared profile and the can_update display hint (authorizes
@@ -469,6 +544,64 @@ export function isId(value: unknown): value is string {
 
 export function isSlug(value: unknown): value is string {
   return typeof value === "string" && SLUG.test(value);
+}
+
+// --- the Workspace picker return of the Business Profile pages (OS005 Plan r4 §4.5; lane L5) ---------------------------
+// A Business Profile page opened from a Workspace's Business Profiles picker carries workspace=<id>&via=picker (plus
+// pane=workspace when that picker was opened from Settings): navigation identity only, never authority. The hint counts
+// only after core answers a Group read for exactly that id with the viewer's own session; anything else (absent,
+// malformed, repeated, a via other than one "picker", a refused, failed or other-tenant read) drops the whole carrier,
+// which is then never echoed, and the page behaves exactly as it does without one. Core still decides every row, read
+// and write.
+
+export type PickerReturn = Readonly<{ groupId: string; nav: Nav; back: string }>;
+
+function rawParam(search: NavSearch, name: string): string | string[] | undefined {
+  if (typeof (search as URLSearchParams).getAll === "function") {
+    const all = (search as URLSearchParams).getAll(name);
+    return all.length === 0 ? undefined : all.length === 1 ? all[0] : all;
+  }
+  const record = search as Readonly<Record<string, string | string[] | undefined>>;
+  return Object.hasOwn(record, name) ? record[name] : undefined;
+}
+
+// The syntax stage, without any core call. `direct` admits a hint without via (the legacy /business-profiles?workspace=
+// entry); a via that is present must still be exactly one "picker". Undefined when nothing may be carried.
+export function pickerHint(search: NavSearch, direct = false): PickerReturn | undefined {
+  const read = profileNav(search);
+  if (read.workspace === undefined) return undefined;
+  const via = rawParam(search, "via");
+  if (read.via !== PICKER_VIA && !(direct && via === undefined)) return undefined;
+  const nav: Nav = { workspace: read.workspace, pane: read.pane, via: PICKER_VIA };
+  const back = pickerBack(nav);
+  return back === undefined ? undefined : { groupId: read.workspace, nav, back };
+}
+
+// The confirmation stage: the hint is kept only when core answers this viewer's read of exactly that Group. One Group
+// read, made only for a hint that passed the syntax stage; every refusal or failure is the dropped (undefined) carrier.
+export async function confirmPickerReturn(
+  ctx: RequestContext,
+  credential: string,
+  origin: string,
+  hint: PickerReturn | undefined,
+): Promise<PickerReturn | undefined> {
+  if (hint === undefined) return undefined;
+  const read = await getGroup(ctx, credential, origin, hint.groupId);
+  return read.ok && read.value.id === hint.groupId ? hint : undefined;
+}
+
+// A fixed local Business Profile location (the page, its update action) with a confirmed carrier appended; without one
+// it is returned byte-identical.
+export function profileLocation(location: string, ret: PickerReturn | undefined): string {
+  return ret === undefined ? location : withNav(location, ret.nav, PROFILE_PANE);
+}
+
+// Where a confirmed save returns: that Workspace's picker with the closed profile_updated status, keeping the picker's
+// Settings carrier only when the picker itself was opened from Settings.
+export const PICKER_SAVED = "profile_updated";
+export function pickerSavedLocation(ret: PickerReturn): string {
+  const base = `/groups/${ret.groupId}/onboarding?status=${PICKER_SAVED}`;
+  return ret.nav.pane === ONBOARDING_PANE ? onboardingLocation(base, { workspace: ret.groupId, pane: ONBOARDING_PANE }) : base;
 }
 
 // --- form helpers (pure; unit-tested in onboarding-forms.test.mjs) ----------------------------------------------------
@@ -571,9 +704,21 @@ const GROUPS: StatusLink = { href: "/groups", label: "Your Groups" };
 
 // An outcome core may or may not have committed (no answer, a malformed answer or onboarding_unavailable). The page
 // never claims success and never retries; the person checks the current state.
-export function unknownOutcomePage(what: "group" | "completion" | "update", id?: string): Response {
+// OS005 (lane L5c; source G119 Plan r2 §4.4): the "replace" variant is the outcome of the completed picker's save: it
+// links back to that Workspace's picker (with the Settings carrier when the request's carrier names that Group), which
+// re-reads the current profile. The other variants never read `nav`.
+export function unknownOutcomePage(what: "group" | "completion" | "update" | "replace", id?: string, nav?: Nav): Response {
   if (what === "group") {
     return onboardingPage(503, "Outcome unknown", ["Your request may or may not have completed. Check your Groups before trying again."], [GROUPS]);
+  }
+  if (what === "replace" && id !== undefined && UUID.test(id)) {
+    const picker = `/groups/${id}/onboarding`;
+    return onboardingPage(
+      503,
+      "Outcome unknown",
+      ["Your change may or may not have been saved. Open the Workspace's Business Profiles to see which profile it uses now."],
+      [{ href: (nav !== undefined && nav.workspace === id ? onboardingLocation(picker, nav) : picker) as `/${string}`, label: "Open the Business Profiles" }],
+    );
   }
   if (what === "completion" && id !== undefined) {
     return onboardingPage(503, "Outcome unknown", ["Your request may or may not have completed. Open the Group to see its current state."], [
@@ -614,4 +759,59 @@ export function refusalPage(error: OnboardingError, back: StatusLink): Response 
 // onboarding_unavailable (Plan r5 §5.3: possibly durable).
 export function outcomeUnknown(error: OnboardingError): boolean {
   return error === "timeout" || error === "unreachable" || error === "malformed" || error === "onboarding_unavailable";
+}
+
+// OS005 (Plan r5 §7.1, E1; lane L5c; source G119 Plan r2 §4.2, §4.4, §5.3): the POST body of
+// /groups/[id]/onboarding/replace, the completed picker's save, kept in this client so the route imports no request
+// context (the route only delegates). It replaces a completed Workspace's Business Profile with an existing one (mode
+// existing, business_profile_id) or a new one (mode new, the five profile fields), comparing against
+// expected_business_profile_id, the association the picker read from core when it rendered. The existing form-route
+// order with the profile form budget (PROFILE_FORM_BYTES; readForm checks the request's own Origin); then core checks the
+// session, the CSRF token, the manager and candidate decisions and the expected association on locked facts. Every
+// redirect returns to this Workspace's picker, which re-reads the current association:
+//   - success: ?status=replaced, or ?status=unchanged when the chosen profile already was the association (core's no-op);
+//   - a stale expected association: ?error=association_changed (nothing saved; the page shows the fresh selection);
+//   - association_missing or any other conflict: the plain picker, which re-reads and shows the current state;
+//   - a refused new-profile field: ?error=<closed field code>#new-profile;
+//   - an outcome core may have committed: the unknown-state page, which never retries and links back to the picker.
+// The Settings carrier of the form action rides along on each redirect only when it names this path Group (onboardingNav).
+export async function replaceProfileRoute(request: Request, id: string): Promise<Response> {
+  const form = await readForm(request, { maxBytes: PROFILE_FORM_BYTES });
+  if (!form.ok) return form.response;
+  if (!isId(id)) return refusalPage("not_found", GROUPS);
+  const nav = onboardingNav(new URL(request.url).searchParams, id);
+  const picker = (location: string): string => onboardingLocation(location, nav);
+  const back: StatusLink = { href: picker(`/groups/${id}/onboarding`) as `/${string}`, label: "Back to the Business Profiles" };
+  const get = (name: string) => field(form.fields, name);
+  const csrfToken = get("csrf_token");
+  const mode = get("mode");
+  const expected = get("expected_business_profile_id");
+  const selected = get("business_profile_id");
+  if (typeof csrfToken !== "string" || csrfToken === "" || !isId(expected)) return badRequest();
+  let choice: Completion;
+  if (mode === "existing" && isId(selected) && get("display_name") === undefined) {
+    choice = { mode: "existing", businessProfileId: selected };
+  } else if (mode === "new" && selected === undefined) {
+    const input = readProfileInput(get);
+    if (input === undefined) return badRequest();
+    choice = { mode: "new", profile: input };
+  } else {
+    return badRequest();
+  }
+  const credential = readCookie(form.cookie, "session", form.profile);
+  if (credential === undefined) return refusalPage("unauthenticated", back);
+  const result = await replaceBusinessProfile(deriveContext(request.headers), credential, { origin: form.origin, csrfToken }, id, expected, choice);
+  if (result.ok) {
+    const status = choice.mode === "existing" && result.value.businessProfileId === expected ? "unchanged" : "replaced";
+    return seeOther(picker(`/groups/${id}/onboarding?status=${status}`));
+  }
+  if (result.error === "conflict") {
+    return seeOther(picker(result.field === ASSOCIATION_CHANGED ? `/groups/${id}/onboarding?error=${ASSOCIATION_CHANGED}` : `/groups/${id}/onboarding`));
+  }
+  const refused = fieldError(result.field);
+  if (choice.mode === "new" && result.error === "invalid_request" && refused !== undefined && refused.field !== "name" && refused.field !== "slug") {
+    return seeOther(picker(`/groups/${id}/onboarding?error=${result.field}#new-profile`));
+  }
+  if (outcomeUnknown(result.error)) return unknownOutcomePage("replace", id, nav);
+  return refusalPage(result.error, back);
 }

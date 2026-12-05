@@ -3,7 +3,7 @@ import "server-only";
 import { runtimeConfig } from "./config";
 import { onboardingPage, type StatusLink } from "./onboarding-client";
 import { deriveContext, errorCategory, outboundHeaders, type RequestContext } from "./request-context";
-import { badRequest, field, readCookie, readForm, seeOther } from "./session";
+import { badRequest, field, jsonResponse, readCookie, readForm, seeOther } from "./session";
 
 // G019 (Plan r1 §1.6, §5.3–§5.4; r2 addendum §7): the server-only client of core's internal membership contract
 // (/internal/v1/members, /internal/v1/ownership/transfer, /internal/v1/invitations, /internal/v1/account/
@@ -694,8 +694,16 @@ export function readMemberAction(kind: ScopeKind, get: Get): MemberAction | unde
     case "promote":
       return isId(userId) ? { action, userId } : undefined;
     case "transfer": {
+      // OS005 (Plan r5 §5.1, Transfer ownership; web-only): the transfer view's "Leave after the transfer" checkbox
+      // (leave_after=1) means former_role none; otherwise the staying role choice (former_role, an ordinary role of the
+      // scope) is read as before, and former_role=none alone still means leave. Core receives the same former_role either
+      // way; a repeated or malformed field is no action.
+      const leave = get("leave_after");
       const former = one(get, "former_role");
-      if (!isId(userId)) return undefined;
+      if (!isId(userId) || typeof get("former_role") === "symbol") return undefined;
+      if (leave !== undefined) {
+        return leave === "1" && (former === undefined || former === "none" || isOrdinaryRole(kind, former)) ? { action, recipientUserId: userId, formerRole: "none" } : undefined;
+      }
       return former === "none" || isOrdinaryRole(kind, former) ? { action, recipientUserId: userId, formerRole: former } : undefined;
     }
     case "leave":
@@ -818,6 +826,59 @@ export function invitationIssuedPage(origin: string, issued: Issued, back: Statu
   return onboardingPage(200, "Invitation created", paragraphs, [back]);
 }
 
+// --- the JSON encoding of the direct invite answer (OS005 Plan r5 §5.5, §14.1) ---------------------------------------
+//
+// A hydrated invite form posts the native body with exactly "Accept: application/json". The route runs the same form,
+// session, CSRF and core checks as the native path, and then encodes the same answer as one closed JSON object instead
+// of a page. The JSON branch is selected only by:
+// - an Accept header that is exactly application/json,
+// - action=invite,
+// - the Organization or Workspace (Group) scope.
+// Every other request, including every native submission, keeps the page answers above. The form layer (readForm) still
+// answers first with its own page for a wrong method, encoding, Origin or body size; the client reads that as unknown.
+//
+// Answers, all no-store and without a Location header:
+// - created 200 {outcome, link, expires_at}: link is invitationLink(form.origin, issued), the same value the direct page
+//   shows, with the token only in its fragment;
+// - refused {outcome, status, message}: status and message come from REFUSAL_JSON, a closed table; the message ends
+//   "Nothing was changed." and never echoes a submitted value;
+// - unknown 503 {outcome}: core may have committed (outcomeUnknown); never success and never retried.
+export function wantsInvitationJson(request: Request): boolean {
+  return request.headers.get("accept") === "application/json";
+}
+
+export const JSON_INVITE_SCOPES: ReadonlySet<MemberScope["kind"]> = new Set<MemberScope["kind"]>(["organization", "group"]);
+
+export function invitationCreatedJson(origin: string, issued: Issued): Response {
+  return jsonResponse(200, { outcome: "created", link: invitationLink(origin, issued), expires_at: issued.invitation.expiresAt });
+}
+
+export function invitationUnknownJson(): Response {
+  return jsonResponse(503, { outcome: "unknown" });
+}
+
+// The closed refusal table: the same status and sentence as the direct refusal page. "bad_request" is a form-shape
+// refusal decided before core (for example a missing CSRF token); any code outside the table reads the same way.
+export const REFUSAL_JSON: Readonly<Record<string, readonly [number, string]>> = {
+  bad_request: [400, "This request could not be read."],
+  conflict: [409, "The current state does not allow this change."],
+  invalid_request: [400, "This request could not be read."],
+  unauthenticated: [401, "Sign in first, then try again."],
+  csrf_failed: [403, "This form is no longer valid. Reload the page and try again."],
+  origin_rejected: [403, "This request did not come from this site's own page."],
+  not_available: [403, "This is not available for your account in this workspace."],
+  forbidden: [403, "Your role does not permit this change."],
+  not_found: [404, "That item does not exist or is not available to you."],
+};
+
+// A refusal as JSON. conflict, invalid_request and forbidden use the closed field's sentence when core names one,
+// exactly as the direct page does.
+export function invitationRefusedJson(error: MembershipError | "bad_request", field?: string): Response {
+  const [status, generic] = Object.hasOwn(REFUSAL_JSON, error) ? REFUSAL_JSON[error] : REFUSAL_JSON.bad_request;
+  const specific = error === "conflict" || error === "invalid_request" || error === "forbidden" ? refusalSentence(field) : undefined;
+  return jsonResponse(status, { outcome: "refused", status, message: `${specific ?? generic} Nothing was changed.` });
+}
+
 // --- the Group-authority setting (G060; POST /organization/group-authority/action) -----------------------------------
 
 export const GROUP_AUTHORITY_PATH = "/organization/group-authority";
@@ -859,21 +920,24 @@ export async function groupAuthorityActionRoute(request: Request): Promise<Respo
 // The existing form-route order (method, form encoding, exact Origin, the 16 KiB body budget), then the closed action
 // field and its shape, then core decides. Every action except invite answers 303 to the members page with a closed
 // status; invite answers the direct no-store result page; a refusal is a fixed page; an outcome core may have committed
-// is the unknown-state page, which never retries.
+// is the unknown-state page, which never retries. OS005 (Plan r5 §5.5): an invite that asks for JSON (see
+// wantsInvitationJson) passes the same checks in the same order and gets the same answer encoded as JSON.
 export async function memberActionRoute(request: Request, scope: MemberScope, membersPath: `/${string}`): Promise<Response> {
   const form = await readForm(request);
   if (!form.ok) return form.response;
   const get = (name: string) => field(form.fields, name);
+  const json = one(get, "action") === "invite" && JSON_INVITE_SCOPES.has(scope.kind) && wantsInvitationJson(request);
   const csrfToken = get("csrf_token");
   const act = readMemberAction(scope.kind, get);
-  if (typeof csrfToken !== "string" || csrfToken === "" || act === undefined) return badRequest();
+  if (typeof csrfToken !== "string" || csrfToken === "" || act === undefined) return json ? invitationRefusedJson("bad_request") : badRequest();
   const back: StatusLink = { href: membersPath, label: "Back to the members page" };
   const credential = readCookie(form.cookie, "session", form.profile);
-  if (credential === undefined) return membershipRefusal("unauthenticated", undefined, back);
+  if (credential === undefined) return json ? invitationRefusedJson("unauthenticated") : membershipRefusal("unauthenticated", undefined, back);
   const ctx = deriveContext(request.headers);
   const m: Mutation = { origin: form.origin, csrfToken };
   if (act.action === "invite") {
     const r = await issueInvitation(ctx, credential, m, scope, act);
+    if (json) return r.ok ? invitationCreatedJson(form.origin, r.value) : outcomeUnknown(r.error) ? invitationUnknownJson() : invitationRefusedJson(r.error, r.field);
     if (r.ok) return invitationIssuedPage(form.origin, r.value, back);
     return outcomeUnknown(r.error) ? membershipUnknown(back) : membershipRefusal(r.error, r.field, back);
   }

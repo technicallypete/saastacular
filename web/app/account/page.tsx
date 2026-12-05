@@ -92,6 +92,7 @@ export default async function Account({ searchParams }: { searchParams: SearchPa
         <AccountSections
           value={result.value}
           notice={notice}
+          noticeTone={status === "identity_conflict" ? "bad" : undefined}
           soleOwned={soleOwned}
           manages={manages}
           mcp={{ ctx: lookupContext(req.ctx), credential, origin, cursor: params.mcp_cursor, status: params.mcp_status }}
@@ -104,7 +105,7 @@ export default async function Account({ searchParams }: { searchParams: SearchPa
           <Heading level={1} id="account-title" className="mt-6">
             Your account
           </Heading>
-          <StatusMessage message="Your account details are unavailable right now. Please try again later." className="mt-10" />
+          <StatusMessage message="Your account details are unavailable right now. Please try again later." className="mt-10" tone="bad" />
         </Section>
       )}
     </AppShell>

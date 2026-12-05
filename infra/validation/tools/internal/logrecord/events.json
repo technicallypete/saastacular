@@ -281,8 +281,8 @@
           "properties": {
             "operation": {
               "enum": [
-                "list_groups", "suggest_slug", "create_group", "get_group", "complete_onboarding", "list_profiles", "get_profile",
-                "update_profile", "method", "path"
+                "list_groups", "suggest_slug", "create_group", "get_group", "complete_onboarding", "replace_business_profile",
+                "list_profiles", "get_profile", "update_profile", "method", "path"
               ]
             },
             "outcome": { "enum": ["ok", "refused", "failed"] },
@@ -542,7 +542,8 @@
                 "domain.rotate", "domain.verify", "domain.recheck", "domain.remove", "domain.retry_withdrawal",
                 "organization.set_slug", "branding.get", "branding.update", "branding.reset", "branding.set_logo",
                 "branding.remove_logo", "group.suggest_slug", "group.create", "group.list", "group.onboarding.get",
-                "group.onboarding.complete_new", "group.onboarding.complete_existing", "business_profile.list",
+                "group.onboarding.complete_new", "group.onboarding.complete_existing",
+                "group.business_profile.replace_existing", "group.business_profile.replace_new", "business_profile.list",
                 "membership.list", "membership.self", "membership.roster", "membership.change_role", "membership.remove", "membership.leave",
                 "ownership.promote", "ownership.demote", "ownership.transfer", "invitation.list", "invitation.mine",
                 "invitation.candidates", "invitation.issue", "invitation.revoke", "invitation.get", "invitation.accept",
@@ -705,7 +706,7 @@
               "then": { "properties": { "capability": { "const": "group.read" } } }
             },
             {
-              "if": { "properties": { "operation": { "enum": ["group.onboarding.complete_new", "group.onboarding.complete_existing"] } } },
+              "if": { "properties": { "operation": { "enum": ["group.onboarding.complete_new", "group.onboarding.complete_existing", "group.business_profile.replace_existing", "group.business_profile.replace_new"] } } },
               "then": { "properties": { "capability": { "const": "group.complete_onboarding" } } }
             },
             {

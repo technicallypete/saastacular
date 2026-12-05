@@ -39,8 +39,8 @@ producer.
 | T9 | `membership.removed` | trigger: role_bindings DELETE | success | role_binding · Organization, Group? · subject, role |
 | T10 | `business_profile.created` | trigger: business_profiles INSERT | success | business_profile · Organization |
 | T11 | `business_profile.updated` | trigger: UPDATE OF the 5 context columns (row changed) | success | business_profile · Organization |
-| T12 | `business_profile.linked` | trigger: group_business_profiles INSERT | success | business_profile · Organization, Group |
-| T13 | `business_profile.unlinked` | trigger: group_business_profiles DELETE | success | business_profile · Organization, Group |
+| T12 | `business_profile.linked` | trigger: group_business_profiles INSERT; UPDATE OF business_profile_id (changed; the new profile, after T13 for the old one, 00029) | success | business_profile · Organization, Group |
+| T13 | `business_profile.unlinked` | trigger: group_business_profiles DELETE; UPDATE OF business_profile_id (changed; the old profile, before T12 for the new one, 00029) | success | business_profile · Organization, Group |
 | T14 | `user.created` | trigger: users INSERT | success | user · global · subject |
 | T15 | `user.disabled` | trigger: status active → disabled (revocation priority) | success (system in the lifecycle producer) | user · global · subject |
 | T16 | `user.enabled` | trigger: status disabled → active (strict) | success (system in the lifecycle producer) | user · global · subject |
@@ -76,14 +76,14 @@ producer.
 | T46 | `profile.updated` | trigger: app.account_profiles INSERT or UPDATE OF name, avatar_object_id, one event per changed aspect; a no-op writes nothing | success · `name_changed` (set, change or clear), `avatar_set`, `avatar_removed`; never the name, digest, object id or key | account_profile (the user's id) · global · subject = the user; actor = the context user (the shape requires actor = subject) |
 | T47 | `group_member_profile.updated` | trigger: app.group_member_profiles INSERT with a label or UPDATE OF role_label that changes the value (set, replace or clear); a no-op writes nothing; no DELETE capture | success · `role_label_changed`; never the label | group_member_profile (the membership binding id) · Organization (the context Organization), Group (required) · subject = the member; actor = the context user (the member itself or a Group owner/admin) |
 | G1 | `auth.sign_in` | core: success in sign-in's transaction; denied/failed independently after the one-use login transaction was consumed | success · `signed_in`, `session_rotated`; denied · `transaction_expired`, `login_canceled`, `code_rejected`, `impersonation_refused`, `mfa_unverified`, `stale_authentication`, `identity_conflict`, `user_disabled`; failed · `provider_error`, `provider_timeout`, `identity_namespace_mismatch`, `identity_unavailable`; success · `signup_authenticated` (root signup callback), `tenant_created` (pinned tenant callback); denied · `signup_origin_rejected`, `signup_user_mismatch` | global · subject when verified |
-| G2 | `access.denied` | core: independently, after the denied transaction | denied · `organization_not_permitted`, `group_not_selectable`, `target_not_found`, `target_kind_mismatch`, `target_outside_context`, `role_not_permitted`, `no_linked_path`, `edit_policy_disabled`, `not_creator`, `object_not_ready`, `capability_unknown`, `fact_inconsistent`, `resource_mismatch` (only with `mcp.request`, global, no target), `enrollment_closed`, `enrollment_restricted`, `approval_revoked`, `invitation_mismatch`, `recipient_ineligible`, `session_invalid`, `host_changed` (only with an `enrollment.*` operation, global, no target), `signup_invalid`, `intent_used`, `slug_taken`, `continuation_invalid`, `signup_context_mismatch` and `host_changed` (only with a `signup.*` operation, global, no target); one of the 87 operations below | target only when established (forbidden); Organization only when established, else global |
+| G2 | `access.denied` | core: independently, after the denied transaction | denied · `organization_not_permitted`, `group_not_selectable`, `target_not_found`, `target_kind_mismatch`, `target_outside_context`, `role_not_permitted`, `no_linked_path`, `edit_policy_disabled`, `not_creator`, `object_not_ready`, `capability_unknown`, `fact_inconsistent`, `resource_mismatch` (only with `mcp.request`, global, no target), `enrollment_closed`, `enrollment_restricted`, `approval_revoked`, `invitation_mismatch`, `recipient_ineligible`, `session_invalid`, `host_changed` (only with an `enrollment.*` operation, global, no target), `signup_invalid`, `intent_used`, `slug_taken`, `continuation_invalid`, `signup_context_mismatch` and `host_changed` (only with a `signup.*` operation, global, no target); one of the 90 operations below | target only when established (forbidden); Organization only when established, else global |
 | G3 | `object.url_issued` | core: audit transaction after the offline presign, before the URL is returned | success · TTL | stored_object · Organization, Group? |
 | G4 | `object.upload_failed` | core: independently, after a post-T1 failure and its compensation attempt | failed/unknown · `compensated`, `compensation_failed`, `not_compensated` | stored_object · Organization, Group? (none after a later policy denial) |
 | G5 | `object.deletion_pending` | core: independently, when physical removal or the tombstone is unconfirmed | failed/unknown · `provider_unavailable`, `tombstone_failed`, `tombstone_unknown` | stored_object · Organization, Group? |
 | G6 | `revocation.unaudited` | core (identity): only after a revocation committed with its gap marker set | success · `logout`, `logout_all`, `provider_logout`, `disabled` | session (`logout`, `provider_logout`) or user (`logout_all`, `disabled`) · global · subject |
-| G7 | `access.override_used` | core: in the mutating transaction before COMMIT, only when the explicit Group path denies and the Organization override allows an ordinary Group administration write; an append failure refuses the write | success; no reason; the operation (Group rename/slug, onboarding completion, member role change or removal, invitation issue or revoke, profile update) | group (Group id as resource and scope) or business_profile (Group only for an existing-profile completion) · Organization · actor (Organization owner or admin) |
+| G7 | `access.override_used` | core: in the mutating transaction before COMMIT, only when the explicit Group path denies and the Organization override allows an ordinary Group administration write; an append failure refuses the write | success; no reason; the operation (Group rename/slug, onboarding completion, Business Profile replacement, member role change or removal, invitation issue or revoke, profile update) | group (Group id as resource and scope) or business_profile (Group only for an existing-profile completion or replacement) · Organization · actor (Organization owner or admin) |
 
-The 87 operations of `access.denied`: `access.resolve`, `organization.get`, `organization.get_policy`,
+The 90 operations of `access.denied`: `access.resolve`, `organization.get`, `organization.get_policy`,
 `organization.set_policy`, `group.get`, `group.rename`, `group.change_slug`, `business_profile.get`,
 `business_profile.update`, `object.put`, `object.get`, `object.metadata`, `object.sign`, `object.delete`, `audit.read`,
 `mcp.request`, every protected MCP call, `domain.list`, `domain.claim`, `domain.rotate`,
@@ -101,7 +101,23 @@ The 87 operations of `access.denied`: `access.resolve`, `organization.get`, `org
 and `signup.abandon`, and `label.definition.list`, `label.definition.create`, `label.definition.update`,
 `label.definition.delete`, `label.assignment.list`, `label.assign` and `label.unassign`, and `profile.get`,
 `profile.update`, `profile.avatar.get`, `profile.avatar.set` and `profile.avatar.remove`, and
-`profile.groups.list` and `profile.group_label.update`.
+`profile.groups.list` and `profile.group_label.update`, and `membership.roster`, and
+`group.business_profile.replace_existing` and `group.business_profile.replace_new`.
+
+**Group Business Profile replacement ([AUTHORIZATION.md](AUTHORIZATION.md)).** Migration 00029 adds no action, reason
+or resource type (still 47 trigger and 7 core actions, 54 in all; 87 reasons; 14 resource types). It redeclares only
+`events_operation_valid`, appending `group.business_profile.replace_existing` and `group.business_profile.replace_new`
+after `membership.roster` (88 → 90); the core facade writes them only on `access.denied` and `access.override_used`
+rows. The replaced owner-owned invoker function `audit.capture_group_business_profiles` keeps its INSERT (T12) and
+DELETE (T13) branches; the new trigger `audit_capture_update` (`AFTER UPDATE OF business_profile_id ON
+app.group_business_profiles`, only when the value changes) writes T13 `business_profile.unlinked` for the old profile,
+then T12 `business_profile.linked` for the new one (the same six columns, plain rows, operation NULL), so an identical
+write records nothing. A replace with the current profile is answered by core as a no-op before any write: no
+unlink/link rows and no `access.override_used` row. `audit.events_attribute` is patched in its `access.override_used` branch only: resource `group`
+admits both new operations (Group present, resource id = the Group id) and resource `business_profile` admits
+`replace_existing` beside `complete_existing` (Group present); the `access.denied` branch is unchanged. The down
+migration refuses while any row names either operation, or a `business_profile.unlinked` row exists for a Group that
+still has an association (the trace of a replacement); history is never discarded.
 
 **Friendly Organization address ([DOMAINS.md](DOMAINS.md#friendly-organization-address-os008)).** Migration 00025
 adds no action, operation or resource type (still 47 trigger and 7 core actions, 54 in all; 87 operations; 14 resource

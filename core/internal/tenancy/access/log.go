@@ -36,6 +36,10 @@ const (
 	opCompleteOnboardingNew      = "group.onboarding.complete_new"
 	opCompleteOnboardingExisting = "group.onboarding.complete_existing"
 	opListBusinessProfiles       = "business_profile.list"
+	// OS005: the in-place Business Profile replace of a completed Workspace (each also an access.denied and
+	// access.override_used operation, 00029).
+	opReplaceProfileExisting = "group.business_profile.replace_existing"
+	opReplaceProfileNew      = "group.business_profile.replace_new"
 	// G019: the seventeen membership, ownership, invitation and retirement operations (each also an access.denied
 	// operation, 00015; r2 addendum §7 adds membership.self).
 	opMembershipList        = "membership.list"

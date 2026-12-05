@@ -92,11 +92,14 @@ test("[S-ACCOUNT-A11Y] sign-in states: no axe findings at 1280 and 320; the keyb
   await page.goto("/sign-in");
   await resetFocus(page);
   const seen: string[] = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 5; i++) {
     await page.keyboard.press("Tab");
     seen.push(await focusedName(page));
   }
-  expect(seen).toEqual(["a:Skip to main content", "a:Sign in", "appearance", "button:Keyboard help", "a:Account", "button:Sign in"]);
+  // OS005 (Codex disposition 01fa6620; bound Beginify 18696f8): sign-in uses the entry chrome, so its header draws no
+  // Keyboard help; the help dialog stays covered on the shell (S-OVERLAY, S-A11Y).
+  expect(seen).toEqual(["a:Skip to main content", "a:Sign in", "appearance", "a:Account", "button:Sign in"]);
+  await expect(page.getByRole("button", { name: "Keyboard help" }), "sign-in: no Keyboard help in the entry chrome").toHaveCount(0);
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => u.searchParams.get("status") === "unavailable");
 });

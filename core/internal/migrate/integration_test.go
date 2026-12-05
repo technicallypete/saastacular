@@ -957,6 +957,23 @@ func metadataThroughVersion27(t *testing.T, cfg Config, r *Runner) {
 	metadataThroughVersion(t, cfg, r, "27")
 }
 
+// metadataThroughVersion28 is the version-28 form (OS005): the version-27 objects (97 relations, the same app and audit
+// functions and owners); 00028 grants the provision writer INSERT (enrollment_mode) on app.organizations and replaces the
+// provisioning body under its name and owner. The 00028 postconditions name the rest.
+func metadataThroughVersion28(t *testing.T, cfg Config, r *Runner) {
+	t.Helper()
+	metadataThroughVersion(t, cfg, r, "28")
+}
+
+// metadataThroughVersion29 is the version-29 form (OS005): the version-28 objects (97 relations, the same app and audit
+// functions and owners); 00029 adds the association update policy, the runtime's UPDATE (business_profile_id) grant and
+// the audit_capture_update trigger, and replaces the key trigger body, the association capture, events_attribute and the
+// operation catalog in place. The 00029 postconditions name the rest.
+func metadataThroughVersion29(t *testing.T, cfg Config, r *Runner) {
+	t.Helper()
+	metadataThroughVersion(t, cfg, r, "29")
+}
+
 func metadataThroughVersion(t *testing.T, cfg Config, r *Runner, version string) {
 	t.Helper()
 	o, pr, ar, cw := cfg.OwnerRole(), cfg.Database+"_policy_reader", cfg.Database+"_auth_reader", cfg.Database+"_claim_writer"
@@ -968,32 +985,32 @@ func metadataThroughVersion(t *testing.T, cfg Config, r *Runner, version string)
 	groupGuard, groupCards, friendlyReader := "", "", ""
 	addrAccept, rosterReader, addrReaders, addrRecovery := "", "", "", ""
 	if version == "17" || version == "18" || version == "19" || version == "20" || version == "21" || version == "22" || version == "23" ||
-		version == "24" || version == "25" || version == "26" || version == "27" {
+		version == "24" || version == "25" || version == "26" || version == "27" || version == "28" || version == "29" {
 		guard = ",organizations_group_override_guard:" + o
 	}
 	if version == "18" || version == "19" || version == "20" || version == "21" || version == "22" || version == "23" || version == "24" ||
-		version == "25" || version == "26" || version == "27" {
+		version == "25" || version == "26" || version == "27" || version == "28" || version == "29" {
 		extra = append(extra, signupRelations...)
 		signupReader = ",auth_resolve_signup:" + ar
 		signupBodies = ",signup_challenge_complete:" + pw + ",signup_challenge_issue:" + pw + ",signup_provision_organization:" + pw
 	}
-	if version == "20" || version == "21" || version == "22" || version == "23" || version == "24" || version == "25" || version == "26" || version == "27" {
+	if version == "20" || version == "21" || version == "22" || version == "23" || version == "24" || version == "25" || version == "26" || version == "27" || version == "28" || version == "29" {
 		extra = append(extra, labelRelations...)
 		labelBodies = ",label_assignments_keys_immutable:" + o + ",label_definitions_bound:" + o + ",label_definitions_keys_immutable:" + o
 	}
-	if version == "21" || version == "22" || version == "23" || version == "24" || version == "25" || version == "26" || version == "27" {
+	if version == "21" || version == "22" || version == "23" || version == "24" || version == "25" || version == "26" || version == "27" || version == "28" || version == "29" {
 		extra = append(extra, platformLabelRelations...)
 		signupBodies += ",signup_slug_taken:" + ar
 	}
-	if version == "22" || version == "23" || version == "24" || version == "25" || version == "26" || version == "27" {
+	if version == "22" || version == "23" || version == "24" || version == "25" || version == "26" || version == "27" || version == "28" || version == "29" {
 		// G071: no relation; the auth reader's default-tenant reader (byte order: after organization_domains_guard).
 		tenantReader = ",organization_id_by_slug:" + ar
 	}
-	if version == "25" || version == "26" || version == "27" {
+	if version == "25" || version == "26" || version == "27" || version == "28" || version == "29" {
 		// OS008: no relation; the auth reader's address shortcut reader (byte order: after enrollment_restrict_on_departure).
 		friendlyReader = ",friendly_address_target:" + ar
 	}
-	if version == "23" || version == "24" || version == "25" || version == "26" || version == "27" {
+	if version == "23" || version == "24" || version == "25" || version == "26" || version == "27" || version == "28" || version == "29" {
 		// G074: the profile relations, the two guards (before auth_logout_ref) and the policy reader's projection (before
 		// rls_dependent_group_bindings) and predicate (after rls_profile_eligible).
 		extra = append(extra, profileRelations...)
@@ -1001,14 +1018,14 @@ func metadataThroughVersion(t *testing.T, cfg Config, r *Runner, version string)
 		profileReader = ",rls_account_profile:" + pr
 		profileVisible = ",rls_profile_visible:" + pr
 	}
-	if version == "24" || version == "25" || version == "26" || version == "27" {
+	if version == "24" || version == "25" || version == "26" || version == "27" || version == "28" || version == "29" {
 		// G075: the Group member profile relations, the owner-owned guard (after group_business_profiles_keys_immutable) and
 		// the policy reader's card projection (after rls_group_invitation_candidates).
 		extra = append(extra, groupProfileRelations...)
 		groupGuard = ",group_member_profiles_guard:" + o
 		groupCards = ",rls_group_member_cards:" + pr
 	}
-	if version == "27" {
+	if version == "27" || version == "28" || version == "29" {
 		// OS009: no relation; the claim writer's address acceptance entry (before invitation_claim_group), discriminator and
 		// recovery reader (around rls_invitation_pending), and the policy reader's Group roster (after rls_group_role).
 		addrAccept = ",invitation_accept_group_address:" + cw
@@ -1036,16 +1053,16 @@ func metadataThroughVersion(t *testing.T, cfg Config, r *Runner, version string)
 	fns := append(slices.Clone(auditFunctions), "capture_invitations", "capture_mcp_connections", "capture_organization_branding",
 		"capture_organization_domains", "capture_enrollment_restrictions", "capture_organization_enrollment",
 		"capture_enrollment_requests")
-	if version == "20" || version == "21" || version == "22" || version == "23" || version == "24" || version == "25" || version == "26" || version == "27" {
+	if version == "20" || version == "21" || version == "22" || version == "23" || version == "24" || version == "25" || version == "26" || version == "27" || version == "28" || version == "29" {
 		fns = append(fns, "capture_label_assignments", "capture_label_definitions")
 	}
-	if version == "23" || version == "24" || version == "25" || version == "26" || version == "27" {
+	if version == "23" || version == "24" || version == "25" || version == "26" || version == "27" || version == "28" || version == "29" {
 		fns = append(fns, "capture_account_profiles") // G074
 	}
-	if version == "24" || version == "25" || version == "26" || version == "27" {
+	if version == "24" || version == "25" || version == "26" || version == "27" || version == "28" || version == "29" {
 		fns = append(fns, "capture_group_member_profiles") // G075
 	}
-	if version == "25" || version == "26" || version == "27" {
+	if version == "25" || version == "26" || version == "27" || version == "28" || version == "29" {
 		fns = append(fns, "capture_organization_friendly_address") // OS008
 	}
 	slices.Sort(fns)
@@ -1195,7 +1212,8 @@ func TestMigrationLifecycle(t *testing.T) {
 			"applied\t00020_labels.sql\napplied\t00021_platform_labels.sql\napplied\t00022_default_tenant.sql\n"+
 			"applied\t00023_account_profiles.sql\napplied\t00024_group_member_profiles.sql\napplied\t00025_friendly_address.sql\n"+
 			"applied\t00026_invite_directory_privacy.sql\napplied\t00027_group_address_invitations.sql\n"+
-			"current_version\t27\n" {
+			"applied\t00028_new_organization_open_enrollment.sql\napplied\t00029_group_business_profile_replace.sql\n"+
+			"current_version\t29\n" {
 			t.Fatalf("up: %q", out)
 		}
 		// Versions 5 and 6 add no relation: the same 35 objects as version 4 (the G007 policy flag is a column; G008's
@@ -1241,7 +1259,12 @@ func TestMigrationLifecycle(t *testing.T) {
 		// place. Version 27 (OS009) adds no relation (97): one column with its claim-writer column grant, three claim-writer
 		// definers and the policy reader's Group roster; the invitations scope constraint and insert policy and the operation
 		// catalog are replaced in place.
-		metadataThroughVersion27(t, cfg, normal)
+		// Version 28 (OS005) adds no relation and no function (97): the provision writer's INSERT (enrollment_mode) column
+		// grant; the provisioning body is replaced under its name and owner. Version 29 (OS005) adds no relation and no
+		// function (97): the association update policy, the runtime's UPDATE (business_profile_id) column grant and the
+		// audit_capture_update trigger; the key trigger body, the association capture, events_attribute and the operation
+		// catalog are replaced in place.
+		metadataThroughVersion29(t, cfg, normal)
 		groupAuthorityAtVersion17(t, normal)
 		assertP(t, cfg, normal, rt)
 		s1 = snapshot(t, normal)
@@ -1285,7 +1308,7 @@ FROM pg_roles r WHERE r.rolname = current_user`, cfg.OwnerRole(), cfg.MigratorRo
 
 	t.Run("07 synthetic down restores the reviewed state", func(t *testing.T) {
 		out := run(t, "down", func(ctx context.Context, b *bytes.Buffer) error { return combined.Down(ctx, b) })
-		if out != "rolled_back\t90000001_synthetic_ddl_probe.sql\ncurrent_version\t27\n" {
+		if out != "rolled_back\t90000001_synthetic_ddl_probe.sql\ncurrent_version\t29\n" {
 			t.Fatalf("synthetic down: %q", out)
 		}
 		if got := snapshot(t, normal); got != s1 {
@@ -1296,7 +1319,7 @@ FROM pg_roles r WHERE r.rolname = current_user`, cfg.OwnerRole(), cfg.MigratorRo
 
 	t.Run("08 reapply", func(t *testing.T) {
 		out := run(t, "reapply", func(ctx context.Context, b *bytes.Buffer) error { return normal.Reapply(ctx, b) })
-		if out != "rolled_back\t00027_group_address_invitations.sql\napplied\t00027_group_address_invitations.sql\ncurrent_version\t27\n" {
+		if out != "rolled_back\t00029_group_business_profile_replace.sql\napplied\t00029_group_business_profile_replace.sql\ncurrent_version\t29\n" {
 			t.Fatalf("reapply: %q", out)
 		}
 		if got := snapshot(t, normal); got != s1 {
@@ -1307,6 +1330,22 @@ FROM pg_roles r WHERE r.rolname = current_user`, cfg.OwnerRole(), cfg.MigratorRo
 
 	t.Run("09 down to zero keeps only metadata; up restores", func(t *testing.T) {
 		out := run(t, "down", func(ctx context.Context, b *bytes.Buffer) error { return normal.Down(ctx, b) })
+		if out != "rolled_back\t00029_group_business_profile_replace.sql\ncurrent_version\t28\n" {
+			t.Fatalf("down from 29: %q", out)
+		}
+		metadataThroughVersion28(t, cfg, normal)
+		groupAuthorityAtVersion17(t, normal)
+		assertP(t, cfg, normal, rt)
+
+		out = run(t, "down", func(ctx context.Context, b *bytes.Buffer) error { return normal.Down(ctx, b) })
+		if out != "rolled_back\t00028_new_organization_open_enrollment.sql\ncurrent_version\t27\n" {
+			t.Fatalf("down from 28: %q", out)
+		}
+		metadataThroughVersion27(t, cfg, normal)
+		groupAuthorityAtVersion17(t, normal)
+		assertP(t, cfg, normal, rt)
+
+		out = run(t, "down", func(ctx context.Context, b *bytes.Buffer) error { return normal.Down(ctx, b) })
 		if out != "rolled_back\t00027_group_address_invitations.sql\ncurrent_version\t26\n" {
 			t.Fatalf("down from 27: %q", out)
 		}
@@ -1502,7 +1541,8 @@ FROM pg_roles r WHERE r.rolname = current_user`, cfg.OwnerRole(), cfg.MigratorRo
 			"applied\t00020_labels.sql\napplied\t00021_platform_labels.sql\napplied\t00022_default_tenant.sql\n"+
 			"applied\t00023_account_profiles.sql\napplied\t00024_group_member_profiles.sql\napplied\t00025_friendly_address.sql\n"+
 			"applied\t00026_invite_directory_privacy.sql\napplied\t00027_group_address_invitations.sql\n"+
-			"current_version\t27\n" {
+			"applied\t00028_new_organization_open_enrollment.sql\napplied\t00029_group_business_profile_replace.sql\n"+
+			"current_version\t29\n" {
 			t.Fatalf("up again: %q", out)
 		}
 		if got := snapshot(t, normal); got != s1 {

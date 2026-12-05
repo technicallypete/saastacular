@@ -24,6 +24,7 @@ import {
   type KitPairResult,
   type PaletteName,
 } from "./support/modes";
+import { expectProjectTheme } from "./support/appearance-seed";
 import { expect, test } from "./support/page-errors";
 import { decodePng, pixelAt, type Image, type RGB } from "./support/png";
 import { BUTTON_ICON, BUTTON_SIZES, SOURCE_ANGLE } from "./support/source-reference";
@@ -97,6 +98,9 @@ async function load(page: Page, tenant = DEFAULT_TENANT) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openReady(page, fixtureUrl(tenant), FONT_PATHS);
   await page.mouse.move(0, 0);
+  // OS005 (E9 follow-up): the measured appearance is the one the document resolved to (tokens-light is seeded Light,
+  // tokens-dark keeps the unset Dark; a test that stored System resolves to the emulated OS), before anything is sampled.
+  await expectProjectTheme(page, `fixture ${tenant}`);
 }
 
 const surfaceEl = (page: Page, label: string) => page.locator(`[data-fixture-surface="${label}"]`);
@@ -144,8 +148,8 @@ async function colorOf(page: Page, value: string): Promise<RGB> {
   return rgb(await cssToRgba(page, value));
 }
 
-// Switches the emulated OS appearance (reduced motion kept). With no stored preference next-themes follows it (System)
-// and rewrites the <html> class; the switch has landed once the class is the new appearance, then the kit's colour
+// Switches the emulated OS appearance (reduced motion kept). With the stored System choice next-themes follows it (an
+// unset preference is Dark and does not) and rewrites the <html> class; the switch has landed once the class is the new appearance, then the kit's colour
 // transitions run out (settledPage) and two frames let it reach style and paint.
 async function setScheme(page: Page, scheme: Mode): Promise<void> {
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
@@ -351,6 +355,9 @@ test("[S-PORTAL] dialog, select, popover and toast land in the body with the roo
   const mode = modeOf(testInfo);
   const other: Mode = mode === "light" ? "dark" : "light";
   const evidence: Record<string, unknown> = {};
+  // OS005 (E9 follow-up): the case switches the OS appearance mid-test (setScheme), so it stores System itself first: an
+  // unset preference is Dark and the *-light project seeds Light, neither of which follows the OS.
+  await storeMode(page, "system");
   for (const tenant of TENANTS) {
     for (const m of [mode, other]) await expectPreviewsDistinct(page, tenant, m);
     await load(page, tenant);
@@ -572,6 +579,8 @@ for (const tenant of [DEFAULT_TENANT, PLATFORM]) {
     const other: Mode = mode === "light" ? "dark" : "light";
     const root = { tenant, label: ROOT };
     const evidence: Record<string, unknown> = { tenant, mode };
+    // OS005 (E9 follow-up): the case switches the OS appearance (setScheme), so it stores System itself first.
+    await storeMode(page, "system");
     // Preconditions (independent tables): the previews' values are distinguishable from the root's; a tenant's values are
     // distinguishable from the platform defaults (so the samples prove the tenant palette from first insertion).
     for (const m of [mode, other]) await expectPreviewsDistinct(page, tenant, m);
@@ -703,6 +712,8 @@ function expectFit(fit: StrokeFit, what: string) {
 // G069 (Plan §6.2): a preview's values are inline variables on its element (S8), so a runtime edit there applies at once,
 // to that preview only, whatever the document's appearance (a preview has one appearance).
 test("[S-RUNTIME] a changed preview value applies immediately, to that preview only, without a rebuild", async ({ page }, testInfo) => {
+  // OS005 (E9 follow-up): the case switches the OS appearance (setScheme), so it stores System itself first.
+  await storeMode(page, "system");
   await load(page);
   const a = surfaceEl(page, "A");
   const others = [ROOT, "B"];
@@ -1478,9 +1489,9 @@ test("[S-STATES] fixtures: every variant's rest, hover, press, focus and disable
         await page.mouse.move(0, 0);
         await settledDeep(page, button);
         const rest = await styleOf(button, ["color", "background-color", "cursor", "border-radius", "clip-path", "filter", "border-top-width", "border-top-style", "border-top-color"]);
-        // The kit Button sets no cursor and Tailwind v4's preflight none, so the browser's own button cursor shows (the app's
-        // pointer-cursor base rule is withdrawn by the owner's kit-fidelity direction, 2026-10-26).
-        expect(["default", "auto"], `${what}: the browser's button cursor, no app pointer rule (${rest.cursor})`).toContain(rest.cursor);
+        // OS005 (Codex disposition 01fa6620; inherited Beginify !258 owner direction, globals.css): the app's base-layer
+        // rule gives an enabled button the pointer cursor (the kit Button sets none).
+        expect(rest.cursor, `${what}: enabled button, the app's pointer cursor`).toBe("pointer");
         // The kit's rounded-2xl (calc(var(--radius) * 1.8) = 18px).
         expect(rest["border-radius"], `${what}: radius`).toBe("18px");
         expect(rest["clip-path"], `${what}: the element itself is never clipped`).toBe("none");
@@ -1544,8 +1555,23 @@ test("[S-STATES] fixtures: every variant's rest, hover, press, focus and disable
         // Disabled: inactive, half opacity, no pointer events, and focus does not move to it.
         const disabled = own.getByTestId(`button-${variant}-disabled`);
         expect(await disabled.evaluate((e) => e.matches(":disabled")), `${what} disabled: :disabled`).toBe(true);
-        const d = await styleOf(disabled, ["opacity", "pointer-events"]);
+        const d = await styleOf(disabled, ["opacity", "pointer-events", "cursor"]);
         expect([d.opacity, d["pointer-events"]], `${what} disabled: opacity and pointer events`).toEqual(["0.5", "none"]);
+        expect(d.cursor, `${what} disabled: no pointer cursor`).not.toBe("pointer");
+        // An aria-disabled and a pending (PendingSubmit: aria-disabled; aria-busy) control is not matched by the pointer rule
+        // either: a detached copy of the enabled button with that state, measured in place and removed.
+        for (const attr of ["aria-disabled", "aria-busy"] as const) {
+          const cursor = await button.evaluate((e, a) => {
+            const copy = e.cloneNode(true) as HTMLElement;
+            copy.removeAttribute("data-testid");
+            copy.setAttribute(a, "true");
+            e.after(copy);
+            const c = getComputedStyle(copy).cursor;
+            copy.remove();
+            return c;
+          }, attr);
+          expect(cursor, `${what} ${attr}="true": no pointer cursor`).not.toBe("pointer");
+        }
         const activeBefore = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? null);
         await disabled.evaluate((e) => (e as HTMLButtonElement).focus());
         expect(await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? null), `${what} disabled: focus does not move`).toBe(activeBefore);

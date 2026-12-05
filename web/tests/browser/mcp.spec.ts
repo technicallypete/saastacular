@@ -7,6 +7,7 @@ import { type Browser, type BrowserContext, type Page, type TestInfo } from "@pl
 import { expectAxeClean } from "./support/contrast";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
+import { contextAppearanceState } from "./support/appearance-seed";
 
 // MCP connection setup scenarios (G014 Plan r8 §10.5; docs/foundation/MCP.md) in the disposable HTTPS identity
 // environment (infra/compose/identity.yml), projects mcp-light and mcp-dark. The harness seeds the two registry
@@ -57,7 +58,7 @@ test.afterEach(async () => {
 });
 
 async function open(browser: Browser, testInfo: TestInfo): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport });
+  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport, storageState: contextAppearanceState(testInfo, ORIGIN_A) });
   track(context);
   tracking.contexts.push(context);
   return { context, page: await context.newPage() };
@@ -195,7 +196,7 @@ test("[M-NOAUTH] anonymous visitors get the sign-in-first page; the setup routes
   await expect(page.getByTestId("mcp-sign-in-first")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in first");
   await expect(page.getByRole("button", { name: "Create connection" })).toHaveCount(0);
-  // G018: the Workspace areas navigation is for a signed-in member only.
+  // OS005: the connection page is the legacy frame, which draws no Workspace areas navigation (signed out or in).
   await expect(page.getByRole("navigation", { name: "Workspace areas" })).toHaveCount(0);
   const created = await browserPost(context, "/connections/mcp/create", "csrf_token=x");
   expect(created.status).toBe(401);
@@ -225,15 +226,9 @@ test("[M-SETUP] a member creates a connection on org-a and sees its URL and pend
   await signIn(page, DAVE);
   await setupPage(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your AI client connections");
-  // G018: a member's tenant page carries the Workspace areas navigation (Groups, Business Profiles; G019 adds Members);
-  // none is the current area on this page.
-  const areas = page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link");
-  await expect(areas).toHaveText(["Groups", "Business Profiles", "Members"]);
-  expect(await areas.evaluateAll((as) => as.map((a) => [a.getAttribute("href"), a.getAttribute("aria-current")]))).toEqual([
-    ["/groups", null],
-    ["/business-profiles", null],
-    ["/organization/members", null],
-  ]);
+  // OS005: the connection page is the legacy frame, which draws no areas navigation for a member either
+  // (components/layout/app-shell.tsx); the Workspace areas navigation is the Workspace shell's rail.
+  await expect(page.getByRole("navigation", { name: "Workspace areas" })).toHaveCount(0);
   const url = await create(page);
   const item = entry(page, url);
   await expect(item).toHaveCount(1);

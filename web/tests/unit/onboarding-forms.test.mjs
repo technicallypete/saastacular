@@ -42,6 +42,7 @@ const createRoute = await import("../../app/groups/create/route.ts");
 const checkRoute = await import("../../app/groups/address-check/route.ts");
 const advisory = await import("../../components/onboarding/address-check.tsx");
 const completeRoute = await import("../../app/groups/[id]/onboarding/complete/route.ts");
+const replaceRoute = await import("../../app/groups/[id]/onboarding/replace/route.ts");
 const updateRoute = await import("../../app/business-profiles/[id]/update/route.ts");
 
 const CORE = "http://core.internal:8180";
@@ -513,6 +514,85 @@ describe("completion and update routes", () => {
     res = await completeRoute.POST(post(`/groups/${ID(1)}/onboarding/complete`, form({ csrf_token: CSRF, mode: "existing", business_profile_id: ID(9) })), params(ID(1)));
     assert.equal(res.status, 404);
   });
+  // OS005 (lane L5): the picker's Settings carrier on the completion action survives only the recoverable field-error
+  // return, and only after core answers this caller's read of exactly that Group (a separate lookup ID).
+  it("keeps a confirmed Settings carrier only on the field-error return to the picker", async () => {
+    const W = ID(1);
+    const NEW = form({ csrf_token: CSRF, mode: "new", display_name: "A", website: "ftp://x" });
+    const plain = `/groups/${W}/onboarding?error=invalid_website`;
+    const fieldRefusal = () => Response.json({ error: "invalid_request", field: "invalid_website" }, { status: 400 });
+    const INBOUND = { "x-request-id": "req-completion-1", traceparent: `00-${"e".repeat(32)}-${"f".repeat(16)}-01` };
+    // Confirmed: the carrier is appended; the lookup has its own fresh ID, the same trace and every other header.
+    for (const query of [`workspace=${W}`, `workspace=${W}&pane=workspace`]) {
+      calls = [];
+      replies = [fieldRefusal, () => Response.json({ group: GROUP })];
+      const res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?${query}`, NEW, INBOUND), params(W));
+      assert.equal(res.status, 303, query);
+      assert.equal(res.headers.get("location"), `${plain}&workspace=${W}`, query);
+      assert.equal(calls.length, 2, query);
+      assert.equal(calls[0].init.method, "POST", query);
+      assert.equal(calls[1].url, `${CORE}/internal/v1/groups/${W}?origin=${encodeURIComponent(ORIGIN)}`, query);
+      assert.equal(calls[1].init.method, "GET", query);
+      const [completion, lookup] = calls.map((c) => new Headers(c.init.headers));
+      assert.equal(completion.get("x-request-id"), "req-completion-1", query);
+      assert.match(lookup.get("x-request-id") ?? "", /^[0-9a-f]{32}$/, query);
+      assert.notEqual(lookup.get("x-request-id"), completion.get("x-request-id"), query);
+      for (const h of [completion, lookup]) {
+        h.delete("x-request-id");
+        h.delete("content-type");
+      }
+      assert.deepEqual([...lookup.entries()], [...completion.entries()], query);
+    }
+    // Dropped by syntax (no lookup) or denied by core (one lookup): the error location is byte-identical.
+    for (const query of [
+      "",
+      `?workspace=${ID(2)}`,
+      `?workspace=${W}&workspace=${W}`,
+      `?workspace=x`,
+      `?workspace=00000000-0000-4000-8000-00000000000A`,
+    ]) {
+      calls = [];
+      replies = [fieldRefusal];
+      const res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete${query}`, NEW), params(W));
+      assert.equal(res.headers.get("location"), plain, query);
+      assert.equal(calls.length, 1, query);
+    }
+    for (const [denial, status] of [
+      [{ error: "not_found" }, 404],
+      [{ error: "forbidden" }, 403],
+      [{ error: "onboarding_unavailable" }, 503],
+    ]) {
+      calls = [];
+      replies = [fieldRefusal, () => Response.json(denial, { status })];
+      const res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?workspace=${W}`, NEW), params(W));
+      assert.equal(res.headers.get("location"), plain, denial.error);
+      assert.equal(calls.length, 2, denial.error);
+    }
+    // A Group read that answers another id is not a confirmation.
+    calls = [];
+    replies = [fieldRefusal, () => Response.json({ group: { ...GROUP, id: ID(2) } })];
+    let res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?workspace=${W}`, NEW), params(W));
+    assert.equal(res.headers.get("location"), plain);
+    // Success, conflict, unknown outcome and refusal are unchanged with a valid carrier, and cost no lookup.
+    for (const [answer, check] of [
+      [() => Response.json({ group: DONE }), (r) => assert.equal(r.headers.get("location"), `/groups/${W}?status=completed`)],
+      [() => Response.json({ error: "conflict", field: "association_exists" }, { status: 409 }), (r) => assert.equal(r.headers.get("location"), `/groups/${W}?status=already_complete`)],
+      [() => Response.json({ error: "onboarding_unavailable" }, { status: 503 }), (r) => assert.equal(r.status, 503)],
+      [() => Response.json({ error: "forbidden" }, { status: 403 }), (r) => assert.equal(r.status, 403)],
+    ]) {
+      calls = [];
+      replies = [answer];
+      res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?workspace=${W}`, form({ csrf_token: CSRF, mode: "new", display_name: "A" })), params(W));
+      check(res);
+      assert.equal(calls.length, 1);
+    }
+    // The existing-profile mode's field refusal is not the recoverable return (unchanged), so it costs no lookup either.
+    calls = [];
+    replies = [fieldRefusal];
+    res = await completeRoute.POST(post(`/groups/${W}/onboarding/complete?workspace=${W}`, form({ csrf_token: CSRF, mode: "existing", business_profile_id: ID(9) })), params(W));
+    assert.equal(res.headers.get("location"), null);
+    assert.equal(calls.length, 1);
+  });
   it("shows core's refusal of a completion by a viewer who reads but does not manage the Group as Not permitted (G060 r1 C6)", async () => {
     // The page offers no form without can_manage; a forged POST still reaches core, which decides
     // group.complete_onboarding and refuses: nothing is attached and no completion status is claimed.
@@ -524,5 +604,345 @@ describe("completion and update routes", () => {
       assert.match(await res.text(), /Not permitted.*Nothing was changed/s);
     }
     assert.equal(calls.length, 2);
+  });
+  // OS005 (Plan r4 §4.5; lane L5): a save posted with a Workspace picker carrier that is dropped (missing, malformed,
+  // repeated, a via other than one picker, or a Group read core refuses) answers exactly as a save without one: the
+  // carrier is never echoed and a malformed one costs no extra core call.
+  it("answers a save with a dropped picker carrier exactly as one without it, never echoing the carrier", async () => {
+    const W = ID(1);
+    const plain = `/business-profiles/${ID(9)}?status=updated`;
+    for (const query of [
+      `workspace=${W}`,
+      `workspace=x&via=picker`,
+      `workspace=${W}&workspace=${W}&via=picker`,
+      `workspace=${W}&via=picker&via=picker`,
+      `workspace=${W}&via=settings`,
+      `workspace=00000000-0000-0000-0000-000000000000&via=picker`,
+      // Uppercase hex (W itself has no letters, so its uppercase form would be W).
+      `workspace=00000000-0000-4000-8000-00000000000A&via=picker`,
+    ]) {
+      calls = [];
+      replies.push(() => Response.json({ business_profile: { id: ID(9), display_name: "A", legal_name: null, description: null, industry: null, website: null } }));
+      const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?${query}`, form({ csrf_token: CSRF, display_name: "A" })), params(ID(9)));
+      assert.equal(res.status, 303, query);
+      assert.equal(res.headers.get("location"), plain, query);
+      assert.equal(calls.length, 1, query);
+    }
+    // A syntactically valid carrier whose Group read core refuses (here: unreadable, or another tenant's) is dropped too.
+    for (const refusal of [{ error: "not_found" }, { error: "forbidden" }]) {
+      calls = [];
+      // The Group read's answer is queued second; a route that makes no Group read leaves it unused (cleared here).
+      replies = [];
+      replies.push(() => Response.json({ business_profile: { id: ID(9), display_name: "A", legal_name: null, description: null, industry: null, website: null } }));
+      replies.push(() => Response.json(refusal, { status: refusal.error === "not_found" ? 404 : 403 }));
+      const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=${W}&via=picker&pane=workspace`, form({ csrf_token: CSRF, display_name: "A" })), params(ID(9)));
+      assert.equal(res.headers.get("location"), plain, refusal.error);
+      assert.doesNotMatch(res.headers.get("location"), /workspace|via|pane/);
+    }
+    replies = [];
+    replies.push(() => Response.json({ error: "invalid_request", field: "invalid_display_name" }, { status: 400 }));
+    const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=x&via=picker`, form({ csrf_token: CSRF, display_name: "" })), params(ID(9)));
+    assert.equal(res.headers.get("location"), `/business-profiles/${ID(9)}?error=invalid_display_name`);
+  });
+  // OS005 (Plan r4 §4.5; lane L5): only after the save core answers, and only when core then answers this viewer's read
+  // of exactly that Group, does the save return to that Workspace's picker (keeping the Settings pane when it came from
+  // there); a refused field keeps the confirmed carrier on the profile page so the next save still returns.
+  it("returns a save to the Workspace's picker only after core confirms the carrier's Group", async () => {
+    const W = ID(1);
+    const PROFILE = { business_profile: { id: ID(9), display_name: "A", legal_name: null, description: null, industry: null, website: null } };
+    // The update keeps the request's own ID (inbound here); the Group read is a lookup with a fresh ID and the same trace
+    // and every other header (session and Origin included).
+    const INBOUND = { "x-request-id": "req-profile-save-1", traceparent: `00-${"c".repeat(32)}-${"d".repeat(16)}-01` };
+    const separate = (label) => {
+      const [update, lookup] = calls.map((c) => new Headers(c.init.headers));
+      assert.equal(update.get("x-request-id"), "req-profile-save-1", label);
+      assert.match(lookup.get("x-request-id") ?? "", /^[0-9a-f]{32}$/, label);
+      assert.notEqual(lookup.get("x-request-id"), update.get("x-request-id"), label);
+      assert.equal(lookup.get("traceparent")?.split("-")[1], "c".repeat(32), label);
+      update.delete("x-request-id");
+      lookup.delete("x-request-id");
+      update.delete("content-type");
+      lookup.delete("content-type");
+      assert.deepEqual([...lookup.entries()], [...update.entries()], label);
+    };
+    for (const [query, location] of [
+      [`workspace=${W}&via=picker`, `/groups/${W}/onboarding?status=profile_updated`],
+      [`workspace=${W}&pane=workspace&via=picker`, `/groups/${W}/onboarding?status=profile_updated&workspace=${W}`],
+    ]) {
+      calls = [];
+      replies = [() => Response.json(PROFILE), () => Response.json({ group: GROUP })];
+      const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?${query}`, form({ csrf_token: CSRF, display_name: "A" }), INBOUND), params(ID(9)));
+      assert.equal(res.status, 303, query);
+      assert.equal(res.headers.get("location"), location, query);
+      assert.equal(calls.length, 2, query);
+      assert.equal(calls[0].init.method, "PUT", query);
+      assert.equal(calls[1].url, `${CORE}/internal/v1/groups/${W}?origin=${encodeURIComponent(ORIGIN)}`, query);
+      assert.equal(calls[1].init.method, "GET", query);
+      separate(query);
+    }
+    calls = [];
+    replies = [() => Response.json({ error: "invalid_request", field: "invalid_display_name" }, { status: 400 }), () => Response.json({ group: GROUP })];
+    const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=${W}&via=picker`, form({ csrf_token: CSRF, display_name: "" }), INBOUND), params(ID(9)));
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.get("location"), `/business-profiles/${ID(9)}?error=invalid_display_name&workspace=${W}&via=picker`);
+    assert.equal(calls.length, 2);
+    separate("field error");
+  });
+
+  it("makes no Group lookup for a missing or syntax-dropped carrier on either branch, and none after a refusal or unknown outcome", async () => {
+    const W = ID(1);
+    const PROFILE = { business_profile: { id: ID(9), display_name: "A", legal_name: null, description: null, industry: null, website: null } };
+    for (const query of ["", `?workspace=${W}`, `?workspace=x&via=picker`, `?workspace=${W}&via=settings`]) {
+      for (const [answer, body] of [
+        [() => Response.json(PROFILE), form({ csrf_token: CSRF, display_name: "A" })],
+        [() => Response.json({ error: "invalid_request", field: "invalid_display_name" }, { status: 400 }), form({ csrf_token: CSRF, display_name: "" })],
+      ]) {
+        calls = [];
+        replies = [answer];
+        const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update${query}`, body), params(ID(9)));
+        assert.equal(res.status, 303, query);
+        assert.equal(calls.length, 1, query);
+        assert.equal(calls[0].init.method, "PUT", query);
+      }
+    }
+    // A valid carrier still costs no lookup when core refuses the save or its outcome is unknown: the existing pages.
+    for (const [answer, status] of [
+      [() => Response.json({ error: "forbidden" }, { status: 403 }), 403],
+      [() => Response.json({ error: "onboarding_unavailable" }, { status: 503 }), 503],
+    ]) {
+      calls = [];
+      replies = [answer];
+      const res = await updateRoute.POST(post(`/business-profiles/${ID(9)}/update?workspace=${W}&via=picker`, form({ csrf_token: CSRF, display_name: "A" })), params(ID(9)));
+      assert.equal(res.status, status);
+      assert.equal(res.headers.get("location"), null);
+      assert.equal(calls.length, 1);
+    }
+  });
+});
+
+// OS005 (Plan r5 §7.1, E1; lane L5c; source G119 Plan r2 §4.2, §4.4, §5.3): the completed picker's replace route. It sends
+// core's PUT with the server-read expected association, redirects every decided outcome back to this Workspace's picker
+// with a closed code (keeping the Settings carrier only when it names the path Group), and shows the never-retrying
+// unknown-state page, linked to the picker, otherwise.
+describe("replace route", () => {
+  const PICKER = `/groups/${ID(1)}/onboarding`;
+  const REPLACE = `${PICKER}/replace`;
+  const CARRIED = `${REPLACE}?workspace=${ID(1)}`;
+  const existing = (chosen, expected = ID(9)) => form({ csrf_token: CSRF, mode: "existing", expected_business_profile_id: expected, business_profile_id: chosen });
+  const attached = (profileId) => () => Response.json({ group: { ...DONE, business_profile_id: profileId } });
+
+  it("switches to an existing profile with one PUT carrying the expected association, then shows replaced", async () => {
+    replies.push(attached(ID(8)));
+    const res = await replaceRoute.POST(post(REPLACE, existing(ID(8))), params(ID(1)));
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.get("location"), `${PICKER}?status=replaced`);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, `${CORE}/internal/v1/groups/${ID(1)}/business-profile`);
+    assert.equal(calls[0].init.method, "PUT");
+    assert.equal(calls[0].init.headers.Authorization, `Session ${SECRET}`);
+    assert.equal(calls[0].init.headers["Content-Type"], "application/json");
+    assert.deepEqual(JSON.parse(calls[0].init.body), { origin: ORIGIN, csrf_token: CSRF, mode: "existing", expected_business_profile_id: ID(9), business_profile_id: ID(8) });
+  });
+  it("answers core's no-op (the chosen profile is already attached) as unchanged", async () => {
+    replies.push(attached(ID(9)));
+    const res = await replaceRoute.POST(post(REPLACE, existing(ID(9))), params(ID(1)));
+    assert.equal(res.headers.get("location"), `${PICKER}?status=unchanged`);
+    assert.equal(calls.length, 1);
+  });
+  it("creates and attaches a new profile, forwarding the max-field all-astral input intact; over budget is 400", async () => {
+    replies.push(attached(ID(7)));
+    const res = await replaceRoute.POST(post(REPLACE, form({ csrf_token: CSRF, mode: "new", expected_business_profile_id: ID(9), ...MAX_ASTRAL })), params(ID(1)));
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.get("location"), `${PICKER}?status=replaced`);
+    assert.deepEqual(JSON.parse(calls[0].init.body), { origin: ORIGIN, csrf_token: CSRF, mode: "new", expected_business_profile_id: ID(9), profile: MAX_ASTRAL });
+    calls = [];
+    const prefix = `csrf_token=${CSRF}&mode=new&expected_business_profile_id=${ID(9)}&display_name=`;
+    const body = prefix + "x".repeat(onb.PROFILE_FORM_BYTES + 1 - prefix.length);
+    const over = await replaceRoute.POST(post(REPLACE, body), params(ID(1)));
+    assert.equal(over.status, 400);
+    assert.equal(calls.length, 0);
+  });
+  it("keeps the Settings carrier on every redirect only when it names the path Group", async () => {
+    replies.push(attached(ID(8)));
+    let res = await replaceRoute.POST(post(CARRIED, existing(ID(8))), params(ID(1)));
+    assert.equal(res.headers.get("location"), `${PICKER}?status=replaced&workspace=${ID(1)}`);
+    replies.push(() => Response.json({ error: "conflict", field: "association_changed" }, { status: 409 }));
+    res = await replaceRoute.POST(post(CARRIED, existing(ID(8))), params(ID(1)));
+    assert.equal(res.headers.get("location"), `${PICKER}?error=association_changed&workspace=${ID(1)}`);
+    replies.push(() => Response.json({ error: "invalid_request", field: "invalid_website" }, { status: 400 }));
+    res = await replaceRoute.POST(post(CARRIED, form({ csrf_token: CSRF, mode: "new", expected_business_profile_id: ID(9), display_name: "A", website: "ftp://x" })), params(ID(1)));
+    assert.equal(res.headers.get("location"), `${PICKER}?error=invalid_website&workspace=${ID(1)}#new-profile`);
+    for (const query of [`workspace=${ID(2)}&pane=workspace`, `workspace=${ID(1)}&workspace=${ID(1)}`, "workspace=x"]) {
+      replies.push(attached(ID(8)));
+      res = await replaceRoute.POST(post(`${REPLACE}?${query}`, existing(ID(8))), params(ID(1)));
+      assert.equal(res.headers.get("location"), `${PICKER}?status=replaced`, query);
+    }
+    // The carrier never costs a core call: one PUT per request.
+    assert.equal(calls.length, 6);
+    assert.ok(calls.every((c) => c.init.method === "PUT"));
+  });
+  it("returns a stale or missing association to the picker without claiming a save", async () => {
+    replies.push(() => Response.json({ error: "conflict", field: "association_changed" }, { status: 409 }));
+    let res = await replaceRoute.POST(post(REPLACE, existing(ID(8))), params(ID(1)));
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.get("location"), `${PICKER}?error=association_changed`);
+    replies.push(() => Response.json({ error: "conflict", field: "association_missing" }, { status: 409 }));
+    res = await replaceRoute.POST(post(REPLACE, existing(ID(8))), params(ID(1)));
+    assert.equal(res.headers.get("location"), PICKER);
+    assert.equal(calls.length, 2);
+  });
+  it("returns a refused new-profile field to #new-profile; an existing choice or another code is a fixed page", async () => {
+    replies.push(() => Response.json({ error: "invalid_request", field: "invalid_display_name" }, { status: 400 }));
+    let res = await replaceRoute.POST(post(REPLACE, form({ csrf_token: CSRF, mode: "new", expected_business_profile_id: ID(9), display_name: "" })), params(ID(1)));
+    assert.equal(res.headers.get("location"), `${PICKER}?error=invalid_display_name#new-profile`);
+    for (const [body, reply] of [
+      [existing(ID(8)), { error: "invalid_request", field: "invalid_display_name" }],
+      [form({ csrf_token: CSRF, mode: "new", expected_business_profile_id: ID(9), display_name: "A" }), { error: "invalid_request", field: "invalid_slug" }],
+      [existing(ID(8)), { error: "invalid_request", field: "invalid_id" }],
+    ]) {
+      replies.push(() => Response.json(reply, { status: 400 }));
+      res = await replaceRoute.POST(post(REPLACE, body), params(ID(1)));
+      assert.equal(res.status, 400, JSON.stringify(reply));
+      assert.equal(res.headers.get("location"), null);
+      assert.match(await res.text(), /Request not understood.*Nothing was changed/s);
+    }
+  });
+  it("shows core's manager or candidate refusal as Not permitted, linked back to the picker; not_found is neutral", async () => {
+    for (const body of [existing(ID(8)), form({ csrf_token: CSRF, mode: "new", expected_business_profile_id: ID(9), display_name: "A" })]) {
+      replies.push(() => Response.json({ error: "forbidden" }, { status: 403 }));
+      const res = await replaceRoute.POST(post(CARRIED, body), params(ID(1)));
+      assert.equal(res.status, 403);
+      const text = await res.text();
+      assert.match(text, /Not permitted.*Nothing was changed/s);
+      assert.match(text, new RegExp(`href="${PICKER}\\?workspace=${ID(1)}"`));
+    }
+    replies.push(() => Response.json({ error: "not_found" }, { status: 404 }));
+    const res = await replaceRoute.POST(post(CARRIED, existing(ID(8))), params(ID(1)));
+    assert.equal(res.status, 404);
+    assert.doesNotMatch(await res.text(), /workspace=/);
+  });
+  it("shows the unknown-state page linked to the picker when the outcome may have committed, without retrying", async () => {
+    for (const [reply, href] of [
+      [() => Response.json({ error: "onboarding_unavailable" }, { status: 503 }), PICKER],
+      [() => new Response("{", { status: 200 }), PICKER],
+      [
+        () => {
+          throw new TypeError("fetch failed");
+        },
+        PICKER,
+      ],
+      // A success inconsistent with the choice (another profile attached, or an incomplete Group) is not trusted.
+      [attached(ID(7)), PICKER],
+      [() => Response.json({ group: GROUP }), PICKER],
+      [() => Response.json({ error: "onboarding_unavailable" }, { status: 503 }), `${PICKER}?workspace=${ID(1)}`],
+    ]) {
+      calls = [];
+      replies.push(reply);
+      const res = await replaceRoute.POST(post(href === PICKER ? REPLACE : CARRIED, existing(ID(8))), params(ID(1)));
+      assert.equal(res.status, 503);
+      const text = await res.text();
+      assert.match(text, /may or may not have been saved/);
+      assert.doesNotMatch(text, /was saved\b|nothing changed/i);
+      assert.match(text, new RegExp(`<a href="${href.replace("?", "\\?")}">Open the Business Profiles</a>`));
+      assert.equal(calls.length, 1);
+    }
+    // A new profile answered as the expected (unreplaced) association is not trusted either.
+    calls = [];
+    replies.push(attached(ID(9)));
+    const res = await replaceRoute.POST(post(REPLACE, form({ csrf_token: CSRF, mode: "new", expected_business_profile_id: ID(9), display_name: "A" })), params(ID(1)));
+    assert.equal(res.status, 503);
+    assert.equal(calls.length, 1);
+  });
+  it("refuses a malformed choice, expected association, id, CSRF token, Origin or session before calling core; other methods are 405", async () => {
+    for (const [id, body, headers, status] of [
+      [ID(1), form({ csrf_token: CSRF, mode: "existing", business_profile_id: ID(8) }), {}, 400],
+      [ID(1), existing(ID(8), "x"), {}, 400],
+      [ID(1), existing("x"), {}, 400],
+      [ID(1), form({ csrf_token: CSRF, mode: "existing", expected_business_profile_id: ID(9) }), {}, 400],
+      [ID(1), form({ csrf_token: CSRF, mode: "other", expected_business_profile_id: ID(9), business_profile_id: ID(8) }), {}, 400],
+      [ID(1), form({ csrf_token: CSRF, expected_business_profile_id: ID(9), business_profile_id: ID(8) }), {}, 400],
+      [ID(1), form({ csrf_token: CSRF, mode: "new", expected_business_profile_id: ID(9), display_name: "A", business_profile_id: ID(8) }), {}, 400],
+      [ID(1), form({ csrf_token: CSRF, mode: "existing", expected_business_profile_id: ID(9), business_profile_id: ID(8), display_name: "A" }), {}, 400],
+      [ID(1), `${existing(ID(8))}&expected_business_profile_id=${ID(7)}`, {}, 400],
+      [ID(1), `${existing(ID(8))}&csrf_token=${CSRF}`, {}, 400],
+      [ID(1), form({ mode: "existing", expected_business_profile_id: ID(9), business_profile_id: ID(8) }), {}, 400],
+      ["not-a-uuid", existing(ID(8)), {}, 404],
+      [ID(1), existing(ID(8)), { cookie: "" }, 401],
+      [ID(1), existing(ID(8)), { origin: "https://evil.example" }, 403],
+      [ID(1), existing(ID(8)), { "content-type": "application/json" }, 415],
+    ]) {
+      const res = await replaceRoute.POST(post(`/groups/${id}/onboarding/replace`, body, headers), params(id));
+      assert.equal(res.status, status, body);
+    }
+    assert.equal(calls.length, 0);
+    for (const method of ["GET", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+      const res = replaceRoute[method]();
+      assert.equal(res.status, 405);
+      assert.equal(res.headers.get("allow"), "POST");
+    }
+  });
+});
+
+// OS005 (Plan r5 §4.5 "Manager, Workspace complete"; lane L5c): the picker page's form wiring, read from its source. The
+// completed manager's two forms post to the replace route with the Group read's association as the expected id and the
+// checked radio, Create new posts mode=new, the secondary action is Cancel and the notices are the closed ones; the first
+// use still posts to the completion route and the non-manager view draws no form.
+describe("completed picker form wiring", () => {
+  const page = readFileSync(new URL("../../app/groups/[id]/onboarding/page.tsx", import.meta.url), "utf8");
+  const start = page.indexOf("if (group.complete) {\n    nav.splice(0, nav.length, ...COMPLETE_NAV);");
+  const end = page.indexOf("\n  const page = await listPage();", start);
+  const complete = page.slice(start, end);
+  const nonManager = page.slice(page.indexOf("if (!group.canManage) {"), start);
+  const firstUse = page.slice(end);
+
+  it("posts both completed-manager forms to the replace route with the server-read expected association", () => {
+    assert.ok(start > 0 && end > start);
+    assert.match(complete, /const replaceAction = at\(`\/groups\/\$\{group\.id\}\/onboarding\/replace`\);/);
+    assert.equal(complete.match(/action=\{replaceAction\}/g)?.length, 2);
+    assert.doesNotMatch(complete, /onboarding\/complete/);
+    assert.match(complete, /const association = group\.businessProfileId;/);
+    assert.match(complete, /name="expected_business_profile_id" value=\{association\}/);
+    assert.equal(complete.match(/\{expected\}/g)?.length, 2);
+    // The checked radio is the association, only when the read rows hold it (never a list or query value).
+    assert.match(complete, /const checked = rows\.rows\.some\(\(p\) => p\.current\) \? association : null;/);
+    assert.match(complete, /<RadioGroup name="business_profile_id" required defaultValue=\{checked \?\? undefined\}/);
+    assert.match(complete, /<input type="hidden" name="mode" value="existing" \/>/);
+    assert.match(complete, /<input type="hidden" name="mode" value="new" \/>/);
+    assert.match(complete, /const usable = \(p: Row\) => p\.current \|\| selectable\.has\(p\.id\);/);
+  });
+  it("offers Cancel and the closed replace notices, keeping the existing test IDs", () => {
+    assert.match(complete, />Cancel<\/TextLink>/);
+    assert.match(complete, /settingsBack\(fromSettings\)/);
+    for (const id of [
+      "onboarding-replace-status",
+      "onboarding-replace-stale",
+      "onboarding-current-unavailable",
+      "profile-read-list",
+      "profile-existing-form",
+      "profile-existing-actions",
+      "profile-existing-cancel",
+      "profile-new-form",
+      "profile-new-actions",
+    ]) {
+      assert.match(complete, new RegExp(`data-testid="${id}"`), id);
+    }
+    assert.match(complete, /replaceStatus\(param\(query\.status\)\)/);
+    assert.match(complete, /param\(query\.error\) === ASSOCIATION_CHANGED/);
+  });
+  it("leaves the first use posting to the completion route and the non-manager view without a form", () => {
+    assert.match(page, /const action = at\(`\/groups\/\$\{group\.id\}\/onboarding\/complete`\);/);
+    assert.equal(firstUse.match(/action=\{action\}/g)?.length, 2);
+    assert.doesNotMatch(firstUse, /replace|expected_business_profile_id/);
+    assert.doesNotMatch(nonManager, /<form|RadioGroup|RadioChoice|PendingSubmit|expected_business_profile_id/);
+  });
+  it("closes the replace notices to their two codes", () => {
+    assert.equal(onb.replaceStatus("replaced"), "The Business Profile was saved for this Workspace.");
+    assert.equal(onb.replaceStatus("unchanged"), "This Workspace already uses that Business Profile; nothing changed.");
+    for (const code of [undefined, "", "Replaced", "profile_updated", "constructor", "__proto__", ["replaced"]]) {
+      assert.equal(onb.replaceStatus(code), undefined, String(code));
+    }
+    assert.equal(onb.ASSOCIATION_CHANGED, "association_changed");
+    assert.match(onb.STALE_ASSOCIATION, /nothing was saved/);
   });
 });

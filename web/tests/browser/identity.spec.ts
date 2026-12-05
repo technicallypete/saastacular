@@ -7,7 +7,10 @@ import { request as playwrightRequest, type APIRequestContext, type Browser, typ
 
 import { expectAxeClean } from "./support/contrast";
 import { expectFocusMotion } from "./support/form-controls";
-import { issueGroupAddressInvitation } from "./support/invitation-link";
+import { APPEARANCE_STORAGE_KEY } from "@/lib/appearance";
+import { contextAppearanceState } from "./support/appearance-seed";
+import { copiedAddressLink, issuedAddressLink } from "./support/invitation-link";
+import { chooseOption } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe, sanitizeHtml, sanitizeUrl } from "./support/sanitize";
 
@@ -80,6 +83,7 @@ async function open(browser: Browser, testInfo: TestInfo): Promise<{ context: Br
     baseURL: ORIGIN_A,
     colorScheme: testInfo.project.use.colorScheme,
     viewport: testInfo.project.use.viewport,
+    storageState: contextAppearanceState(testInfo, ORIGIN_A),
   });
   track(context);
   tracking.contexts.push(context);
@@ -795,6 +799,9 @@ test("[E-LO-6] [E-LO-7] a failed provider revocation never redirects to the prov
   await signOutButton(page, "provider").click();
   await page.waitForURL((u) => u.origin === ORIGIN_A && pathOf(u.href) === "/auth/logout-return");
   await expect(message(page)).toHaveText("Signed out of this application. The WorkOS session for this sign-in could not be revoked or confirmed.");
+  // N8c (Plan r5 §3.7): the styled outcome page keeps the route's status and the warning tone.
+  expect(flow.hops).toContain(`${ORIGIN_A}/auth/logout-return 200 -`);
+  await expect(page.getByTestId("status-message")).toHaveAttribute("data-tone", "bad");
   expect(flow.urls.filter((u) => u.startsWith(`${EMULATOR}/user_management/sessions/logout`))).toEqual([]);
   expect(flow.refs).toHaveLength(1);
   expect(flow.urls.filter((u) => u.includes(flow.refs[0]))).toEqual([]);
@@ -827,6 +834,29 @@ test("[E-LO-6] [E-LO-7] a failed provider revocation never redirects to the prov
   await putLogoutCookie(bob.context, randomBytes(32).toString("base64url"));
   await bob.page.goto("/auth/logout-return");
   expect((await account(bob.context)).status).toBe(200);
+  // N8c (Plan r5 §3.7): without script the outcome page is complete and Dark (the document default; the profile's saved
+  // appearance is not read), shows the outcome and still clears the cookie.
+  const scriptless = await browser.newContext({
+    baseURL: ORIGIN_A,
+    colorScheme: testInfo.project.use.colorScheme,
+    viewport: testInfo.project.use.viewport,
+    javaScriptEnabled: false,
+    storageState: contextAppearanceState(testInfo, ORIGIN_A),
+  });
+  track(scriptless);
+  tracking.contexts.push(scriptless);
+  const noScript = await scriptless.newPage();
+  await putLogoutCookie(scriptless, randomBytes(32).toString("base64url"));
+  const answered = await noScript.goto("/auth/logout-return");
+  expect(answered?.status(), "no-script outcome page status").toBe(200);
+  await expect(noScript.locator("html")).toHaveClass(/(^|\s)dark(\s|$)/);
+  await expect(noScript.locator("html")).not.toHaveClass(/(^|\s)light(\s|$)/);
+  await expect(noScript.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  await expect(message(noScript)).toBeVisible();
+  await expect(message(noScript)).toHaveText("Signed out of this application.");
+  await expect(noScript.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(noScript.locator("[data-appearance-control]"), "the appearance control needs the script").toBeHidden();
+  expect(await logoutCookie(scriptless)).toBeUndefined();
   // Duplicates (a raw header), other methods and caching, through web's own port.
   const d = await driver();
   const dup = await d.get(`${WEB_DIRECT}/auth/logout-return`, {
@@ -844,6 +874,10 @@ test("[E-LO-6] [E-LO-7] a failed provider revocation never redirects to the prov
     expect(r.status(), method).toBe(405);
     expect(r.headers()["allow"]).toBe("GET");
   }
+  // N8c: OPTIONS, the route's other refused method, also answers 405.
+  const options = await d.fetch(`${WEB_DIRECT}/auth/logout-return`, { method: "OPTIONS", headers: { Host: "org-a.localhost:543" }, maxRedirects: 0 });
+  expect(options.status(), "OPTIONS").toBe(405);
+  expect(options.headers()["allow"]).toBe("GET");
 });
 
 test("[E-LO-8] a confirmed provider revocation continues to the provider's logout and returns once, without a query, on both origins", async ({ page, context }) => {
@@ -854,6 +888,9 @@ test("[E-LO-8] a confirmed provider revocation continues to the provider's logou
     const before = await admin.sessions(aliceId);
     const flow = watchProviderLogout(context);
     await page.goto(`${origin}/account`);
+    // N8c (Plan r5 §3.7): a saved Light appearance on this origin is honored by the outcome page (restored below).
+    const prior = await page.evaluate((key) => window.localStorage.getItem(key), APPEARANCE_STORAGE_KEY);
+    await page.evaluate((key) => window.localStorage.setItem(key, "light"), APPEARANCE_STORAGE_KEY);
     await signOutButton(page, "provider").click();
     await page.waitForURL((u) => u.origin === origin && pathOf(u.href) === "/auth/logout-return");
     const logoutRequests = flow.urls.filter((u) => u.startsWith(`${EMULATOR}/user_management/sessions/logout?`));
@@ -865,6 +902,11 @@ test("[E-LO-8] a confirmed provider revocation continues to the provider's logou
     expect(flow.urls.filter((u) => u.includes(flow.refs[0]))).toEqual([]);
     expect(await page.content()).not.toContain(flow.refs[0]);
     await expect(message(page)).toHaveText("Signed out of this application. The WorkOS session for this sign-in was revoked.");
+    expect(flow.hops).toContain(`${origin}/auth/logout-return 200 -`);
+    await expect(page.getByTestId("status-message")).toHaveAttribute("data-tone", "ok");
+    await expect(page.locator("html"), "the saved Light appearance").toHaveClass(/(^|\s)light(\s|$)/);
+    await expect(page.getByRole("combobox", { name: "Appearance" })).toHaveAttribute("data-appearance-value", "light");
+    await page.evaluate(([key, value]) => (value === null ? window.localStorage.removeItem(key) : window.localStorage.setItem(key, value)), [APPEARANCE_STORAGE_KEY, prior] as const);
     expect(await logoutCookie(context, origin)).toBeUndefined();
     expect((await account(context, origin)).status).toBe(401);
     // Exactly this sign-in's provider session was revoked.
@@ -1502,7 +1544,9 @@ test("[E-DOM-10] Account shows the address to share: the friendly host while on,
 
 // OS009 (Plan r3 §4.2 M-11, §6.2): with C's friendly address on, an invitation link issued on the generated host stays
 // on the generated host (invitationLink takes the request's own origin), and the same path on the friendly host is the
-// fixed 404 with no Location and no cookie; the friendly root still answers 307.
+// fixed 404 with no Location and no cookie; the friendly root still answers 307. OS005 r5 (Plan §5.6 J1): the link the
+// Copy link button writes is that same one-time link, keeps its #fragment and is on the generated host, never the
+// friendly host (the exact copy success first, then the Show link path reads the same link, as membership.spec.ts does).
 test("[E-DOM-11] with the friendly address on, an address invitation link is on the generated host; its path on the friendly host is the fixed 404 with no cookie @domain-platform", async ({ page, context }) => {
   tracking.allowed.add(ORIGIN_C);
   await signIn(page, CAROL, ORIGIN_C);
@@ -1519,7 +1563,25 @@ test("[E-DOM-11] with the friendly address on, an address invitation link is on 
     const groupId = new URL(page.url()).pathname.split("/")[2];
     const address = `invitee-${randomBytes(6).toString("hex")}@identity.test`;
     observe(address);
-    const { id, link } = await issueGroupAddressInvitation(page, `${ORIGIN_C}/groups/${groupId}/members`, address, "Member");
+    // The Group's Invite page, reached from the members page's Invite entry (support/invitation-link.ts's issuance steps).
+    await page.goto(`${ORIGIN_C}/groups/${groupId}/members`);
+    await page.getByTestId("members-invite").click();
+    await page.waitForURL((u) => u.origin === ORIGIN_C && u.pathname === `/groups/${groupId}/members/invite`);
+    const form = page.getByTestId("invitation-address-form");
+    await form.getByLabel("Email address", { exact: true }).fill(address);
+    await chooseOption(form.getByLabel("Role"), "Member");
+    await form.getByRole("button", { name: "Create invitation" }).click();
+    await expect(page.getByRole("heading", { name: "Invitation created" })).toBeVisible();
+    // J1: the Copy link success writes the link into window.__copied (checked by pattern only; never echoed).
+    await copiedAddressLink(page);
+    const copied = await page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? "");
+    const { id, link, token } = await issuedAddressLink(page);
+    expect(copied === link, "the copied link is the issued one-time link").toBe(true);
+    const written = new URL(copied);
+    expect(written.hash === `#${token}`, "the copied link keeps its #fragment").toBe(true);
+    expect(written.origin === ORIGIN_C, "the copied link's origin is the generated host").toBe(true);
+    expect(written.host === FRIENDLY_C_HOST, "the copied link is not on the friendly host").toBe(false);
+    expect(written.origin === FRIENDLY_C, "the copied link's origin is not the friendly origin").toBe(false);
     const issued = new URL(link);
     expect(issued.origin === ORIGIN_C, "the link is on the generated host").toBe(true);
     expect(issued.host === FRIENDLY_C_HOST, "the link is not on the friendly host").toBe(false);
@@ -1632,9 +1694,13 @@ test("[E-BRD-1] the branded custom host renders its label escaped and its palett
   const sheet = await tenantStylesheet(page);
   expect(sheet, "Light block carries the seeded primary").toMatch(/^html:root:not\(\.dark\)\{[^}]*--primary:#0a5a4d[;}]/);
   expect(sheet, "Dark block carries the seeded primary").toMatch(/html\.dark:root\{[^}]*--primary:#3fb8a3[;}]/);
+  // OS005 r5 (E9, Codex 1c2bb62b): an unset preference is Dark and does not follow the OS, so the portal origin stores the
+  // System choice first (the stylesheet checks above are from the first HTML and unaffected).
+  await page.evaluate((key) => window.localStorage.setItem(key, "system"), APPEARANCE_STORAGE_KEY);
+  await page.reload();
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    // No stored choice: the theme provider follows the OS and re-classes <html>.
+    // The stored System choice: the theme provider follows the OS and re-classes <html>.
     await expect.poll(() => page.evaluate((s) => document.documentElement.classList.contains(s), scheme), { message: `<html> class follows OS ${scheme}` }).toBe(true);
     expect(await tenantColour(page, "primary"), `${scheme} primary`).toBe(SEED_COLOURS[scheme].primary);
     expect(await tenantColour(page, "background"), `${scheme} background`).toBe(SEED_COLOURS[scheme].background);
@@ -1724,7 +1790,9 @@ test("[E-BRD-5] the owner manages the logo: PNG accepted, SVG refused, replaceme
     expect(first.size).not.toBe(readFileSync("tests/fixtures/branding/logo-teal.png").byteLength);
     await page.goto(`${ORIGIN_A}/`);
     expect(await page.getByTestId("brand-logo").getAttribute("src")).toBe(`/branding/logo?v=${v1}`);
-    expect(await page.getByTestId("brand-logo").getAttribute("alt")).toBe(SEED_LABEL);
+    // OS005 (Plan r5 §3.1, brand-mark.tsx): the logo is decorative; the visible label beside it names the brand once.
+    expect(await page.getByTestId("brand-logo").getAttribute("alt")).toBe("");
+    await expect(page.getByTestId("brand-mark").getByTestId("brand-label")).toHaveText(SEED_LABEL);
     // OS002: a tenant logo replaces the default product mark.
     await expect(page.getByTestId("product-mark")).toHaveCount(0);
     // A replacement changes v; the old v is refused at the origin (no-store) and the old object is listed as an upload.
@@ -1816,4 +1884,379 @@ test("[E-BRD-6] interleaved hosts and viewers get exactly their own pages; HTML 
   await expect(page.getByTestId("entry-sign-in")).toBeVisible();
   expect(await tenantColour(page, "primary")).toBe(SEED_COLOURS.dark.primary);
   expect(await logoAt(page, "/branding/logo?v=0123456789ab")).toMatchObject({ status: 404, cache: "no-store" });
+});
+
+// --- OS005 E4 signed-in Workspace shell (Plan r5 §10.2 E4) -----------------------------------------------------------
+// The Workspace shell of a signed-in member of the host's Organization (components/layout/workspace-shell.tsx and its
+// rail, drawer, launcher, profile menu, page bar and search): an expanded rail beside main from 1024px, a phone header
+// with a Sheet drawer below it, exactly one of the two drawn at each width. Ported from the Beginify workspace.spec.ts
+// and settings.spec.ts shell cases whose subject exists here; every selector, role, label and text is the L2 shell's own.
+// The seeded Research Group of Organization A (infra/identity/mcp-seed.sql) is the selected Workspace; bob holds a role
+// in it. These cases only read: no sign-out, Workspace or membership write is submitted. The anonymous frame cases above
+// are unchanged. The Light/Dark appearance is the project's.
+
+const SHELL_GROUP = "0f14a000-0000-4000-8000-0000000000a1"; // Organization A's Research Group (slug research)
+const SHELL_GROUP_NAME = "Research";
+const SHELL_DESKTOP = { width: 1440, height: 900 };
+const SHELL_PHONE = { width: 390, height: 844 };
+const SHELL_ROOT = '[data-testid="workspace-shell"]';
+const shellIn = (state: "selected" | "none" | "unavailable") => `${SHELL_ROOT}[data-workspace-state="${state}"]`;
+type ShellLocator = ReturnType<Page["getByTestId"]>;
+
+// Signs in on org-a at the viewport and opens path; any other answer than a completed sign-in and a 200 page stops the
+// case at once (setup, not the subject).
+async function shellAt(page: Page, who: Credentials, path: string, viewport: { width: number; height: number }) {
+  await page.setViewportSize(viewport);
+  await signIn(page, who);
+  expect(statusOf(page.url()), "setup: the sign-in completed").toBe("signed_in");
+  const r = await page.goto(path);
+  expect(r?.status(), `setup: ${path} answers`).toBe(200);
+}
+
+async function shellNoHorizontalScroll(page: Page, label: string) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no horizontal scroll (${label})`).toBe(true);
+}
+
+// Inside root (the drawer or the desktop rail) no element reaches past its right edge, and root and every scroll
+// container in it have scrollWidth <= clientWidth with an attempted horizontal scroll leaving scrollLeft at 0.
+async function shellNoSidewaysScroll(page: Page, root: ShellLocator, label: string) {
+  const found = await root.evaluate((r) => {
+    const rb = r.getBoundingClientRect();
+    const problems: string[] = [];
+    const name = (e: Element) => `${e.tagName.toLowerCase()}${e.getAttribute("data-testid") ? `[${e.getAttribute("data-testid")}]` : ""}`;
+    for (const e of [r, ...Array.from(r.querySelectorAll("*"))] as HTMLElement[]) {
+      const b = e.getBoundingClientRect();
+      if (e !== r && b.width > 0 && b.right > rb.right + 0.5) problems.push(`${name(e)} right ${Math.round(b.right)} past ${Math.round(rb.right)}`);
+      const ox = getComputedStyle(e).overflowX;
+      if (ox === "auto" || ox === "scroll") {
+        if (e.scrollWidth > e.clientWidth) problems.push(`${name(e)} scrollWidth ${e.scrollWidth} > clientWidth ${e.clientWidth}`);
+        e.scrollLeft = 400;
+        if (e.scrollLeft !== 0) problems.push(`${name(e)} scrolled sideways to ${e.scrollLeft}`);
+        e.scrollLeft = 0;
+      }
+    }
+    return problems;
+  });
+  expect(found, `no sideways scroll (${label})`).toEqual([]);
+  await shellNoHorizontalScroll(page, label);
+}
+
+// The selected Workspace's rail body (desktop rail or drawer): the Workspace named, its one Home destination current.
+async function expectSelectedRail(body: ShellLocator, label: string) {
+  const areas = body.getByRole("navigation", { name: "Workspace areas" });
+  await expect(areas, label).toBeVisible();
+  await expect(areas.getByTestId("workspace-name"), label).toHaveText(SHELL_GROUP_NAME);
+  const destinations = areas.getByTestId("workspace-destinations").locator("a[data-destination]");
+  await expect(destinations, `${label}: one destination`).toHaveCount(1);
+  await expect(destinations, label).toHaveAttribute("data-destination", "home");
+  await expect(destinations, label).toHaveText("Home");
+  await expect(destinations, label).toHaveAttribute("href", `/groups/${SHELL_GROUP}`);
+  await expect(destinations, `${label}: Home is the current page`).toHaveAttribute("aria-current", "page");
+  await expect(body.getByTestId("workspace-none"), `${label}: no no-Workspace layout`).toHaveCount(0);
+}
+
+test("[E-WSH-RAIL] desktop: a selected Workspace draws the expanded rail beside main, naming the Workspace with Home current; no phone header", async ({ page }) => {
+  await shellAt(page, BOB, `/groups/${SHELL_GROUP}`, SHELL_DESKTOP);
+  await expect(page.locator(shellIn("selected"))).toHaveCount(1);
+  const rail = page.getByTestId("workspace-rail");
+  await expect(rail).toBeVisible();
+  await expectSelectedRail(rail.getByTestId("workspace-rail-body"), "desktop rail");
+  // Exactly one banner per width: the phone header's drawer toggle is not drawn from 1024px.
+  await expect(page.getByTestId("workspace-drawer-toggle")).toBeHidden();
+  await expect(page.getByTestId("workspace-drawer")).toBeHidden();
+  // The retained skip link targets the one main landmark.
+  await expect(page.getByRole("link", { name: "Skip to main content" })).toHaveAttribute("href", "#main");
+  await expect(page.locator("main#main")).toHaveCount(1);
+  await expect(page.getByTestId("platform-attribution")).toBeVisible();
+  await shellNoSidewaysScroll(page, rail, "desktop rail");
+});
+
+test("[S-DRAWER] 390: Open navigation opens the drawer with the same Workspace rail; Close and Escape dismiss it and return focus to the toggle", async ({ page }) => {
+  await shellAt(page, BOB, `/groups/${SHELL_GROUP}`, SHELL_PHONE);
+  await expect(page.locator(shellIn("selected"))).toHaveCount(1);
+  // Exactly one banner per width: the desktop rail is not drawn at 390.
+  await expect(page.getByTestId("workspace-rail")).toBeHidden();
+  const toggle = page.getByRole("button", { name: "Open navigation", exact: true });
+  await expect(toggle).toHaveCount(1);
+  await expect(toggle).toHaveAttribute("data-testid", "workspace-drawer-toggle");
+  await expect(toggle).toBeVisible();
+  const drawer = page.getByTestId("workspace-drawer");
+  await expect(drawer).toBeHidden();
+  for (const dismiss of ["close", "escape"] as const) {
+    await shellOpen(toggle, drawer, dismiss);
+    await expect(page.getByRole("dialog", { name: `${SHELL_GROUP_NAME} navigation` }), `${dismiss}: the drawer is the named dialog`).toBeVisible();
+    await expectSelectedRail(drawer.getByTestId("workspace-drawer-body"), `drawer (${dismiss})`);
+    const close = drawer.getByTestId("workspace-drawer-close");
+    await expect(close, `${dismiss}: one visible Close`).toBeVisible();
+    await expect(close).toHaveAccessibleName("Close");
+    await shellNoSidewaysScroll(page, drawer, `drawer (${dismiss})`);
+    if (dismiss === "close") await close.click();
+    else await page.keyboard.press("Escape");
+    await expect(drawer, `${dismiss} closes the drawer`).toBeHidden();
+    await expect(toggle, `${dismiss}: focus returns to the toggle`).toBeFocused();
+  }
+  expect(new URL(page.url()).pathname, "opening and closing navigates nowhere").toBe(`/groups/${SHELL_GROUP}`);
+});
+
+// Opens target through trigger, tolerating a click that lands before hydration (retried only while target is hidden).
+async function shellOpen(trigger: ShellLocator, target: ShellLocator, label: string) {
+  await expect(async () => {
+    if (!(await target.isVisible())) await trigger.click();
+    await expect(target, label).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+}
+
+// Types into a client field, tolerating input that lands before hydration (refilled until shown appears).
+async function shellType(input: ShellLocator, text: string, shown: ShellLocator) {
+  await expect(async () => {
+    await input.fill("");
+    await input.fill(text);
+    await expect(shown).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+}
+
+// Every non-GET request the page sends from now on (the shell cases below only read).
+function shellWrites(page: Page): string[] {
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET" && r.method() !== "HEAD") writes.push(`${r.method()} ${r.url()}`);
+  });
+  return writes;
+}
+
+// The open launcher card for the selected Research Workspace: the permitted Workspaces (no counts) with Research the one
+// current row, Create Workspace (the existing /groups/new), then the profile part.
+async function expectLauncherList(popup: ShellLocator, label: string) {
+  const list = popup.getByTestId("launcher-workspaces");
+  await expect(list, label).toBeVisible();
+  const current = list.locator('a[aria-current="true"]');
+  await expect(current, `${label}: one current Workspace`).toHaveCount(1);
+  await expect(current, label).toHaveAttribute("href", `/groups/${SHELL_GROUP}`);
+  await expect(current, label).toHaveText(SHELL_GROUP_NAME);
+  const links = list.getByRole("link");
+  for (const href of await links.evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""))) expect(href, `${label}: a Workspace link`).toMatch(/^\/groups\/[0-9a-f-]{36}$/);
+  for (const text of await links.allInnerTexts()) expect(text, `${label}: picker row without a count`).not.toMatch(/^\s*\d+\s*$/);
+  await expect(popup.getByTestId("launcher-workspaces-empty"), label).toHaveCount(0);
+  await expect(popup.getByTestId("launcher-workspaces-unavailable"), label).toHaveCount(0);
+  const create = popup.getByTestId("launcher-create-workspace");
+  await expect(create, label).toHaveAttribute("href", "/groups/new");
+  await expect(create, label).toHaveText("Create Workspace");
+  await expect(popup.getByTestId("profile-menu"), `${label}: the profile part`).toHaveCount(1);
+}
+
+test("[E-WSH-LAUNCHER] 1440 and 390: the launcher names the Workspace and lists the permitted Workspaces with Research current and Create Workspace; Escape closes it with focus return; in the drawer Escape closes only the picker", async ({ page }) => {
+  await shellAt(page, BOB, `/groups/${SHELL_GROUP}`, SHELL_DESKTOP);
+  const writes = shellWrites(page);
+  const rail = page.getByTestId("workspace-rail");
+  const launcher = rail.getByTestId("workspace-launcher");
+  await expect(launcher.getByTestId("workspace-launcher-title")).toHaveText(SHELL_GROUP_NAME);
+  await expect(launcher).toHaveAccessibleName(new RegExp(`^${SHELL_GROUP_NAME}, .+ · .+: Workspaces and profile$`));
+  const popup = page.getByTestId("workspace-launcher-popup");
+  await expect(popup).toBeHidden();
+  await shellOpen(launcher, popup, "desktop launcher");
+  await expectLauncherList(popup, "desktop");
+  await shellNoSidewaysScroll(page, rail, "desktop rail, picker open");
+  await page.keyboard.press("Escape");
+  await expect(popup).toBeHidden();
+  await expect(launcher, "focus returns to the launcher").toBeFocused();
+  await shellNoSidewaysScroll(page, rail, "desktop rail, picker closed");
+
+  await page.setViewportSize(SHELL_PHONE);
+  const toggle = page.getByTestId("workspace-drawer-toggle");
+  const drawer = page.getByTestId("workspace-drawer");
+  await shellOpen(toggle, drawer, "phone drawer");
+  const drawerLauncher = drawer.getByTestId("workspace-launcher");
+  await expect(drawerLauncher.getByTestId("workspace-launcher-title")).toHaveText(SHELL_GROUP_NAME);
+  const drawerPopup = page.locator('[data-testid="workspace-launcher-popup"]:visible');
+  await shellOpen(drawerLauncher, drawerPopup, "drawer launcher");
+  await expectLauncherList(drawerPopup, "drawer");
+  // Polled: the kit positioner places the card a frame after it opens.
+  await expect
+    .poll(async () => {
+      const b = await drawerPopup.boundingBox();
+      return b !== null && b.x >= 0 && b.x + b.width <= SHELL_PHONE.width + 0.5;
+    }, { message: "the picker card stays inside the 390 viewport" })
+    .toBe(true);
+  await shellNoSidewaysScroll(page, drawer, "drawer, picker open");
+  await page.keyboard.press("Escape");
+  await expect(drawerPopup).toHaveCount(0);
+  await expect(drawer, "Escape closes only the picker").toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  expect(writes, "opening the launcher sends no non-GET request").toEqual([]);
+});
+
+test("[E-WSH-3] 1440: the profile part is one Settings row (Settings link, Appearance control beside it), the native current-session Sign out form with CSRF, and Sign-out options with both existing POST routes; opening them sends nothing", async ({ page }) => {
+  await shellAt(page, BOB, `/groups/${SHELL_GROUP}`, SHELL_DESKTOP);
+  const writes = shellWrites(page);
+  const launcher = page.getByTestId("workspace-rail").getByTestId("workspace-launcher");
+  const popup = page.getByTestId("workspace-launcher-popup");
+  await shellOpen(launcher, popup, "launcher");
+  const menu = popup.getByTestId("profile-menu");
+  const row = menu.getByTestId("profile-settings-row");
+  // The Settings hub link carrying the resolved current Workspace as its closed identity hint.
+  const settings = row.getByTestId("profile-settings");
+  await expect(settings).toHaveAccessibleName("Settings");
+  await expect(settings).toHaveAttribute("href", new RegExp(`^/settings\\?(.*&)?workspace=${SHELL_GROUP}(&|$)`));
+  await expect(settings.locator("button, [role=combobox]"), "no control inside the Settings link").toHaveCount(0);
+  const appearance = row.getByLabel("Appearance", { exact: true });
+  await expect(appearance).toHaveCount(1);
+  expect(await appearance.evaluate((el) => el.closest("a") === null), "the Appearance control is a sibling of the link").toBe(true);
+  const [linkBox, controlBox] = [await settings.boundingBox(), await appearance.boundingBox()];
+  expect(linkBox !== null && controlBox !== null && controlBox.x >= linkBox.x + linkBox.width - 0.5, "Appearance at the row's right edge, after the link").toBe(true);
+
+  // Sign out: the existing native current-session POST /auth/logout with this render's CSRF token; not submitted here.
+  const form = menu.getByTestId("profile-sign-out");
+  await expect(form).toHaveCount(1);
+  await expect(form).toHaveAttribute("method", "post");
+  await expect(form).toHaveAttribute("action", "/auth/logout");
+  expect(await form.evaluate((f) => f.parentElement?.closest("form") ?? null), "no nested form").toBeNull();
+  const csrf = await form.locator('input[type="hidden"][name="csrf_token"]').inputValue();
+  expect(csrf).toMatch(SECRET);
+  observe(csrf);
+  await expect(form.getByRole("button", { name: "Sign out", exact: true })).toHaveCount(1);
+  await expect(page.locator('a[href^="/auth/logout"]'), "no GET sign-out link").toHaveCount(0);
+  await expect(page.locator('form[action="/auth/logout-all"]'), "no every-session form until the options open").toHaveCount(0);
+
+  // Sign-out options: the icon button opens a nested popup (no request) with one native form per existing route.
+  const options = menu.getByRole("button", { name: "Sign-out options", exact: true });
+  await expect(options).toHaveAttribute("data-testid", "profile-sign-out-options");
+  const optionsPopup = page.getByTestId("profile-sign-out-popup");
+  await shellOpen(options, optionsPopup, "sign-out options");
+  await expect(optionsPopup.locator("form")).toHaveCount(2);
+  for (const [key, action, label, caption] of [
+    ["this", "/auth/logout", "Sign out", "End this session in this browser."],
+    ["everywhere", "/auth/logout-all", "Sign out everywhere", "End all your sessions on every device."],
+  ] as const) {
+    const choice = optionsPopup.getByTestId(`profile-sign-out-${key}`);
+    await expect(choice, key).toHaveAttribute("method", "post");
+    await expect(choice, key).toHaveAttribute("action", action);
+    await expect(choice.locator('input[type="hidden"][name="csrf_token"]'), key).toHaveValue(csrf);
+    const button = choice.getByRole("button", { name: label, exact: true });
+    await expect(button, key).toHaveCount(1);
+    await expect(button, key).toHaveAccessibleDescription(caption);
+  }
+  await page.keyboard.press("Escape");
+  await expect(optionsPopup).toBeHidden();
+  await expect(popup, "the launcher stays open after the options popup closes").toBeVisible();
+  await expect(options).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(popup).toBeHidden();
+  await expect(launcher).toBeFocused();
+  expect(writes, "opening the profile menu sends no non-GET request").toEqual([]);
+});
+
+test("[S-WSH-REFLOW] 1440 and 390: one banner by width (rail or phone header), one main, no horizontal overflow; the unleveled phone page bar holds only the Menu toggle and the Workspace title, no Back", async ({ page }) => {
+  await shellAt(page, BOB, `/groups/${SHELL_GROUP}`, SHELL_DESKTOP);
+  for (const [path, state, title] of [
+    [`/groups/${SHELL_GROUP}`, "selected", SHELL_GROUP_NAME],
+    ["/groups", "none", "No Workspace"],
+  ] as const) {
+    for (const viewport of [SHELL_DESKTOP, SHELL_PHONE]) {
+      const label = `${path} at ${viewport.width}`;
+      await page.setViewportSize(viewport);
+      const r = await page.goto(path);
+      expect(r?.status(), `setup: ${label} answers`).toBe(200);
+      await expect(page.locator(shellIn(state)), label).toHaveCount(1);
+      await expect(page.getByRole("main"), label).toHaveCount(1);
+      await expect(page.getByRole("banner"), `${label}: one banner`).toHaveCount(1);
+      await expect(page.getByTestId("platform-attribution"), label).toBeVisible();
+      const rail = page.getByTestId("workspace-rail");
+      const header = page.getByTestId("workspace-header");
+      if (viewport === SHELL_DESKTOP) {
+        await expect(page.getByRole("banner"), label).toHaveAttribute("data-testid", "workspace-rail");
+        await expect(rail, label).toBeVisible();
+        await expect(header, label).toBeHidden();
+        await expect(rail.getByTestId("workspace-launcher-title"), label).toHaveText(title);
+        if (state === "none") {
+          const none = rail.getByTestId("workspace-none");
+          await expect(none, label).toBeVisible();
+          await expect(none.getByTestId("rail-create-workspace"), label).toHaveAttribute("href", "/groups/new");
+          for (const id of ["workspace-name", "workspace-destinations", "shell-search"]) await expect(rail.getByTestId(id), `${label}: no ${id}`).toHaveCount(0);
+        }
+        await shellNoSidewaysScroll(page, rail, label);
+      } else {
+        await expect(page.getByRole("banner"), label).toHaveAttribute("data-testid", "workspace-header");
+        await expect(rail, label).toBeHidden();
+        await expect(header, label).toBeVisible();
+        await expect(header.getByTestId("workspace-header-title"), label).toHaveText(title);
+        await expect(header.getByRole("button"), `${label}: the Menu toggle is the header's one button`).toHaveCount(1);
+        await expect(header.getByRole("button", { name: "Open navigation", exact: true }), label).toBeVisible();
+        expect(await header.getAttribute("data-page-header"), `${label}: no leveled page bar`).toBeNull();
+        await expect(page.getByTestId("workspace-dedicated-back"), `${label}: no Back`).toHaveCount(0);
+        await expect(page.getByTestId("workspace-page-head"), label).toHaveCount(0);
+        await shellNoHorizontalScroll(page, label);
+      }
+    }
+  }
+  // The retained skip link is the first stop at the phone width.
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to main content" })).toBeFocused();
+});
+
+test("[E-WSH-SEARCH] 1440 and 390: Search this Workspace filters only the shell's authorized targets in this browser; keyboard, empty state and clear; nothing is submitted", async ({ page }) => {
+  await shellAt(page, BOB, `/groups/${SHELL_GROUP}`, SHELL_DESKTOP);
+  const writes = shellWrites(page);
+  const search = page.getByTestId("workspace-rail").getByTestId("shell-search");
+  const input = search.getByRole("searchbox", { name: "Search this Workspace", exact: true });
+  await expect(input).toHaveAttribute("data-testid", "shell-search-input");
+  await expect(input).toHaveAttribute("placeholder", "Search this Workspace");
+  await expect(search.getByTestId("shell-search-limitation")).toHaveText("Content search is not available yet.");
+  expect(await input.evaluate((el) => el.closest("form") === null && !el.hasAttribute("name")), "the field has no name and sits in no form").toBe(true);
+  // Desktop: a typed query opens the drawn results view beside the rail.
+  const view = page.getByTestId("shell-search-view");
+  const results = view.getByTestId("shell-search-result");
+  await expect(view, "no results view until something is typed").toHaveCount(0);
+  await shellType(input, "Home", view);
+  const home = view.locator('[data-testid="shell-search-result"][data-search-section="destination"]');
+  await expect(home).toHaveCount(1);
+  await expect(home).toContainText("Home");
+  await expect(home).toHaveAttribute("href", `/groups/${SHELL_GROUP}`);
+  for (const href of await results.evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""))) expect(href, "an app path, never foreign").toMatch(/^\/(?!\/)/);
+  await expect(search.getByTestId("shell-search-status")).toHaveText(/^\d+ match(es)?$/);
+  // Keyboard: ArrowDown into the list, ArrowUp back to the field, Escape in the list to the field, Escape in the field clears.
+  await input.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(results.first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(input).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(results.first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("Home");
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveValue("");
+  await expect(view).toHaveCount(0);
+  // No match: the empty state; Enter is never a submission or a navigation.
+  await page.keyboard.type("zzzqx");
+  await expect(view.getByTestId("shell-search-empty")).toHaveText("No page, Workspace or setting matches.");
+  await page.keyboard.press("Enter");
+  expect(new URL(page.url()).pathname, "Enter with no match stays put").toBe(`/groups/${SHELL_GROUP}`);
+  expect(new URL(page.url()).search, "the query enters no URL").toBe("");
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveValue("");
+
+  // 390: the drawer's field lists the results inline, with the drawn Esc control that clears.
+  await page.setViewportSize(SHELL_PHONE);
+  const toggle = page.getByTestId("workspace-drawer-toggle");
+  const drawer = page.getByTestId("workspace-drawer");
+  await shellOpen(toggle, drawer, "phone drawer");
+  const drawerInput = drawer.getByTestId("shell-search-input");
+  await expect(drawerInput).toHaveAccessibleName("Search this Workspace");
+  await drawerInput.fill("Home");
+  const drawerHome = drawer.locator('[data-testid="shell-search-result"][data-search-section="destination"]');
+  await expect(drawerHome).toHaveCount(1);
+  await expect(drawerHome).toHaveAttribute("href", `/groups/${SHELL_GROUP}`);
+  await expect(page.getByTestId("shell-search-view"), "no desktop results view at 390").toHaveCount(0);
+  const clear = drawer.getByRole("button", { name: "Clear search", exact: true });
+  await expect(clear).toBeVisible();
+  await shellNoSidewaysScroll(page, drawer, "drawer with results");
+  await clear.click();
+  await expect(drawerInput).toHaveValue("");
+  await expect(drawerInput).toBeFocused();
+  await expect(drawer.getByTestId("shell-search-result")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  expect(writes, "searching sends no non-GET request").toEqual([]);
 });

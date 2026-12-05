@@ -92,6 +92,25 @@ func LinkGroupBusinessProfileTx(ctx context.Context, tx pgx.Tx, org Organization
 	return out, nil
 }
 
+// ReplaceGroupBusinessProfileTx replaces the profile of g's association, which must currently be expected, with next
+// inside the caller's transaction (OS005 Plan r5; the store.go statement sqlReplaceAssociation). Exactly one row
+// changes, or the association is no longer expected (stale, competing, absent or invisible): association_not_found,
+// with nothing written. The caller decides authority, the no-op and the locked expected comparison first; the database
+// policy and key trigger are the backstop.
+func ReplaceGroupBusinessProfileTx(ctx context.Context, tx pgx.Tx, org OrganizationID, g GroupID, expected, next BusinessProfileID) error {
+	if zero(org) || zero(g) || zero(expected) || zero(next) {
+		return newError(CodeInvalidID)
+	}
+	tag, err := tx.Exec(ctx, sqlReplaceAssociation, uuidArg(org), uuidArg(g), uuidArg(expected), uuidArg(next))
+	if e := classify(err); e != nil {
+		return e
+	}
+	if tag.RowsAffected() != 1 {
+		return newError(CodeAssociationNotFound)
+	}
+	return nil
+}
+
 // MaxOnboardingPage bounds one onboarding list page (Plan r5 §1.5: limit 1..100).
 const MaxOnboardingPage = 100
 

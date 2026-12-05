@@ -9,19 +9,15 @@ import { productMark } from "@/lib/product-mark";
 import { AppearanceControl } from "./appearance-control";
 import { BrandMark, ProductMarkImage } from "./brand-mark";
 import { ContextIndicator } from "./context-indicator";
+import { EntryPhoneMenu } from "./entry-phone-menu";
 import { ShellHelpDialog } from "./shell-help-dialog";
 
 export type ShellNavItem = { href: `#${string}`; label: string };
 
-// G018 (Plan r5 §1.6): the workspace areas of a tenant host, offered to a signed-in member only. The links are
-// navigation, never authority: each area's page asks core, which decides every read and write. G019 adds Members (the
-// Organization members page; a plain member sees only their own membership card there).
+// The workspace area a page belongs to. Kept for existing callers only: this frame draws no areas navigation; Groups,
+// Business Profiles and Members stay reachable through the workspace shell. The links were navigation, never authority:
+// each area's page asks core, which decides every read and write.
 export type WorkspaceArea = "groups" | "business-profiles" | "members";
-const WORKSPACE_AREAS: readonly { area: WorkspaceArea; href: `/${string}`; label: string }[] = [
-  { area: "groups", href: "/groups", label: "Groups" },
-  { area: "business-profiles", href: "/business-profiles", label: "Business Profiles" },
-  { area: "members", href: "/organization/members", label: "Members" },
-];
 
 // G017: the tenant frame of a platform or custom host (Plan r0 §1.5). label and logo come from core's public branding
 // projection (null = platform default), indicator the session's membership fact. G069 (Plan r1 S7): the Organization's
@@ -39,10 +35,41 @@ type AppShellProps = {
   platformBaseDomain: string;
   nav: ShellNavItem[];
   brand?: ShellBrand;
-  // The workspace area this page belongs to (marked as the current page in the areas navigation).
+  // The workspace area this page belongs to. Accepted for existing callers; the frame draws no areas navigation.
   area?: WorkspaceArea;
+  // Set only by a public landing whose in-page Primary link repeats the body's sole call to action. The Primary
+  // navigation and its links stay in the page, the accessibility tree and the Tab order; each link is visually hidden
+  // until it takes focus, when it shows with the usual focus outline. Unset = unchanged.
+  quietPrimary?: boolean;
+  // Set explicitly by the entry and onboarding callers only (the public landing and signup pages, the tenant entry, the
+  // join, invitation and status pages). The header omits Keyboard help and, on a phone, ends its top row with the
+  // appearance control. Never derived from the pathname or DOM; product pages leave it unset and keep the help trigger.
+  // Unset = unchanged.
+  entryChrome?: boolean;
+  // Set explicitly, together with entryChrome, only by the invitation recipient pages. A compact brand-only bar: on a
+  // phone one row (menu button + name, hairline) whose menu holds the appearance control and the sign-in/account
+  // indicator; from sm up only the wordmark (those controls are drawn in the phone menu only), and no footer. Needs a
+  // tenant brand. Never derived from the pathname; unset = unchanged.
+  recipientEntry?: boolean;
+  // Set explicitly by the generic public landing only: a public page in the standard chrome (Keyboard help kept) whose
+  // main region is not an application page, so its last section keeps its band (globals.css, data-app-main). Never
+  // derived from the pathname; unset = unchanged.
+  publicBands?: boolean;
   children: ReactNode;
 };
+
+// The quiet Primary link: screen-reader only until focused (never display:none or aria-hidden, so a keyboard user
+// still reaches and sees it).
+const QUIET_LINK = "sr-only focus:not-sr-only";
+
+// The footer attribution's reference face and size (12px body sans).
+const FOOTER_TEXT = "font-sans text-xs leading-normal";
+
+// The recipient entry bar: one compact row (62px on a phone; 72px from sm up), wordmark first. It wraps only without
+// JavaScript, where the utilities stay an ordinary in-flow row under the wordmark on a phone. From sm up the brand-only
+// bar is 80px with the wordmark 64px from the left edge (no container cap).
+const ENTRY_BAR = "flex min-h-[72px] flex-wrap items-center gap-x-3 gap-y-2 py-3 max-sm:min-h-[62px] max-sm:py-2";
+const RECIPIENT_BAR = "sm:min-h-0 sm:max-w-none sm:px-16 sm:pt-[50px] sm:pb-0.5";
 
 // The shell's solid 2px focus outline on its links (the kit's links draw no focus indicator of their own).
 const FOCUS_OUTLINE = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid";
@@ -50,8 +77,8 @@ const FOCUS_OUTLINE = "focus-visible:outline-2 focus-visible:outline-offset-2 fo
 // The generic application frame: skip link, ruled header with configured identity, primary
 // navigation, appearance choice, keyboard help, the Account link, main content and footer. No domain
 // or tenant surface. G017: with brand (a tenant host), the header shows the brand mark and the current-Organization
-// indicator, and the footer the platform attribution. Without brand the frame is unchanged. G018: for a member of the
-// host's Organization, a "Workspace areas" navigation follows the header; the Primary navigation is unchanged.
+// indicator, and the footer the platform attribution. Without brand the frame is unchanged. No areas navigation follows
+// the header. Entry frames (brand.entry) draw no header rule and pack their phone rows tighter.
 // G069 (Plan r1 S13): the header is the app's own composition on the kit's Container, Button and typography (the kit's
 // SiteHeader is a sticky marketing bar with a logo URL and default links). It is not sticky, so it never covers
 // focused content.
@@ -67,9 +94,12 @@ function markFor(brand: ShellBrand | undefined): string | null {
   return productIdentity ? productMark() : null;
 }
 
-export function AppShell({ productName, platformBaseDomain, nav, brand, area, children }: AppShellProps) {
+export function AppShell({ productName, platformBaseDomain, nav, brand, quietPrimary, entryChrome, recipientEntry, publicBands, children }: AppShellProps) {
   const name = brand?.label ?? productName;
   const mark = markFor(brand);
+  // The opt-in recipient bar needs a tenant brand (the depicted frames are tenant-host pages).
+  const recipient = recipientEntry === true && brand !== undefined;
+  const quiet = quietPrimary === true;
   return (
     <div className="flex min-h-screen flex-col">
       <TextLink
@@ -78,68 +108,85 @@ export function AppShell({ productName, platformBaseDomain, nav, brand, area, ch
       >
         Skip to main content
       </TextLink>
-      <header data-slot="site-header" className="relative border-b border-border bg-background">
-        <Container className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-10 gap-y-4 py-3">
-          {brand === undefined ? (
-            <p className="max-w-full min-w-0 font-heading text-lg font-semibold tracking-[1.2px] uppercase [overflow-wrap:anywhere]">
-              {mark === null ? null : <ProductMarkImage src={mark} />}
-              {productName}
-            </p>
-          ) : (
-            <BrandMark name={name} logoVersion={brand.logo?.version ?? null} mark={mark} />
-          )}
-          <nav aria-label="Primary" className="flex flex-wrap gap-x-8 gap-y-2 font-sans text-sm font-medium">
-            {nav.map((l) => (
-              <a
-                key={l.href}
-                href={l.href}
-                className={`inline-flex min-h-8 items-center text-foreground/80 no-underline transition-colors hover:text-gold ${FOCUS_OUTLINE}`}
-              >
-                {l.label}
-              </a>
-            ))}
-          </nav>
-          <div className="flex flex-wrap items-center gap-4">
-            <AppearanceControl />
-            <ShellHelpDialog />
-            {brand === undefined ? (
-              <ButtonLink href="/account" size="sm">Account</ButtonLink>
-            ) : (
-              brand.entry === true && brand.indicator.kind === "anonymous" ? null : <ContextIndicator indicator={brand.indicator} />
-            )}
-          </div>
-        </Container>
-      </header>
-      {brand?.indicator.kind === "member" ? (
-        <nav aria-label="Workspace areas" data-testid="workspace-areas" className="border-b border-border">
-          <Container className="flex flex-wrap gap-x-9 gap-y-3 py-3 font-sans text-sm font-medium">
-            {WORKSPACE_AREAS.map((a) => (
-              <a
-                key={a.href}
-                href={a.href}
-                aria-current={a.area === area ? "page" : undefined}
-                className={`inline-flex min-h-8 items-center border-b-2 border-transparent text-foreground no-underline transition-colors hover:text-gold aria-[current=page]:border-gold aria-[current=page]:text-gold ${FOCUS_OUTLINE}`}
-              >
-                {a.label}
-              </a>
-            ))}
+      {recipient ? (
+        // The recipient entry bar. One row; hairline on a phone only (the desktop frames draw none).
+        <header data-slot="site-header" data-entry-variant="mock" className="relative bg-background max-sm:border-b max-sm:border-border">
+          <Container className={`${ENTRY_BAR} ${RECIPIENT_BAR}`}>
+            <EntryPhoneMenu
+              phoneOnly
+              lead={<BrandMark name={name} logoVersion={brand.logo?.version ?? null} mark={mark} />}
+              nav={
+                <nav aria-label="Primary" className="flex font-sans text-sm font-medium">
+                  {nav.map((l) => (
+                    <a key={l.href} href={l.href} className={`inline-flex min-h-8 items-center text-foreground/80 no-underline transition-colors hover:text-gold ${FOCUS_OUTLINE} ${QUIET_LINK}`}>
+                      {l.label}
+                    </a>
+                  ))}
+                </nav>
+              }
+            >
+              <AppearanceControl />
+              {brand.entry === true && brand.indicator.kind === "anonymous" ? null : <ContextIndicator indicator={brand.indicator} />}
+            </EntryPhoneMenu>
           </Container>
-        </nav>
-      ) : null}
-      <main id="main" tabIndex={-1} className="flex-1 outline-none">
+        </header>
+      ) : (
+        <header data-slot="site-header" className={`relative bg-background ${brand?.entry === true ? "" : "border-b border-border"}`}>
+          <Container className={`flex min-h-[72px] flex-wrap items-center justify-between ${entryChrome === true ? "gap-x-4 sm:gap-x-10" : "gap-x-10"} ${brand?.entry === true ? "gap-y-2 py-2 sm:py-3" : "gap-y-4 py-3"}`}>
+            {brand === undefined ? (
+              <p className="max-w-full min-w-0 font-heading text-lg font-semibold tracking-[1.2px] uppercase [overflow-wrap:anywhere]">
+                {mark === null ? null : <ProductMarkImage src={mark} />}
+                {productName}
+              </p>
+            ) : (
+              <BrandMark name={name} logoVersion={brand.logo?.version ?? null} mark={mark} />
+            )}
+            <nav aria-label="Primary" className="flex flex-wrap gap-x-8 gap-y-2 font-sans text-sm font-medium">
+              {nav.map((l) => (
+                <a
+                  key={l.href}
+                  href={l.href}
+                  className={`inline-flex min-h-8 items-center text-foreground/80 no-underline transition-colors hover:text-gold ${FOCUS_OUTLINE}${quiet ? ` ${QUIET_LINK}` : ""}`}
+                >
+                  {l.label}
+                </a>
+              ))}
+            </nav>
+            {/* entryChrome: no Keyboard help on the entry and onboarding pages; on a phone the appearance control ends the
+                top row at the right (auto margin, DOM and Tab order unchanged). */}
+            <div className={`flex flex-wrap items-center gap-4${entryChrome === true ? " max-sm:ml-auto" : ""}`}>
+              <AppearanceControl />
+              {entryChrome === true ? null : <ShellHelpDialog />}
+              {brand === undefined ? (
+                <ButtonLink href="/account" size="sm">Account</ButtonLink>
+              ) : (
+                brand.entry === true && brand.indicator.kind === "anonymous" ? null : <ContextIndicator indicator={brand.indicator} />
+              )}
+            </div>
+          </Container>
+        </header>
+      )}
+      {/* An inner application page (not an entry or onboarding frame) marks its main region, so its last root page
+          section draws no trailing rule (globals.css, data-app-main); entry and public pages keep their bands. */}
+      <main id="main" tabIndex={-1} data-app-main={entryChrome === true || quiet || recipient || publicBands === true ? undefined : ""} className="flex-1 outline-none">
         {children}
       </main>
-      <footer className="border-t border-border">
-        <Container className="py-6">
-          {brand === undefined ? (
-            <Text variant="meta">{platformBaseDomain}</Text>
-          ) : (
-            <Text variant="meta" data-testid="platform-attribution" className="[overflow-wrap:anywhere]">
-              {`${productName} · ${platformBaseDomain}`}
-            </Text>
-          )}
-        </Container>
-      </footer>
+      {/* The recipient entry frames draw no footer, so the attribution is not rendered there only. */}
+      {recipient ? null : (
+        <footer className="border-t border-border">
+          {/* The footer line in the reference body sans at 12px, not the kit's condensed meta face; muted-foreground colour
+              unchanged. */}
+          <Container className="py-6">
+            {brand === undefined ? (
+              <Text variant="meta" className={FOOTER_TEXT}>{platformBaseDomain}</Text>
+            ) : (
+              <Text variant="meta" data-testid="platform-attribution" className={`${FOOTER_TEXT} [overflow-wrap:anywhere]`}>
+                {`${productName} · ${platformBaseDomain}`}
+              </Text>
+            )}
+          </Container>
+        </footer>
+      )}
     </div>
   );
 }

@@ -386,9 +386,14 @@ const (
 	OpProfileGroupLabelUpdate Operation = "profile.group_label.update"
 	// OS009 (00027 widens events_operation_valid; Beginify G120 E4): the guarded Group roster read.
 	OpMembershipRoster Operation = "membership.roster"
+	// OS005 (00029 widens events_operation_valid; OS005 Plan r5): the in-place Business Profile replace of a completed
+	// Workspace, written only by the facade on access.denied and access.override_used rows (the trigger-written linked and
+	// unlinked rows keep operation NULL).
+	OpGroupBusinessProfileReplaceExisting Operation = "group.business_profile.replace_existing"
+	OpGroupBusinessProfileReplaceNew      Operation = "group.business_profile.replace_new"
 )
 
-// Operations is the closed operation set (88).
+// Operations is the closed operation set (90).
 var Operations = []Operation{
 	OpAccessResolve, OpOrganizationGet, OpOrganizationGetPolicy, OpOrganizationSetPolicy, OpGroupGet, OpGroupRename,
 	OpGroupChangeSlug, OpBusinessProfileGet, OpBusinessProfileUpdate, OpObjectPut, OpObjectGet, OpObjectMetadata,
@@ -412,6 +417,7 @@ var Operations = []Operation{
 	OpProfileGet, OpProfileUpdate, OpProfileAvatarGet, OpProfileAvatarSet, OpProfileAvatarRemove,
 	OpProfileGroupsList, OpProfileGroupLabelUpdate,
 	OpMembershipRoster,
+	OpGroupBusinessProfileReplaceExisting, OpGroupBusinessProfileReplaceNew,
 }
 
 // ResourceType is the kind of an event's resource.

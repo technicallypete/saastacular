@@ -51,7 +51,7 @@ var pinnedServiceMethods = []string{
 // label normalizer, the card projection read, and the label lock, first-row insert and version-guarded update). OS009
 // (Beginify G120) adds the Group address acceptance primitives (invitations_address.go: InvitationIntentTx, the trusted
 // discriminator read, and AcceptGroupAddressTx, the single acceptance entry) and the Workspace roster read (membership.go:
-// GroupRosterPage).
+// GroupRosterPage). OS005 adds the in-place association replace (onboarding.go: ReplaceGroupBusinessProfileTx).
 var pinnedPackageFunctions = []string{
 	"AbandonEnrollmentTx", "AcceptGroupAddressTx", "AdmitEnrollmentTx", "AdmitRequestTx", "AvatarGateTx", "AvatarStorageKey", "ChangeGroupSlugTx", "ChangeRoleTx", "ClaimInvitationTx",
 	"CodeOf", "CreateBusinessProfileTx", "CreateGroupTx", "DecideEnrollmentRequestTx", "DeleteLabelAssignmentTx",
@@ -67,7 +67,7 @@ var pinnedPackageFunctions = []string{
 	"ParseEnrollmentPolicy", "ParseEnrollmentRequestID", "ParseGroupID", "ParseInvitationID", "ParseLabelDefinitionID",
 	"ParseLabelVisibility", "ParseObjectID", "ParseOrganizationID", "ParseUserID", "PendingInvitationCount", "ProfilesPage",
 	"ReadAvatarProfileTx", "ReadAvatarTx", "ReadBrandingTx", "ReadEnrollmentPolicyTx", "ReadFacts", "ReadObjectTx", "ReadOwnProfileTx", "ReadPublicBranding",
-	"ReadPublicEnrollmentMode", "RemoveBindingTx", "RenameGroupTx", "RequestEnrollmentTx", "RequestStatusValid", "ReservedSlugs",
+	"ReadPublicEnrollmentMode", "RemoveBindingTx", "RenameGroupTx", "ReplaceGroupBusinessProfileTx", "RequestEnrollmentTx", "RequestStatusValid", "ReservedSlugs",
 	"RevokeEnrollmentApprovalTx", "RevokeInvitationTx", "SelectableGroupsPage", "SetAvatarReferenceTx", "SetEnrollmentModeTx", "SetGroupManagementOverrideTx",
 	"SetOrganizationPolicyTx", "ShareLogoObjectTx", "SoleOwnerScopes", "StaleAvatarsTx", "SuggestGroupSlugTx", "UpdateBrandingTx",
 	"UpdateBusinessProfileTx", "UpdateGroupMemberLabelTx", "UpdateLabelDefinitionTx", "UpdateProfileNameTx", "ValidInvitationToken", "ValidateBusinessContext",
@@ -232,8 +232,8 @@ func TestSQLBoundary(t *testing.T) {
 			}
 		}
 	}
-	if n != 101 || writes != 30 {
-		t.Fatalf("statements: %d (%d writes), want 101 (30): OS009 (Beginify G120) adds four reads: the trusted invitation discriminator sqlInvitationIntent, the Group address acceptance call sqlAcceptGroupAddress (00027), the status continuation reader sqlInvitationCurrent and the Workspace roster read sqlGroupRosterPage; G020 adds the eleven label statements of labels.go (six writes: the definition insert, update and its two-statement delete, the assignment insert and delete; five reads: the definition read and its two locks, the definition page and the assignments by target); G060 adds the owner-only override write sqlSetGroupManagementOverride and (amendment01) drops the Organization-departure lock sqlSubjectGroupBindingsLock (the guard cascades it); G058 adds the enrollment admission call sqlEnrollmentAdmit and (slice 1b) the policy read sqlReadEnrollmentPolicy and the mode write sqlSetEnrollmentMode and (request slice) the request call, the request read, the decision and revocation writes, the request page, the applicant's latest request, its credential state and its abandonment write and (HTTP slice) the public mode read sqlPublicEnrollmentMode; G008 adds the read-only context statement sqlInitContext, G014 the "+
+	if n != 102 || writes != 31 {
+		t.Fatalf("statements: %d (%d writes), want 102 (31): OS005 adds the in-place association replace write sqlReplaceAssociation (00029); OS009 (Beginify G120) adds four reads: the trusted invitation discriminator sqlInvitationIntent, the Group address acceptance call sqlAcceptGroupAddress (00027), the status continuation reader sqlInvitationCurrent and the Workspace roster read sqlGroupRosterPage; G020 adds the eleven label statements of labels.go (six writes: the definition insert, update and its two-statement delete, the assignment insert and delete; five reads: the definition read and its two locks, the definition page and the assignments by target); G060 adds the owner-only override write sqlSetGroupManagementOverride and (amendment01) drops the Organization-departure lock sqlSubjectGroupBindingsLock (the guard cascades it); G058 adds the enrollment admission call sqlEnrollmentAdmit and (slice 1b) the policy read sqlReadEnrollmentPolicy and the mode write sqlSetEnrollmentMode and (request slice) the request call, the request read, the decision and revocation writes, the request page, the applicant's latest request, its credential state and its abandonment write and (HTTP slice) the public mode read sqlPublicEnrollmentMode; G008 adds the read-only context statement sqlInitContext, G014 the "+
 			"two selectable-Group page reads, G018 the two keyed onboarding inserts and the two onboarding list pages, G019 the "+
 			"subject lock, the two id-keyed binding writes, the owner count, the two member pages, the candidate page, the "+
 			"invitation insert and revoke, the invitation read and existence check, the two invitation pages, the pending count "+

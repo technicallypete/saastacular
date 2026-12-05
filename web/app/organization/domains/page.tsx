@@ -1,9 +1,10 @@
 import { StatusMessage } from "@/components/account/status-message";
 import { DomainsForm } from "@/components/domains/domains-form";
+import { SETTINGS_PAGE_COLUMN, TITLE_BLOCK_END_14 } from "@/components/layout/surfaces";
 import { asOnboardingError } from "@/components/membership/members-view";
 import { onboardingRequest, param, type SearchParams } from "@/components/onboarding/onboarding-frame";
-import { Section } from "@/components/vestive/layout";
-import { Heading, Kicker, Text, TextLink } from "@/components/vestive/typography";
+import { D31_NOTE, D31_TITLE } from "@/components/settings/draft-face";
+import { SettingsBackLink } from "@/components/settings/settings-back-link";
 import { runtimeConfig } from "@/lib/config";
 import {
   DOMAINS_EXPLANATION,
@@ -16,6 +17,7 @@ import {
   selectedChoice,
 } from "@/lib/friendly-address-client";
 import { ROLES, selfMembership } from "@/lib/membership-client";
+import { readNav } from "@/lib/settings-model";
 
 // OS008 (Plan r3 §5.1, S10; ports G123): the Organization's Domains page — the generated address and the friendly
 // address. Core's read gives both hosts, the stored flag and the short name's eligibility; the caller's own Organization
@@ -24,7 +26,12 @@ import { ROLES, selfMembership } from "@/lib/membership-client";
 // server-rendered and never cached.
 export const dynamic = "force-dynamic";
 
+const DOMAINS_TITLE = "Domains";
+
 export default async function DomainsPage({ searchParams }: { searchParams: SearchParams }) {
+  const sp = await searchParams;
+  // The Settings return hint, validated once; it only chooses the Back link's closed destination, never authority.
+  const nav = readNav(sp, ["organization-general"], "organization-general");
   const r = await onboardingRequest({ config: runtimeConfig(), area: "members", kicker: "Domains", nav: [{ href: "#domains", label: "Domains" }] });
   if (!r.ready) return r.page;
   const [address, self] = await Promise.all([
@@ -34,17 +41,21 @@ export default async function DomainsPage({ searchParams }: { searchParams: Sear
   if (!self.ok) return r.refused(asOnboardingError(self.error));
   if (self.value.role !== ROLES.organization.owner && self.value.role !== ROLES.organization.admin) return r.refused("not_found");
   if (!address.ok) return r.refused(friendlyPageError(address.error));
-  const notice = friendlyStatusMessage(param((await searchParams).status));
+  const notice = friendlyStatusMessage(param(sp.status));
+  // A Settings page on the shared Settings column: the Back link, the title, the explanation ending the title block,
+  // the closed status notice, then the address choice. Same form, action, fields and test ids.
   return r.frame(
-    <Section id="domains" aria-labelledby="domains-title">
-      <Kicker>Domains</Kicker>
-      <Heading level={1} id="domains-title" className="mt-6">
-        Domains
-      </Heading>
-      <Text className="mt-10" data-testid="domains-explanation">
+    <section id="domains" aria-labelledby="domains-title" className={SETTINGS_PAGE_COLUMN}>
+      <div className="flex">
+        <SettingsBackLink nav={nav} />
+      </div>
+      <h1 id="domains-title" className={D31_TITLE}>
+        {DOMAINS_TITLE}
+      </h1>
+      <p className={`${D31_NOTE} ${TITLE_BLOCK_END_14}`} data-testid="domains-explanation">
         {DOMAINS_EXPLANATION}
-      </Text>
-      <StatusMessage message={notice} className="mt-10" />
+      </p>
+      <StatusMessage message={notice} />
       <DomainsForm
         action={`${DOMAINS_PATH}/action`}
         csrfToken={r.csrfToken}
@@ -54,10 +65,6 @@ export default async function DomainsPage({ searchParams }: { searchParams: Sear
         friendlyHost={address.value.friendlyHost}
         unavailableText={FRIENDLY_UNAVAILABLE}
       />
-      <div className="mt-12 flex flex-wrap gap-x-9 gap-y-3">
-        <TextLink href="/account">Account</TextLink>
-        <TextLink href="/organization/members">Members</TextLink>
-      </div>
-    </Section>,
+    </section>,
   );
 }

@@ -1837,7 +1837,25 @@ deps_repo_check() {
 UI_KIT_FILES=69
 UI_KIT_DIGEST=597f2aac251987be26050108dc6affe3a39a5594e7bfc7e2744de2fb5829a6ee
 # data-slot values app-owned code (web/{app,components,lib}) may write besides the kit's own: the ButtonLink <a>.
-UI_APP_SLOTS=(button)
+UI_APP_SLOTS=(button field-select-chevron form-frame form-frame-status read-state-notice segmented-filter status-badge switch-field task-sheet-footer)
+# G115 (Codex disposition on MR !240): the one owned exact-mock palette. Its location is the single top-level rule of
+# web/app/globals.css with exactly this selector (the default Dark appearance); its declarations must equal this set
+# exactly: the check compares the sorted key/value lines, so CSS order is immaterial, while a missing, extra, duplicate or
+# changed declaration fails; no other rule or file may carry a colour literal (B-WEB-TOKENS).
+TOKEN_MOCK_SELECTOR=':where(html.dark, html[data-theme="dark"])'
+TOKEN_MOCK_DECLS=(
+  '--app-panel: #16120f;'
+  '--d31-badge-active-bg: #2b3511;'
+  '--d31-badge-active-fg: #d4e26a;'
+  '--d31-badge-warn-bg: #3a2210;'
+  '--d31-badge-warn-fg: #fdba74;'
+  '--d31-badge-ok-bg: #1c3324;'
+  '--d31-badge-ok-fg: #86efac;'
+  '--d31-note-bad: #fca5a5;'
+  '--d31-note-warn: #fdba74;'
+  '--d31-note-info: #93c5fd;'
+  '--d31-note-ok: #86efac;'
+)
 # web/public: exactly these files, each with its intake SHA-256 (WEB-SHELL.md records the upstream blob SHA-1s;
 # G067: Geist and Geist Mono from google/fonts 9e25e2ba265e5298f70f6182dd4e8a3ebf1b9123, Roboto removed). OS002: the
 # default product mark and the favicon web/app/icon.png (the same bytes), 192 px raster derivatives of the approved master
@@ -1921,9 +1939,9 @@ BROWSER_MATRIX_IDENTITY=("shell-light shell-dark|S-IDENTITY")
 # the kit Select, in both membership projects (the two appearances). OS009 (Plan r3 §6.3; binding r1 E2): E-MEM-11..15
 # (Group address invitations, the read-only roster and invite directory privacy) and S-MEM-A11Y in both membership projects.
 BROWSER_MATRIX_IDENTITY_E2E=(
-  "identity-light identity-dark|E-LOGIN A-1 E-ORIGINS E-ATTR E-FIX E-CB-1 E-CB-2 E-CB-3 E-CB-4 E-CB-5 E-CB-6 E-CB-7 A-7 E-CB-8 E-CB-10 E-PKCE E-CT E-CSRF E-LO-1 E-LO-2 E-LO-3 E-LO-4 E-LO-6 E-LO-7 E-LO-8 E-CACHE E-A11Y A-3 E-NET-2 E-PRIVACY E-HANDOFF S-ERRORS"
+  "identity-light identity-dark|E-LOGIN A-1 E-ORIGINS E-ATTR E-FIX E-CB-1 E-CB-2 E-CB-3 E-CB-4 E-CB-5 E-CB-6 E-CB-7 A-7 E-CB-8 E-CB-10 E-PKCE E-CT E-CSRF E-LO-1 E-LO-2 E-LO-3 E-LO-4 E-LO-6 E-LO-7 E-LO-8 E-CACHE E-A11Y A-3 E-NET-2 E-PRIVACY E-HANDOFF S-ERRORS E-WSH-RAIL S-DRAWER E-WSH-LAUNCHER E-WSH-3 S-WSH-REFLOW E-WSH-SEARCH"
   "mcp-light mcp-dark|M-NOAUTH M-NONMEMBER M-SETUP M-LIST M-A11Y M-HANDOFF M-RENAME M-ACCOUNT S-ERRORS"
-  "onboarding-light onboarding-dark|E-ONB-1 E-ONB-2 E-ONB-3 E-ONB-4 E-ONB-5 E-ONB-6 E-ONB-7 E-ONB-8 S-LANDMARKS S-NAV S-ERRORS"
+  "onboarding-light onboarding-dark|E-ONB-1 E-ONB-2 E-ONB-3 E-ONB-4 E-ONB-5 E-ONB-6 E-ONB-7 E-ONB-8 E-ONB-9 S-LANDMARKS S-NAV S-ERRORS"
   "membership-light membership-dark|E-MEM-1 E-MEM-2 E-MEM-3 E-MEM-4 E-MEM-5 E-MEM-6 E-MEM-7 E-MEM-8 E-MEM-9 E-MEM-10 E-MEM-11 E-MEM-12 E-MEM-13 E-MEM-14 E-MEM-15 S-MEM-A11Y S-SELECT-KIT S-LANDMARKS S-NAV S-ERRORS"
   "enrollment-light enrollment-dark|E-ENR-1 E-ENR-2 E-ENR-3 E-ENR-4 E-ENR-5 S-ERRORS"
   "signup-light signup-dark|E-SUP-1 E-SUP-2 E-SUP-3 E-SUP-4 E-SUP-5 E-SUP-6 S-ERRORS"

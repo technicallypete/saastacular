@@ -1,18 +1,21 @@
 import { notFound } from "next/navigation";
 
-import { RULED_GRID_REFLOW } from "@/components/account/ruled-grid-reflow";
 import { StatusMessage } from "@/components/account/status-message";
 import { BrandingForm, ResetForm } from "@/components/branding/branding-form";
 import { LogoForms } from "@/components/branding/logo-forms";
 import { shellBrand, tenantRequest } from "@/components/branding/tenant-frame";
 import { ButtonLink } from "@/components/controls/button-link";
 import { AppShell, type ShellNavItem } from "@/components/layout/app-shell";
-import { RuledGrid, Section } from "@/components/vestive/layout";
+import { SETTINGS_PAGE_COLUMN, TITLE_BLOCK_END_14 } from "@/components/layout/surfaces";
+import { D31_CARD, D31_CARD_TITLE, D31_TITLE } from "@/components/settings/draft-face";
+import { SettingsBackLink } from "@/components/settings/settings-back-link";
+import { Section } from "@/components/vestive/layout";
 import { Heading, Kicker, Text } from "@/components/vestive/typography";
 import { getBranding, PAIR_FIELD } from "@/lib/branding";
 import { runtimeConfig } from "@/lib/config";
 import { lookupContext } from "@/lib/host";
 import { session } from "@/lib/identity-client";
+import { readNav } from "@/lib/settings-model";
 
 // Organization branding management on this tenant host (G017 Plan r2 §5.4): the workspace name, the per-appearance colour
 // overrides, the logo and its uploads, and reset — native POST forms carrying this session's CSRF token and the view's
@@ -27,6 +30,15 @@ const NAV: ShellNavItem[] = [
   { href: "#logo", label: "Logo" },
   { href: "#reset", label: "Reset" },
 ];
+
+// The note tone of each outcome: a changed-underneath or unconfirmed outcome is the warn note, a refused value the bad
+// note; the saved and in-progress outcomes keep the plain notice.
+const WARN: ReadonlySet<string> = new Set(["version_conflict", "publication_outcome_unknown"]);
+const BAD: ReadonlySet<string> = new Set(["upload_not_found", "contrast_failed", "invalid_input", "logo_invalid", "payload_too_large"]);
+function noticeTone(status: unknown) {
+  if (typeof status !== "string") return undefined;
+  return WARN.has(status) ? ("warn" as const) : BAD.has(status) ? ("bad" as const) : undefined;
+}
 
 // The closed status map: each form's outcome, by core's closed code (never a value).
 const STATUS: Readonly<Record<string, string>> = {
@@ -110,16 +122,24 @@ export default async function OrganizationBranding({ searchParams }: { searchPar
   const viewer = await session(req.ctx, req.credential, req.origin);
   if (!viewer.ok && viewer.error === "unauthenticated") return signInFirst;
   if (!viewer.ok && viewer.error === "unknown_host") notFound();
+  const params = await searchParams;
+  // The Settings return hint, validated once; it only chooses the Back link's closed destination, never authority.
+  const nav = readNav(params, ["organization-general"], "organization-general");
+  // The signed-in "Not available" notice opens with the page's Settings Back; "Sign in first" and the fixed 404 never
+  // draw it.
   const unavailable = (v: typeof viewer) =>
     frame(
       v,
       NAV.slice(0, 1),
       <Section id="branding" aria-labelledby="branding-title">
+        <div className="mb-6 flex" data-testid="branding-settings-back">
+          <SettingsBackLink nav={nav} />
+        </div>
         <Kicker>Workspace branding</Kicker>
         <Heading level={1} id="branding-title" className="mt-6">
           Not available
         </Heading>
-        <StatusMessage message="Branding is unavailable right now. Please try again later." className="mt-10" />
+        <StatusMessage message="Branding is unavailable right now. Please try again later." className="mt-10" tone="bad" />
       </Section>,
     );
   if (!viewer.ok) return unavailable(viewer);
@@ -127,45 +147,48 @@ export default async function OrganizationBranding({ searchParams }: { searchPar
   if (!view.ok && view.error === "unauthenticated") return signInFirst;
   if (!view.ok && ["forbidden", "not_available", "not_found", "unknown_host", "origin_rejected"].includes(view.error)) notFound();
   if (!view.ok) return unavailable(viewer);
-  const params = await searchParams;
   const message = notice(params.status, params.field);
   const { csrfToken } = viewer.value;
   const label = view.value.label ?? productName;
 
+  // A Settings page on the shared Settings column: the Back link, the title, then panel cards for Logo, Branding (name,
+  // colours, save) and Reset. Same anchors, forms, fields, actions and test ids.
   return frame(
     viewer,
     NAV,
-    <>
-      <Section id="branding" aria-labelledby="branding-title">
-        <Kicker>Workspace branding</Kicker>
-        <Heading level={1} id="branding-title" className="mt-6">
-          Branding for {label}
-        </Heading>
-        <Text className="mt-10">
-          The name, colours and logo shown on this workspace&apos;s pages, including its sign-in page, at every address of
-          this workspace. Changes apply to newly loaded pages.
-        </Text>
-        <StatusMessage message={message} className="mt-10" />
-        <div className="mt-12">
-          <BrandingForm view={view.value} csrfToken={csrfToken} />
+    <div className={SETTINGS_PAGE_COLUMN}>
+      <header className={`flex min-w-0 flex-col gap-3.5 ${TITLE_BLOCK_END_14}`}>
+        <div className="flex">
+          <SettingsBackLink nav={nav} />
         </div>
-      </Section>
-      <Section id="logo" aria-labelledby="logo-title" tone="muted">
-        <Heading level={2} id="logo-title">
+        <h1 id="branding-page-title" className={D31_TITLE}>
+          Branding
+        </h1>
+        {/* The page has no visible intro under the title; the scope sentence stays for assistive technology. */}
+        <p className="sr-only">
+          The name, colours and logo shown on the pages of {label}, including its sign-in page, at every address of this
+          Organization. Changes apply to newly loaded pages.
+        </p>
+      </header>
+      <StatusMessage message={message} tone={noticeTone(params.status)} />
+      <section id="logo" aria-labelledby="logo-title" className={`${D31_CARD} gap-3.5`}>
+        <h2 id="logo-title" className={D31_CARD_TITLE}>
           Logo
-        </Heading>
-        <RuledGrid className="mt-12" style={RULED_GRID_REFLOW}>
-          <LogoForms view={view.value} csrfToken={csrfToken} label={label} />
-        </RuledGrid>
-      </Section>
-      <Section id="reset" aria-labelledby="reset-title">
-        <Heading level={2} id="reset-title">
+        </h2>
+        <LogoForms view={view.value} csrfToken={csrfToken} label={label} />
+      </section>
+      <section id="branding" aria-labelledby="branding-title" className={`${D31_CARD} gap-3.5`}>
+        <h2 id="branding-title" className={D31_CARD_TITLE}>
+          Branding
+        </h2>
+        <BrandingForm view={view.value} csrfToken={csrfToken} />
+      </section>
+      <section id="reset" aria-labelledby="reset-title" className={D31_CARD}>
+        <h2 id="reset-title" className={D31_CARD_TITLE}>
           Reset
-        </Heading>
-        <div className="mt-12">
-          <ResetForm view={view.value} csrfToken={csrfToken} />
-        </div>
-      </Section>
-    </>,
+        </h2>
+        <ResetForm view={view.value} csrfToken={csrfToken} />
+      </section>
+    </div>,
   );
 }

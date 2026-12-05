@@ -8,6 +8,7 @@ import { expectAxeClean } from "./support/contrast";
 import { expectRadioOptions } from "./support/form-controls";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
+import { contextAppearanceState } from "./support/appearance-seed";
 
 // G018 Group creation and create-or-select Business Profile onboarding (Plan r5 §1.6, §6.2 E-ONB-1..7) in the
 // disposable HTTPS identity environment (infra/compose/identity.yml), projects onboarding-light and onboarding-dark. The
@@ -18,10 +19,12 @@ import { observe } from "./support/sanitize";
 // Studio"; Organization B holds "Operations Partner". Both projects run against the same database one after the other,
 // so every Group a test creates carries a per-run suffix. Pages that answer an error status are reached only through
 // same-origin fetches from extra pages, so the default page's S-ERRORS check covers every page the user sees. Every
-// member tenant page carries the Workspace areas navigation (G018 decision (b)); the landmark and navigation checks
-// below include it. G060 (r1 C6, correction02 C02-4) adds E-ONB-8: carol (Organization A's owner) and frank read an
+// member tenant page drawn in the Workspace shell carries the Workspace areas navigation (OS005: a selected Workspace's
+// one Home destination; /account keeps the plain frame without it); the landmark and navigation checks below include
+// it. G060 (r1 C6, correction02 C02-4) adds E-ONB-8: carol (Organization A's owner) and frank read an
 // incomplete Group of alice's without onboarding it unless carol turns the Group-administration override on; the test
-// always ends with the override off.
+// always ends with the override off. OS005 L5d adds E-ONB-9: a completed Workspace's manager replaces its Business
+// Profile on spec-created Workspaces and profiles only (the seeded associations are never changed).
 
 const ORIGIN_A = "https://org-a.localhost:543";
 const ORIGIN_C = "https://org-c.localhost:543";
@@ -81,7 +84,7 @@ test.afterEach(async () => {
 });
 
 async function open(browser: Browser, testInfo: TestInfo): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport });
+  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport, storageState: contextAppearanceState(testInfo, ORIGIN_A) });
   track(context);
   tracking.contexts.push(context);
   return { context, page: await context.newPage() };
@@ -128,18 +131,19 @@ async function csrfOf(page: Page): Promise<string> {
 
 // Same-origin requests from an extra page of the context (the browser adds Origin and the cookies itself), so an
 // expected error status never reaches the test page's S-ERRORS.
-type Answer = { status: number; redirected: boolean; location: string; text: string };
-async function fromPage(context: BrowserContext, origin: string, path: string, body?: string): Promise<Answer> {
+// OS005 E-ONB-9: `follow` lets a POST follow its 303 so `url` names the page it landed on (default: manual, as before).
+type Answer = { status: number; redirected: boolean; location: string; text: string; url: string };
+async function fromPage(context: BrowserContext, origin: string, path: string, body?: string, redirect: "manual" | "follow" = "manual"): Promise<Answer> {
   const p = await context.newPage();
   await p.goto(`${origin}/api/health`);
   const r = await p.evaluate(
-    async ({ path, body, type }) => {
-      const init: RequestInit = body === undefined ? { redirect: "manual", cache: "no-store" } : { method: "POST", body, headers: { "content-type": type }, redirect: "manual", cache: "no-store" };
+    async ({ path, body, type, redirect }) => {
+      const init: RequestInit = body === undefined ? { redirect, cache: "no-store" } : { method: "POST", body, headers: { "content-type": type }, redirect, cache: "no-store" };
       const res = await fetch(path, init);
-      const redirected = res.type === "opaqueredirect";
-      return { status: res.status, redirected, location: res.headers.get("location") ?? "", text: redirected ? "" : await res.text() };
+      const redirected = res.type === "opaqueredirect" || res.redirected;
+      return { status: res.status, redirected, location: res.headers.get("location") ?? "", text: res.type === "opaqueredirect" ? "" : await res.text(), url: res.url };
     },
-    { path, body, type: FORM },
+    { path, body, type: FORM, redirect },
   );
   await p.close();
   return r;
@@ -160,10 +164,11 @@ async function blurSlug(page: Page, value: string) {
   await page.keyboard.press("Tab");
 }
 
-// Step 1 and step 2 of New Group, from the Groups page; returns the suggested address shown in step 2.
+// Step 1 and step 2 of New Group, from the Workspaces list's New Workspace link (the /groups/new pages keep their Group
+// wording); returns the suggested address shown in step 2.
 async function startGroup(page: Page, name: string, origin = ORIGIN_A): Promise<string> {
   await page.goto(`${origin}/groups`);
-  await page.getByRole("link", { name: "New Group", exact: true }).click();
+  await page.getByRole("link", { name: "New Workspace", exact: true }).click();
   await page.waitForURL((u) => u.pathname === "/groups/new");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Name your Group");
   await nameField(page).fill(name);
@@ -188,7 +193,18 @@ async function createGroup(page: Page, slug?: string): Promise<string> {
 
 const newProfileForm = (page: Page) => page.getByTestId("profile-new-form");
 
-// The create-new branch on the onboarding page; ends on the Group page with the completed status.
+// The completion notice on the Workspace Home (app/groups/[id]/page.tsx STATUS.completed).
+const COMPLETED = "Onboarding is complete: the Business Profile is attached to this Workspace.";
+
+// A complete Workspace's Home: the Business Profile card names DISPLAY_NAME, and the Home draws no onboarding state badge
+// and no Resume onboarding (both appear only while the Workspace is incomplete).
+async function homeShowsComplete(page: Page, displayName: string, label = displayName) {
+  await expect(page.getByTestId("group-profile").getByRole("heading", { level: 2 }), label).toHaveText(displayName);
+  await expect(page.getByTestId("group-state"), label).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Resume onboarding" }), label).toHaveCount(0);
+}
+
+// The create-new branch on the onboarding page; ends on the Workspace Home with the completed status.
 async function completeWithNewProfile(page: Page, groupId: string, displayName: string) {
   const form = newProfileForm(page);
   await form.getByRole("textbox", { name: "Display name" }).fill(displayName);
@@ -196,16 +212,29 @@ async function completeWithNewProfile(page: Page, groupId: string, displayName: 
   await form.getByRole("textbox", { name: "Website" }).fill("https://example.com");
   await form.getByRole("button", { name: "Create and attach" }).click();
   await page.waitForURL((u) => u.pathname === `/groups/${groupId}` && u.searchParams.get("status") === "completed");
-  await expect(page.getByText("Onboarding is complete: the Business Profile is attached to this Group.")).toBeVisible();
-  await expect(page.getByTestId("group-state")).toHaveText("Complete");
-  await expect(page.getByTestId("group-profile").getByRole("heading", { level: 2 })).toHaveText(displayName);
+  await expect(page.getByText(COMPLETED)).toBeVisible();
+  await homeShowsComplete(page, displayName);
 }
 
-// The Group headings of the current Groups page.
+// The Workspaces list row whose name (data-testid="group-name") is exactly NAME.
+function groupRow(page: Page, name: string): Locator {
+  return page.getByTestId("group-row").filter({ has: page.getByTestId("group-name").filter({ hasText: new RegExp(`^${name}$`) }) });
+}
+
+// The Workspaces list draws NAME's one row with the Complete badge, opening the Workspace itself.
+async function listShowsComplete(page: Page, groupId: string, name: string) {
+  await page.goto("/groups");
+  const row = groupRow(page, name);
+  await expect(row, name).toHaveCount(1);
+  await expect(row.getByTestId("group-state"), name).toHaveText("Complete");
+  await expect(row, name).toHaveAttribute("href", `/groups/${groupId}`);
+}
+
+// The Workspace names of the current Workspaces list (each row's group-name; the rows draw no headings).
 async function groupNames(page: Page): Promise<string[]> {
   const list = page.getByTestId("group-list");
   if ((await list.count()) === 0) return [];
-  return list.getByRole("heading", { level: 2 }).allTextContents();
+  return list.getByTestId("group-name").allTextContents();
 }
 
 // Presses Tab until TARGET has the focus (keyboard-only navigation).
@@ -235,7 +264,7 @@ test("[E-ONB-1] an admin creates a Group with an edited suggested address and on
   await page.waitForURL((u) => u.origin === ORIGIN_A && u.pathname === "/");
   await expect(page.getByText("You are signed in.")).toBeVisible();
   await page.goto("/groups");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your Groups");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Workspaces");
   // An Organization admin reads every Group of the Organization.
   expect(await groupNames(page)).toEqual(expect.arrayContaining(["Research", "Design"]));
   const suggested = await startGroup(page, `Launch ${sfx}`);
@@ -286,10 +315,14 @@ test("[E-ONB-1] an admin creates a Group with an edited suggested address and on
   await expect(website).toHaveValue("");
   await expect(page.getByText("A value was not in the accepted form, so nothing was changed.")).toBeVisible();
   await completeWithNewProfile(page, id, `Launch Co ${sfx}`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Launch ${sfx}`);
-  await expect(page.getByText(slug, { exact: true })).toBeVisible();
+  // The creator holds a Workspace role, so the Home is the first-use composition: its fixed title, the Workspace named
+  // by the eyebrow (components/home/home-view.tsx).
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Start with a Challenge");
+  await expect(page.getByTestId("home-first-use")).toContainText(`New Workspace · Launch ${sfx}`);
   await expect(page.getByRole("link", { name: "Edit Business Profile" })).toBeVisible();
-  await page.goto("/groups");
+  // A complete Workspace's Home draws no slug; its list row carries the edited address.
+  await listShowsComplete(page, id, `Launch ${sfx}`);
+  await expect(groupRow(page, `Launch ${sfx}`).getByText(slug, { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: `Open Launch ${sfx}` })).toHaveAttribute("href", `/groups/${id}`);
 });
 
@@ -318,19 +351,49 @@ test("[E-ONB-2] a Group owner resumes an incomplete Group and selects an existin
   const existing = page.getByTestId("profile-existing-form");
   await expect(existing.getByRole("radio", { name: /Research Labs/ })).toHaveCount(1);
   await expect(existing.getByRole("radio", { name: /Design Studio|Operations Partner/ })).toHaveCount(0);
+  // OS005 (Plan r4 §4.5): first use names its two choices and keeps the selectable rows inside the existing form.
+  await expect(page.getByTestId("onboarding-choice").getByRole("link", { name: "Choose existing" })).toHaveAttribute("href", "#existing-profile");
+  await expect(page.getByTestId("onboarding-choice").getByRole("link", { name: "Create new" })).toHaveAttribute("href", "#new-profile");
+  await expect(existing.getByTestId("profile-rows").getByRole("radio", { name: /Research Labs/ })).toHaveCount(1);
+  await expect(page.getByTestId("onboarding-settings-back")).toHaveCount(0);
+  // Skip is a plain link to the Workspace page: following it attaches nothing and the Workspace stays incomplete.
+  await expect(page.getByTestId("onboarding-skip").getByRole("link", { name: "Skip" })).toHaveAttribute("href", `/groups/${id}`);
+  await page.getByTestId("onboarding-skip").getByRole("link", { name: "Skip" }).click();
+  await page.waitForURL((u) => u.pathname === `/groups/${id}` && u.search === "");
+  await expect(page.getByTestId("group-state")).toHaveText("Incomplete");
+  // Opened with a Settings carrier for this Workspace, the confirmed first use shows the Settings Back and keeps the
+  // carrier on both form actions.
+  await page.goto(`/groups/${id}/onboarding?workspace=${id}`);
+  await expect(page.getByTestId("onboarding-settings-back").getByRole("link", { name: "Back to Settings" })).toHaveAttribute("href", `/settings?workspace=${id}&section=workspace`);
+  await expect(existing).toHaveAttribute("action", `/groups/${id}/onboarding/complete?workspace=${id}`);
+  await page.goto(`/groups/${id}/onboarding`);
   await existing.getByRole("radio", { name: /Research Labs/ }).check();
   // G068/G069: the kit radio treatment, label alignment, form value and focus state of the profile picker.
   await expectRadioOptions(page, testInfo, existing.getByRole("group", { name: "My Business Profiles" }), "My Business Profiles", "business_profile_id");
   await existing.getByRole("button", { name: "Attach selected" }).click();
   await page.waitForURL((u) => u.pathname === `/groups/${id}` && u.searchParams.get("status") === "completed");
-  await expect(page.getByTestId("group-state")).toHaveText("Complete");
-  await expect(page.getByTestId("status-message")).toHaveText("Onboarding is complete: the Business Profile is attached to this Group.");
-  await expect(page.getByTestId("group-profile").getByRole("heading", { level: 2 })).toHaveText("Research Labs");
+  await expect(page.getByTestId("status-message")).toHaveText(COMPLETED);
+  await homeShowsComplete(page, "Research Labs");
   await expect(page.getByRole("link", { name: "Edit Business Profile" })).toHaveAttribute("href", `/business-profiles/${RESEARCH_LABS}`);
-  // A completed Group's onboarding page shows its state and no forms.
+  await listShowsComplete(page, id, `Resume ${sfx}`);
+  // A completed Group's onboarding page shows its state and, for its manager (OS005 L5c), the replace picker: both forms
+  // post to the replace route with core's attached profile checked and expected, Read-only rows draw no radio, Cancel
+  // returns to the Workspace, and there is no Skip and no first-use action.
   await page.goto(`/groups/${id}/onboarding`);
-  await expect(page.getByText("This Group's onboarding is already complete: it has a Business Profile.")).toBeVisible();
-  await expect(page.locator("form")).toHaveCount(0);
+  await expect(page.getByText("This Workspace's onboarding is already complete: it has a Business Profile.")).toBeVisible();
+  // Scoped to the picker (the shell's own sign-out form is not the picker's).
+  await expect(page.locator("#business-profile form")).toHaveCount(2);
+  const replace = page.getByTestId("profile-existing-form");
+  await expect(replace).toHaveAttribute("action", `/groups/${id}/onboarding/replace`);
+  await expect(replace.getByRole("radio", { name: /Research Labs/ })).toBeChecked();
+  await expect(replace.locator('input[name="expected_business_profile_id"]')).toHaveValue(RESEARCH_LABS);
+  await expect(replace.getByTestId("profile-row-read-only").getByRole("radio")).toHaveCount(0);
+  await expect(replace.getByTestId("profile-existing-actions").getByRole("button", { name: "Attach profile" })).toBeVisible();
+  await expect(replace.getByTestId("profile-existing-actions").getByRole("link", { name: "Cancel" })).toHaveAttribute("href", `/groups/${id}`);
+  await expect(newProfileForm(page)).toHaveAttribute("action", `/groups/${id}/onboarding/replace`);
+  await expect(newProfileForm(page).locator('input[name="expected_business_profile_id"]')).toHaveValue(RESEARCH_LABS);
+  await expect(page.getByRole("button", { name: "Attach selected" })).toHaveCount(0);
+  await expect(page.getByTestId("onboarding-skip")).toHaveCount(0);
 });
 
 test("[E-ONB-3] both entry points reach the same shared Business Profile; a member sees it read-only", async ({ page, browser }, testInfo) => {
@@ -339,9 +402,18 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
   await page.goto(`/groups/${RESEARCH}`);
   await page.getByTestId("group-profile").getByRole("link", { name: "Edit Business Profile" }).click();
   await page.waitForURL((u) => u.pathname === `/business-profiles/${RESEARCH_LABS}`);
-  const viaGroup = { heading: await page.getByRole("heading", { level: 1 }).textContent(), name: await page.getByRole("textbox", { name: "Display name" }).inputValue() };
+  // OS005 (Plan r4 §4.5): an editor opens on the read view; the mounted form is shown by the Edit disclosure (#edit-profile).
+  const displayName = (p: Page) => p.locator('#edit-profile input[name="display_name"]');
+  const viaGroup = { heading: await page.getByRole("heading", { level: 1 }).textContent(), name: await displayName(page).inputValue() };
+  await expect(page.getByTestId("profile-summary")).toContainText("Research Labs");
+  await expect(page.getByTestId("profile-edit-form")).toBeHidden();
+  await page.getByTestId("profile-edit-toggle").click();
+  await page.waitForURL((u) => u.pathname === `/business-profiles/${RESEARCH_LABS}` && u.hash === "#edit-profile");
   await expect(page.getByTestId("profile-edit-form")).toBeVisible();
+  await expect(page.getByTestId("profile-summary")).toBeHidden();
+  await expect(page.getByTestId("profile-edit-toggle")).toBeHidden();
   await expect(page.getByTestId("last-save-wins")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Display name" })).toHaveValue(viaGroup.name);
   // From the Business Profiles index: the same record. G060 (r1 C2): the index lists what bob may read — the profile of
   // the Group he owns, editable — and no other Group's or Organization's profile.
   await page.goto("/business-profiles");
@@ -350,8 +422,111 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
   await expect(page.getByRole("link", { name: /^Open (Design Studio|Operations Partner)$/ })).toHaveCount(0);
   await page.getByRole("link", { name: "Open Research Labs" }).click();
   await page.waitForURL((u) => u.pathname === `/business-profiles/${RESEARCH_LABS}`);
-  expect({ heading: await page.getByRole("heading", { level: 1 }).textContent(), name: await page.getByRole("textbox", { name: "Display name" }).inputValue() }).toEqual(viaGroup);
+  expect({ heading: await page.getByRole("heading", { level: 1 }).textContent(), name: await displayName(page).inputValue() }).toEqual(viaGroup);
+  await expect(page.getByTestId("business-profiles-back-link")).toHaveAttribute("href", "/business-profiles");
+  await expect(page.getByTestId("profile-picker-back-link")).toHaveCount(0);
   expect(viaGroup.name).toBe("Research Labs");
+
+  // OS005 (Plan r4 §4.5): the third entry, the Workspace's Business Profiles picker carrier (workspace=<id>&via=picker,
+  // plus pane=workspace when the picker was opened from Settings). Identity only: with a hint core confirms (bob reads
+  // research) the page returns to that Workspace's picker and its save form carries the same carrier; every other hint
+  // is dropped, never echoed, and the page is the plain one with its catalog link.
+  const profilePath = `/business-profiles/${RESEARCH_LABS}`;
+  const editForm = page.getByTestId("profile-edit-form");
+  await page.goto(`${profilePath}?workspace=${RESEARCH}&via=picker`);
+  await expect(page.getByTestId("profile-picker-back-link")).toHaveAttribute("href", `/groups/${RESEARCH}/onboarding`);
+  await expect(page.getByTestId("business-profiles-back-link")).toHaveCount(0);
+  await expect(editForm).toHaveAttribute("action", `${profilePath}/update?workspace=${RESEARCH}&via=picker`);
+  await page.goto(`${profilePath}?workspace=${RESEARCH}&via=picker&pane=workspace#edit-profile`);
+  await expect(page.getByTestId("profile-picker-back-link")).toHaveAttribute("href", `/groups/${RESEARCH}/onboarding?workspace=${RESEARCH}`);
+  await expect(editForm).toHaveAttribute("action", `${profilePath}/update?workspace=${RESEARCH}&pane=workspace&via=picker`);
+  for (const dropped of [
+    `workspace=${RESEARCH}`,
+    `workspace=${RESEARCH}&workspace=${RESEARCH}&via=picker`,
+    `workspace=${RESEARCH}&via=settings`,
+    `workspace=${RESEARCH}&via=picker&via=picker`,
+    `workspace=${RESEARCH.toUpperCase()}&via=picker`,
+    `workspace=not-a-uuid&via=picker`,
+    // A well-formed id core does not answer for bob (absent here; another tenant's Group is the same not_found).
+    `workspace=${ABSENT}&via=picker`,
+  ]) {
+    await page.goto(`${profilePath}?${dropped}`);
+    await expect(page.getByTestId("business-profiles-back-link"), dropped).toHaveAttribute("href", "/business-profiles");
+    await expect(page.getByTestId("business-profiles-back-link"), dropped).toHaveText("All Business Profiles");
+    await expect(page.getByTestId("profile-picker-back-link"), dropped).toHaveCount(0);
+    await expect(editForm, dropped).toHaveAttribute("action", `${profilePath}/update`);
+    expect(await page.locator("#business-profile").innerHTML(), dropped).not.toMatch(/workspace=|via=picker/);
+  }
+  // The legacy catalog entry: a confirmed Workspace hint goes to that Workspace's picker (its Settings carrier kept for
+  // pane=workspace); a dropped one is the catalog exactly as without it.
+  await page.goto(`/business-profiles?workspace=${RESEARCH}&via=picker`);
+  await page.waitForURL((u) => u.pathname === `/groups/${RESEARCH}/onboarding` && u.search === "");
+  await page.goto(`/business-profiles?workspace=${RESEARCH}&pane=workspace`);
+  await page.waitForURL((u) => u.pathname === `/groups/${RESEARCH}/onboarding` && u.search === `?workspace=${RESEARCH}`);
+  for (const dropped of [`workspace=${ABSENT}&via=picker`, `workspace=${RESEARCH}&via=settings`, `workspace=${RESEARCH}&workspace=${RESEARCH}`]) {
+    await page.goto(`/business-profiles?${dropped}`);
+    expect(new URL(page.url()).pathname, dropped).toBe("/business-profiles");
+    await expect(page.getByRole("heading", { level: 1 }), dropped).toHaveText("Business Profiles");
+    await expect(page.getByRole("link", { name: "Open Research Labs" }), dropped).toHaveAttribute("href", profilePath);
+  }
+  // A save through a confirmed carrier returns to that Workspace's picker with the closed status (the unchanged values
+  // are saved, so the shared record stays as seeded). Needs the update route's carrier handling (lane hand patch).
+  await page.goto(`${profilePath}?workspace=${RESEARCH}&via=picker&pane=workspace#edit-profile`);
+  await expect(editForm).toBeVisible();
+  await expect(editForm.getByRole("textbox", { name: "Display name" })).toHaveValue("Research Labs");
+  await editForm.getByRole("button", { name: "Save" }).click();
+  await page.waitForURL(
+    (u) => u.pathname === `/groups/${RESEARCH}/onboarding` && u.searchParams.get("status") === "profile_updated" && u.searchParams.getAll("workspace").join() === RESEARCH,
+  );
+  // OS005 (Plan r4 §4.5; L5c): the completed Workspace's picker for its manager (bob owns research), opened from Settings:
+  // the closed save status, the Settings Back, and the replace form (both forms and Cancel keep the Settings carrier)
+  // whose row of core's attached profile is checked, expected and marked Current, and whose Open and Edit links carry the
+  // picker carrier with the Settings pane.
+  await expect(page.getByTestId("onboarding-profile-updated")).toHaveText("The Business Profile was saved.");
+  await expect(page.getByTestId("onboarding-settings-back").getByRole("link", { name: "Back to Settings" })).toHaveAttribute(
+    "href",
+    `/settings?workspace=${RESEARCH}&section=workspace`,
+  );
+  const replace = page.getByTestId("profile-read-list").getByTestId("profile-existing-form");
+  await expect(replace).toHaveAttribute("action", `/groups/${RESEARCH}/onboarding/replace?workspace=${RESEARCH}`);
+  await expect(page.getByTestId("profile-new-form")).toHaveAttribute("action", `/groups/${RESEARCH}/onboarding/replace?workspace=${RESEARCH}`);
+  await expect(replace.locator('input[name="expected_business_profile_id"]')).toHaveValue(RESEARCH_LABS);
+  await expect(replace.getByTestId("profile-existing-actions").getByRole("link", { name: "Cancel" })).toHaveAttribute("href", `/settings?workspace=${RESEARCH}&section=workspace`);
+  await expect(replace.getByTestId("profile-row-read-only").getByRole("radio")).toHaveCount(0);
+  const researchRow = replace.getByTestId("profile-rows").locator(":scope > div").filter({ hasText: "Research Labs" });
+  await expect(researchRow).toHaveCount(1);
+  await expect(researchRow.getByRole("radio", { name: /Research Labs/ })).toBeChecked();
+  await expect(researchRow.getByTestId("profile-row-current")).toHaveText("Current");
+  await expect(researchRow.getByTestId("profile-read-only")).toHaveCount(0);
+  await expect(researchRow.getByRole("link", { name: "Open Research Labs" })).toHaveAttribute("href", `${profilePath}?workspace=${RESEARCH}&pane=workspace&via=picker`);
+  await expect(researchRow.getByTestId("profile-row-edit")).toHaveAttribute("href", `${profilePath}?workspace=${RESEARCH}&pane=workspace&via=picker#edit-profile`);
+  await expect(page.getByRole("link", { name: /^(Open|Edit) (Design Studio|Operations Partner)$/ })).toHaveCount(0);
+  // Opened directly: no Settings Back and no status; the row links carry the Workspace and via only. Each of the picker's
+  // links leads to a profile page whose Back returns to this picker.
+  await page.goto(`/groups/${RESEARCH}/onboarding`);
+  await expect(page.getByTestId("onboarding-settings-back")).toHaveCount(0);
+  await expect(page.getByTestId("onboarding-profile-updated")).toHaveCount(0);
+  await expect(researchRow.getByRole("link", { name: "Open Research Labs" })).toHaveAttribute("href", `${profilePath}?workspace=${RESEARCH}&via=picker`);
+  await researchRow.getByTestId("profile-row-edit").click();
+  await page.waitForURL((u) => u.pathname === profilePath && u.hash === "#edit-profile");
+  await expect(page.getByTestId("profile-picker-back-link")).toHaveAttribute("href", `/groups/${RESEARCH}/onboarding`);
+  // A Settings carrier for another Workspace, a forged status value and a repeated hint are ignored and never echoed.
+  for (const ignored of [`workspace=${DESIGN}`, `workspace=${RESEARCH}&workspace=${RESEARCH}`, "status=updated", `status=profile_updated&status=profile_updated`]) {
+    await page.goto(`/groups/${RESEARCH}/onboarding?${ignored}`);
+    await expect(page.getByTestId("onboarding-settings-back"), ignored).toHaveCount(0);
+    await expect(page.getByTestId("onboarding-profile-updated"), ignored).toHaveCount(0);
+    expect(await page.locator("#business-profile").innerHTML(), ignored).not.toMatch(/pane=workspace|status=/);
+  }
+  // A signed-in viewer's Settings carrier for a Workspace core does not answer (its path Group, so the hint counts by
+  // syntax) is refused before any view: no Settings Back and no echo of that Workspace.
+  // OS005: opened on its own page of the same context, so the fixed 404 document's console error stays out of this
+  // page's S-ERRORS record (as membership.spec.ts and default-tenant.spec.ts do).
+  const absent = await page.context().newPage();
+  expect((await absent.goto(`/groups/${ABSENT}/onboarding?workspace=${ABSENT}`))?.status(), "core's not_found is the fixed 404").toBe(404);
+  await expect(absent.getByTestId("onboarding-settings-back")).toHaveCount(0);
+  expect(await absent.locator("body").innerHTML()).not.toContain(`/settings?workspace=${ABSENT}`);
+  await absent.close();
+  await page.goto(profilePath);
 
   // dave, a member of research: the Group page offers View, the profile page is read-only, and a forged update is
   // refused with nothing changed. G060 (r1 C2, supersedes the G018 selectable-only list): his index lists the profile
@@ -363,6 +538,7 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
   await member.page.waitForURL((u) => u.pathname === `/business-profiles/${RESEARCH_LABS}`);
   await expect(member.page.getByTestId("profile-view")).toContainText("Research Labs");
   await expect(member.page.getByTestId("profile-edit-form")).toHaveCount(0);
+  await expect(member.page.getByTestId("profile-edit-toggle")).toHaveCount(0);
   await expect(member.page.getByRole("textbox")).toHaveCount(0);
   // dave's own CSRF token from a form page he may use (step 2 of New Group renders it; nothing is submitted there).
   await member.page.goto(`/groups/new?name=${encodeURIComponent("Token probe")}`);
@@ -376,16 +552,28 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
   await expect(daveRow.getByRole("link", { name: "Open Research Labs" })).toHaveAttribute("href", `/business-profiles/${RESEARCH_LABS}`);
   await expect(daveRow.getByTestId("profile-read-only")).toHaveText("Read-only");
   await expect(member.page.getByRole("link", { name: /^Open (Design Studio|Operations Partner)$/ })).toHaveCount(0);
+  // OS005 (Plan r4 §4.5): dave on research's picker reads only the core-confirmed attached profile, marked Current and
+  // Read-only, with an Open link carrying the picker carrier, no Edit link and no form (scoped to the picker section).
+  await member.page.goto(`/groups/${RESEARCH}/onboarding`);
+  await expect(member.page.getByTestId("onboarding-not-administered")).toBeVisible();
+  await expect(member.page.locator("#new-profile form")).toHaveCount(0);
+  await expect(member.page.getByTestId("profile-read-list").getByTestId("profile-row-read-only")).toHaveCount(1);
+  const daveRead = member.page.getByTestId("profile-read-list").getByTestId("profile-row-read-only").filter({ hasText: "Research Labs" });
+  await expect(daveRead.getByTestId("profile-row-current")).toHaveText("Current");
+  await expect(daveRead.getByTestId("profile-read-only")).toHaveText("Read-only");
+  await expect(daveRead.getByRole("link", { name: "Open Research Labs" })).toHaveAttribute("href", `/business-profiles/${RESEARCH_LABS}?workspace=${RESEARCH}&via=picker`);
+  await expect(member.page.getByTestId("profile-row-edit")).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("textbox", { name: "Display name" })).toHaveValue("Research Labs");
+  await expect(displayName(page)).toHaveValue("Research Labs");
+  await expect(page.getByTestId("profile-summary")).toContainText("Research Labs");
 });
 
 test("[E-ONB-4] a plain member creates and onboards its own Group and sees no other Group; CSRF and Group-role-only refusals create nothing", async ({ page, context, browser }, testInfo) => {
   const sfx = suffix(testInfo);
-  // Owner D-1 (superseding): alice, a plain Organization member of A, sees New Group and onboards her own Group.
+  // Owner D-1 (superseding): alice, a plain Organization member of A, sees New Workspace and onboards her own Group.
   await signIn(page, ALICE);
   await page.goto("/groups");
-  await expect(page.getByRole("link", { name: "New Group", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "New Workspace", exact: true })).toBeVisible();
   const memberSlug = await startGroup(page, `Member ${sfx}`);
   // G018 M1 (D2, D3): research is not readable for alice, so its address is "not seen" (a filtered absence, never
   // availability), and core's conflict on submit is the inline refusal with nothing created and no holder named.
@@ -401,7 +589,7 @@ test("[E-ONB-4] a plain member creates and onboards its own Group and sees no ot
   await expect(page.getByText("Research", { exact: false })).toHaveCount(0);
   const id = await createGroup(page, memberSlug);
   await completeWithNewProfile(page, id, `Member Co ${sfx}`);
-  await page.goto("/groups");
+  await listShowsComplete(page, id, `Member ${sfx}`);
   const names = await groupNames(page);
   expect(names).toContain(`Member ${sfx}`);
   expect(names).not.toContain("Research");
@@ -426,7 +614,7 @@ test("[E-ONB-4] a plain member creates and onboards its own Group and sees no ot
   expect(await groupNames(page)).not.toContain(`Forged ${sfx}`);
 
   // dave holds only a Group binding in Organization C (no Organization binding): his sign-in there is refused, the
-  // Groups page offers no create action, and a direct create is the fixed status page with nothing created.
+  // Workspaces list offers no create action (no New Workspace), and a direct create is the fixed status page with nothing created.
   const groupOnly = await open(browser, testInfo);
   await signInRefused(groupOnly.page, DAVE, ORIGIN_C);
   expect((await groupOnly.context.cookies(ORIGIN_C)).find((c) => c.name === "__Host-sid")).toBeUndefined();
@@ -439,7 +627,7 @@ test("[E-ONB-4] a plain member creates and onboards its own Group and sees no ot
   const unsigned = await fromPage(groupOnly.context, ORIGIN_C, "/groups/address-check?slug=research");
   expect(unsigned.status).toBe(401);
   expect(JSON.parse(unsigned.text)).toEqual({ error: "unauthenticated" });
-  await expect(groupOnly.page.getByRole("link", { name: "New Group", exact: true })).toHaveCount(0);
+  await expect(groupOnly.page.getByRole("link", { name: "New Workspace", exact: true })).toHaveCount(0);
   await expect(groupOnly.page.getByRole("navigation", { name: "Workspace areas" })).toHaveCount(0);
   const probeSlug = `group-only-${sfx}`;
   const direct = await fromPage(groupOnly.context, ORIGIN_C, "/groups/create", new URLSearchParams({ csrf_token: "A".repeat(43), name: `Group only ${sfx}`, slug: probeSlug }).toString());
@@ -459,8 +647,8 @@ test("[E-ONB-5] keyboard-only Group creation and onboarding; axe at 1280 and 320
   await audit(page, "sign-in first");
   await signIn(page, FRANK);
   await page.goto("/groups");
-  await audit(page, "Groups");
-  await tabTo(page, page.getByRole("link", { name: "New Group", exact: true }), "New Group");
+  await audit(page, "Workspaces");
+  await tabTo(page, page.getByRole("link", { name: "New Workspace", exact: true }), "New Workspace");
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => u.pathname === "/groups/new");
   await audit(page, "New Group step 1");
@@ -483,17 +671,41 @@ test("[E-ONB-5] keyboard-only Group creation and onboarding; axe at 1280 and 320
   await tabTo(page, page.getByRole("link", { name: "Edit Business Profile" }), "Edit Business Profile");
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => u.pathname.startsWith("/business-profiles/"));
+  await audit(page, "Business Profile");
+  // OS005 (Plan r4 §4.5): the read view's Edit disclosure by keyboard, then its Back to details.
+  await expect(page.getByTestId("profile-edit-toggle")).toHaveAccessibleName("Edit");
+  await tabTo(page, page.getByTestId("profile-edit-toggle"), "Edit");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#edit-profile$/);
+  await expect(page.getByTestId("profile-edit-form")).toBeVisible();
   await audit(page, "Business Profile editor");
+  await tabTo(page, page.getByTestId("profile-edit-close"), "Back to details");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#profile-summary$/);
+  await expect(page.getByTestId("profile-summary")).toBeVisible();
   await page.goto("/business-profiles");
   await audit(page, "Business Profiles");
   // The field-error state.
   await startGroup(page, `Keyboard two ${sfx}`);
   const second = await createGroup(page);
+  // OS005: opened from Settings, the recoverable field error returns to the picker with the confirmed carrier kept.
+  await page.goto(`/groups/${second}/onboarding?workspace=${second}`);
   await newProfileForm(page).getByRole("textbox", { name: "Display name" }).fill(`Keyboard Two ${sfx}`);
   await newProfileForm(page).getByRole("textbox", { name: "Website" }).fill("ftp://example.com");
   await newProfileForm(page).getByRole("button", { name: "Create and attach" }).click();
-  await page.waitForURL((u) => u.pathname === `/groups/${second}/onboarding` && u.searchParams.has("error"));
+  await page.waitForURL(
+    (u) => u.pathname === `/groups/${second}/onboarding` && u.searchParams.has("error") && u.searchParams.getAll("workspace").join() === second,
+  );
+  await expect(page.getByTestId("onboarding-settings-back").getByRole("link", { name: "Back to Settings" })).toHaveAttribute("href", `/settings?workspace=${second}&section=workspace`);
   await audit(page, "onboarding field error");
+  // OS005 (Plan r4 §4.5): the first use's two choices are native links, each reaching its native form's section by keyboard.
+  const choice = page.getByTestId("onboarding-choice");
+  await tabTo(page, choice.getByRole("link", { name: "Choose existing" }), "Choose existing");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#existing-profile$/);
+  await tabTo(page, choice.getByRole("link", { name: "Create new" }), "Create new");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#new-profile$/);
 });
 
 test("[E-ONB-6] a double submit creates one Group; the second answer is the inline authorized conflict", async ({ page, context, browser }, testInfo) => {
@@ -545,14 +757,18 @@ test("[E-ONB-7] onboarding navigation leaves the member's MCP connections unchan
   };
   const before = await connections();
   expect(before.length).toBeGreaterThan(0);
-  await page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link", { name: "Groups" }).click();
-  await page.waitForURL((u) => u.pathname === "/groups");
+  // OS005: the connections page is the legacy frame (no Workspace rail), and dave's launcher lists his one Workspace with
+  // no All Workspaces row, so the Workspaces list opens by its address here.
+  await page.goto("/groups");
   expect(await groupNames(page)).toContain("Research");
   await page.goto(`/groups/${RESEARCH}`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Research");
+  // dave holds a Workspace role in research: the first-use Home, its fixed title and the Workspace named by the eyebrow.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Start with a Challenge");
+  await expect(page.getByTestId("home-first-use")).toContainText("New Workspace · Research");
   await page.getByTestId("group-profile").getByRole("link", { name: "View Business Profile" }).click();
   await page.waitForURL((u) => u.pathname === `/business-profiles/${RESEARCH_LABS}`);
-  await page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link", { name: "Business Profiles" }).click();
+  // The Business Profile's own All Business Profiles link (the rail has no Business Profiles destination).
+  await page.getByTestId("business-profiles-back-link").click();
   await page.waitForURL((u) => u.pathname === "/business-profiles");
   // Step 2 of New Group asks core for a suggested address only. dave creates no Group here: B-MCP-E2E, which runs
   // after this browser run, pins his selectable Groups of Organization A to research alone.
@@ -566,13 +782,20 @@ const NOT_ADMINISTERED = "Onboarding is administered by this Group's owners and 
 
 // carol (the Organization owner, signed in on OWNER) sets the Group-administration override through its settings form
 // (the steps E-MEM-8 scripts in membership.spec.ts; no cross-spec import).
+// OS005: the setting is the on/off Switch (GroupAuthorityCard: one SwitchField, test id group-authority-form, whose single
+// role="switch" button posts the opposite state and is named by its visible label), replacing the G060 radio pair and
+// its Save button. A press always asks for the other state, so it is pressed only when core's current state differs;
+// the switch reports core's state either way.
 async function setGroupAuthority(owner: Page, state: "on" | "off") {
   await owner.goto("/organization/group-authority");
-  const form = owner.getByTestId("group-authority-form");
-  await form.getByTestId(`group-authority-${state}`).check();
-  await form.getByRole("button", { name: "Save" }).click();
-  await owner.waitForURL((u) => u.pathname === "/organization/group-authority" && u.searchParams.get("status") === (state === "on" ? "enabled" : "disabled"));
-  await expect(owner.getByTestId(`group-authority-${state}`)).toBeChecked();
+  const toggle = owner.getByTestId("group-authority-form").getByRole("switch", { name: "Organization owners and admins manage every Workspace", exact: true });
+  await expect(toggle).toBeVisible();
+  const checked = state === "on" ? "true" : "false";
+  if ((await toggle.getAttribute("aria-checked")) !== checked) {
+    await toggle.click();
+    await owner.waitForURL((u) => u.pathname === "/organization/group-authority" && u.searchParams.get("status") === (state === "on" ? "enabled" : "disabled"));
+  }
+  await expect(toggle).toHaveAttribute("aria-checked", checked);
 }
 
 // The page's Primary navigation is exactly these [label, anchor] links, and each reaches its existing section by keyboard.
@@ -604,6 +827,9 @@ async function readOnlyIncomplete(who: Page, groupId: string, name: string, labe
   await who.goto("/groups");
   const row = who.getByTestId("group-list").getByRole("listitem").filter({ hasText: name });
   await expect(row, label).toHaveCount(1);
+  // Every row draws its state; an incomplete row the viewer does not manage carries the not-administered notice.
+  await expect(row.getByTestId("group-state"), label).toHaveText("Incomplete");
+  await expect(row.getByTestId("onboarding-not-administered"), label).toHaveText(NOT_ADMINISTERED);
   await expect(row.getByRole("link", { name: `Resume onboarding for ${name}` }), label).toHaveCount(0);
   await expect(row.getByRole("link", { name: `Open ${name}` }), label).toHaveAttribute("href", `/groups/${groupId}`);
 }
@@ -626,7 +852,7 @@ test("[E-ONB-8] Organization staff read an incomplete Group's metadata without o
     await readOnlyIncomplete(page, groupId, name, "frank, override off");
     await page.goto(`/groups/${groupId}/onboarding`);
     // S-NAV for this view: its Primary navigation offers only the section it renders (no absent #existing-profile).
-    await primaryNavReaches(page, [["Group onboarding", "#new-profile"]], "read-only onboarding");
+    await primaryNavReaches(page, [["Workspace onboarding", "#new-profile"]], "read-only onboarding");
     await audit(page, "onboarding not administered");
     // A forged completion with frank's own CSRF token: refused, nothing attached.
     await page.goto(`/groups/new?name=${encodeURIComponent("Token probe")}`);
@@ -671,7 +897,7 @@ test("[E-ONB-8] Organization staff read an incomplete Group's metadata without o
       page,
       [
         ["Create new", "#new-profile"],
-        ["Select existing", "#existing-profile"],
+        ["Choose existing", "#existing-profile"],
       ],
       "manager onboarding",
     );
@@ -692,32 +918,212 @@ test("[E-ONB-8] Organization staff read an incomplete Group's metadata without o
   }
 });
 
-// --- member-page landmarks and navigation (S-LANDMARKS and S-NAV of the tenant shell with Workspace areas) ------------
+// --- OS005 E-ONB-9: a completed Workspace's manager replaces its Business Profile ----------------------------------------
 
-const MEMBER_PAGES: readonly { path: string; area: "groups" | "business-profiles" | null }[] = [
-  { path: "/groups", area: "groups" },
-  { path: "/groups/new", area: "groups" },
-  { path: `/groups/${RESEARCH}`, area: "groups" },
-  { path: "/business-profiles", area: "business-profiles" },
-  { path: `/business-profiles/${RESEARCH_LABS}`, area: "business-profiles" },
-  { path: "/account", area: null },
+test("[E-ONB-9] a completed Workspace's manager replaces its Business Profile with an existing and a new profile; a stale submit and forged or member posts change nothing", async ({ page, context, browser }, testInfo) => {
+  const sfx = suffix(testInfo);
+  // Spec-created data only (the seeded research and design associations are never touched): bob, a Group owner and an
+  // ordinary Organization member, creates Workspace W onboarded with a new profile P1, a keeper Workspace K onboarded
+  // with that same P1 through the existing select flow, and a source Workspace onboarded with a new P2. bob may select a
+  // profile only through a Workspace he manages that uses it, so K keeps P1 selectable after W leaves it, and the source
+  // keeps P2 selectable after W leaves it. Each setup step asserts its answer before the next one starts.
+  const p1Name = `Swap One ${sfx}`;
+  const p2Name = `Swap Two ${sfx}`;
+  const p3Name = `Swap Three ${sfx}`;
+  await signIn(page, BOB);
+  // The complete Workspace Home's attached profile: its name, and the id its Edit link names.
+  const attachedId = async (groupId: string, name: string): Promise<string> => {
+    await page.goto(`/groups/${groupId}`);
+    await homeShowsComplete(page, name);
+    const href = (await page.getByTestId("group-profile").getByRole("link", { name: "Edit Business Profile" }).getAttribute("href")) ?? "";
+    expect(href, name).toMatch(/^\/business-profiles\/[0-9a-f-]{36}$/);
+    const pid = href.split("/")[2];
+    expect(pid, name).toMatch(UUID);
+    return pid;
+  };
+  await startGroup(page, `Swap ${sfx}`);
+  const w = await createGroup(page);
+  await completeWithNewProfile(page, w, p1Name);
+  const p1 = await attachedId(w, p1Name);
+  // K: first use selects the existing P1 (offered because W, which bob manages, uses it).
+  await startGroup(page, `Swap keeper ${sfx}`);
+  const keeper = await createGroup(page);
+  await page.goto(`/groups/${keeper}/onboarding`);
+  const keeperPick = page.getByTestId("profile-existing-form");
+  await expect(keeperPick).toHaveAttribute("action", `/groups/${keeper}/onboarding/complete`);
+  await expect(keeperPick.getByRole("radio", { name: p1Name })).toHaveCount(1);
+  await keeperPick.getByRole("radio", { name: p1Name }).check();
+  await keeperPick.getByRole("button", { name: "Attach selected" }).click();
+  await page.waitForURL((u) => u.pathname === `/groups/${keeper}` && u.searchParams.get("status") === "completed");
+  expect(await attachedId(keeper, p1Name)).toBe(p1);
+  await startGroup(page, `Swap source ${sfx}`);
+  const source = await createGroup(page);
+  await completeWithNewProfile(page, source, p2Name);
+  const p2 = await attachedId(source, p2Name);
+  expect(p2).not.toBe(p1);
+
+  const picker = `/groups/${w}/onboarding`;
+  const replaceUrl = `${picker}/replace`;
+  const replaceForm = (p: Page) => p.getByTestId("profile-existing-form");
+  const radio = (p: Page, name: string) => replaceForm(p).getByRole("radio", { name });
+  const attachButton = (p: Page) => replaceForm(p).getByTestId("profile-existing-actions").getByRole("button", { name: "Attach profile" });
+  // The picker as drawn: NAME's radio checked and PID the expected association of both forms.
+  const showsAttached = async (p: Page, pid: string, name: string, label: string) => {
+    await expect(radio(p, name), label).toBeChecked();
+    await expect(replaceForm(p).locator('input[name="expected_business_profile_id"]'), label).toHaveValue(pid);
+    await expect(newProfileForm(p).locator('input[name="expected_business_profile_id"]'), label).toHaveValue(pid);
+  };
+  // A fresh re-read of W's association: its picker and its Group page.
+  const associationIs = async (pid: string, name: string, label: string) => {
+    await page.goto(picker);
+    await showsAttached(page, pid, name, label);
+    await page.goto(`/groups/${w}`);
+    await expect(page.getByTestId("group-profile").getByRole("heading", { level: 2 }), label).toHaveText(name);
+  };
+  const landed = (p: Page, key: "status" | "error", value: string) => p.waitForURL((u) => u.pathname === picker && u.searchParams.get(key) === value);
+  const REPLACED = "The Business Profile was saved for this Workspace.";
+
+  // (1) The completed manager picker: P1 checked and expected, P2 offered, no Read-only radio, Cancel to the Workspace.
+  await page.goto(picker);
+  await expect(replaceForm(page)).toHaveAttribute("action", replaceUrl);
+  await expect(newProfileForm(page)).toHaveAttribute("action", replaceUrl);
+  await showsAttached(page, p1, p1Name, "P1 attached");
+  await expect(radio(page, p2Name)).toHaveCount(1);
+  await expect(radio(page, p2Name)).not.toBeChecked();
+  await expect(replaceForm(page).getByTestId("profile-row-read-only").getByRole("radio")).toHaveCount(0);
+  await expect(replaceForm(page).getByTestId("profile-existing-actions").getByRole("link", { name: "Cancel" })).toHaveAttribute("href", `/groups/${w}`);
+  await expect(page.getByTestId("onboarding-replace-status")).toHaveCount(0);
+  await expect(page.getByTestId("onboarding-replace-stale")).toHaveCount(0);
+  await audit(page, "completed manager picker");
+
+  // (2) Replace with the existing P2.
+  await radio(page, p2Name).check();
+  await attachButton(page).click();
+  await landed(page, "status", "replaced");
+  await expect(page.getByTestId("onboarding-replace-status")).toContainText(REPLACED);
+  await associationIs(p2, p2Name, "replaced with P2");
+  // Prerequisite of (4) and (6): P1, no longer W's, stays selectable for W through K.
+  await page.goto(picker);
+  await expect(radio(page, p1Name), "P1 selectable through K").toHaveCount(1);
+  await expect(radio(page, p1Name)).not.toBeChecked();
+
+  // (3) The same choice again is core's no-op.
+  await page.goto(picker);
+  await attachButton(page).click();
+  await landed(page, "status", "unchanged");
+  await expect(page.getByTestId("onboarding-replace-status")).toContainText("This Workspace already uses that Business Profile; nothing changed.");
+  await showsAttached(page, p2, p2Name, "unchanged");
+
+  // (4) A stale picker: a second page of the session reads P2, the first page replaces it with P1, then the second page
+  // submits its P2 choice: nothing is saved and the fresh selection (P1) is drawn.
+  const second = await context.newPage();
+  await second.goto(picker);
+  await showsAttached(second, p2, p2Name, "second page");
+  await page.goto(picker);
+  await radio(page, p1Name).check();
+  await attachButton(page).click();
+  await landed(page, "status", "replaced");
+  await attachButton(second).click();
+  await landed(second, "error", "association_changed");
+  await expect(second.getByTestId("onboarding-replace-stale")).toContainText("This Workspace's Business Profile changed since the page was opened, so nothing was saved.");
+  await expect(second.getByTestId("onboarding-replace-status")).toHaveCount(0);
+  await showsAttached(second, p1, p1Name, "stale submit");
+  await second.close();
+  await associationIs(p1, p1Name, "after the stale submit");
+
+  // (5) Create new: a new profile P3 replaces P1.
+  await page.goto(picker);
+  const create = newProfileForm(page);
+  await create.getByRole("textbox", { name: "Display name" }).fill(p3Name);
+  await create.getByRole("textbox", { name: "Industry" }).fill("Manufacturing");
+  await create.getByRole("textbox", { name: "Website" }).fill("https://example.com");
+  await create.getByTestId("profile-new-actions").getByRole("button", { name: "Create and attach" }).click();
+  await landed(page, "status", "replaced");
+  await expect(page.getByTestId("onboarding-replace-status")).toContainText(REPLACED);
+  await expect(radio(page, p3Name)).toBeChecked();
+  const p3 = await replaceForm(page).locator('input[name="expected_business_profile_id"]').inputValue();
+  expect(p3).toMatch(UUID);
+  expect([p1, p2]).not.toContain(p3);
+  await associationIs(p3, p3Name, "created and attached");
+
+  // (6) Refusals change nothing. bob's post without a CSRF token is refused before core.
+  await page.goto(picker);
+  const csrf = await csrfOf(page);
+  const noToken = await fromPage(context, ORIGIN_A, replaceUrl, new URLSearchParams({ mode: "existing", expected_business_profile_id: p3, business_profile_id: p1 }).toString());
+  expect(noToken.status).toBe(400);
+  expect(noToken.text).toContain("Nothing was changed");
+  // A well-formed expected id that is not W's association (P2, still bob's through the source Workspace), choosing the
+  // genuinely eligible P1 (through K): core's stale-association conflict, followed to the picker's stale notice, saves
+  // nothing.
+  await page.goto(picker);
+  await expect(radio(page, p1Name), "P1 still eligible").toHaveCount(1);
+  await expect(radio(page, p2Name), "P2 still eligible").toHaveCount(1);
+  const wrongExpected = await fromPage(context, ORIGIN_A, replaceUrl, new URLSearchParams({ csrf_token: csrf, mode: "existing", expected_business_profile_id: p2, business_profile_id: p1 }).toString(), "follow");
+  expect(wrongExpected.redirected).toBe(true);
+  expect(wrongExpected.status).toBe(200);
+  const stale = new URL(wrongExpected.url);
+  expect(stale.pathname).toBe(picker);
+  expect(stale.searchParams.get("error")).toBe("association_changed");
+  // (The server-rendered HTML escapes the apostrophe, so the notice is matched from "Business Profile" on.)
+  expect(wrongExpected.text).toContain("onboarding-replace-stale");
+  expect(wrongExpected.text).toContain("Business Profile changed since the page was opened, so nothing was saved.");
+  await associationIs(p3, p3Name, "after the forged posts");
+  // alice (a plain member of A without any binding in W; the E-ONB-4 pattern) posts a well-formed body with her own CSRF
+  // token: the fixed refusal page, nothing changed and nothing of W shown.
+  const member = await open(browser, testInfo);
+  await signIn(member.page, ALICE);
+  await member.page.goto(`/groups/new?name=${encodeURIComponent("Token probe")}`);
+  const memberCsrf = await csrfOf(member.page);
+  const memberPost = await fromPage(member.context, ORIGIN_A, replaceUrl, new URLSearchParams({ csrf_token: memberCsrf, mode: "existing", expected_business_profile_id: p3, business_profile_id: p1 }).toString());
+  expect([403, 404]).toContain(memberPost.status);
+  expect(memberPost.text).toContain("Nothing was changed");
+  expect(memberPost.text).not.toContain(p3Name);
+  await associationIs(p3, p3Name, "after the member post");
+
+  // (7) The replace route accepts POST only.
+  const get = await fromPage(context, ORIGIN_A, replaceUrl);
+  expect(get.status).toBe(405);
+});
+
+// --- member-page landmarks and navigation (S-LANDMARKS and S-NAV of the Workspace shell's rail) -----------------------
+// OS005: the Workspace shell's rail is the Workspace areas navigation. A selected Workspace has exactly one destination,
+// Home (/groups/{id}), current only on the Group page itself; a page without a selected Workspace has none. /account is
+// the legacy frame, which draws no areas navigation (components/layout/app-shell.tsx).
+
+const MEMBER_PAGES: readonly { path: string; rail: boolean; home: boolean }[] = [
+  { path: "/groups", rail: true, home: false },
+  { path: "/groups/new", rail: true, home: false },
+  { path: `/groups/${RESEARCH}`, rail: true, home: true },
+  { path: "/business-profiles", rail: true, home: false },
+  { path: `/business-profiles/${RESEARCH_LABS}`, rail: true, home: false },
+  { path: "/account", rail: false, home: false },
 ];
 
 test("[S-LANDMARKS] member tenant pages: one banner, Primary and Workspace areas navigation, main and contentinfo; heading order", async ({ page }) => {
   await page.goto("/groups");
   await expect(page.getByRole("navigation", { name: "Workspace areas" })).toHaveCount(0);
   await signIn(page, BOB);
-  for (const { path, area } of MEMBER_PAGES) {
+  for (const { path, rail, home } of MEMBER_PAGES) {
     await page.goto(path);
     await expect(page.getByRole("banner"), path).toHaveCount(1);
     await expect(page.getByRole("navigation", { name: "Primary" }), path).toHaveCount(1);
-    await expect(page.getByRole("navigation", { name: "Workspace areas" }), path).toHaveCount(1);
+    await expect(page.getByRole("navigation", { name: "Workspace areas" }), path).toHaveCount(rail ? 1 : 0);
     await expect(page.getByRole("main"), path).toHaveCount(1);
     await expect(page.getByRole("contentinfo"), path).toHaveCount(1);
-    const areas = page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link");
-    await expect(areas, path).toHaveText(["Groups", "Business Profiles", "Members"]); // G019: Members is the third area
-    const current = await areas.evaluateAll((as) => as.filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.getAttribute("href")));
-    expect(current, path).toEqual(area === null ? [] : [`/${area}`]);
+    if (rail) {
+      const areas = page.getByRole("navigation", { name: "Workspace areas" });
+      const destinations = areas.locator("a[data-destination]");
+      const keys = await destinations.evaluateAll((as) => as.map((a) => a.getAttribute("data-destination")));
+      expect(keys.length <= 1 && keys.every((k) => k === "home"), `${path}: at most the one Home destination (${keys.join(",")})`).toBe(true);
+      const current = await areas.getByRole("link").evaluateAll((as) => as.filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.getAttribute("href")));
+      expect(current, path).toEqual(home ? [`/groups/${RESEARCH}`] : []);
+      if (home) {
+        await expect(areas.getByTestId("workspace-name"), path).toHaveText("Research");
+        await expect(destinations, path).toHaveCount(1);
+        await expect(destinations, path).toHaveText("Home");
+        await expect(destinations, path).toHaveAttribute("href", `/groups/${RESEARCH}`);
+      }
+    }
     const levels = await page.locator("h1, h2, h3, h4, h5, h6").evaluateAll((hs) => hs.map((h) => Number(h.tagName[1])));
     expect(levels.filter((l) => l === 1), path).toHaveLength(1);
     expect(levels[0], path).toBe(1);
@@ -729,7 +1135,7 @@ test("[S-LANDMARKS] member tenant pages: one banner, Primary and Workspace areas
 
 test("[S-NAV] member tenant pages: Primary links reach their sections and Workspace areas links their pages, by keyboard", async ({ page }) => {
   await signIn(page, BOB);
-  for (const { path } of MEMBER_PAGES.filter((p) => p.area !== null)) {
+  for (const { path } of MEMBER_PAGES.filter((p) => p.rail)) {
     await page.goto(path);
     const links = page.getByRole("navigation", { name: "Primary" }).getByRole("link");
     const count = await links.count();
@@ -743,13 +1149,23 @@ test("[S-NAV] member tenant pages: Primary links reach their sections and Worksp
       await expect(page.locator(`${href} h1, ${href} h2`).first(), `${path} ${href}`).toBeInViewport();
     }
   }
-  for (const [label, target] of [
-    ["Business Profiles", "/business-profiles"],
-    ["Groups", "/groups"],
-  ] as const) {
-    await page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link", { name: label }).focus();
-    await page.keyboard.press("Enter");
-    await page.waitForURL((u) => u.pathname === target);
-    await expect(page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link", { name: label })).toHaveAttribute("aria-current", "page");
-  }
+  // OS005: the rail's one destination, Home, by keyboard from the Group's Members page (Home shown, not current), then
+  // current on the Group page.
+  await page.goto(`/groups/${RESEARCH}/members`);
+  const home = () => page.getByRole("navigation", { name: "Workspace areas" }).locator('a[data-destination="home"]');
+  await expect(home()).toHaveCount(1);
+  await expect(home()).not.toHaveAttribute("aria-current", "page");
+  await home().focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL((u) => u.pathname === `/groups/${RESEARCH}`);
+  await expect(home()).toHaveAttribute("aria-current", "page");
+  // The Workspaces and Business Profiles lists by keyboard through the pages' own links: the Group page's All Workspaces,
+  // the Business Profile's All Business Profiles (the rail has no list destinations).
+  await page.getByRole("main").getByRole("link", { name: "All Workspaces", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL((u) => u.pathname === "/groups");
+  await page.goto(`/business-profiles/${RESEARCH_LABS}`);
+  await page.getByTestId("business-profiles-back-link").focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL((u) => u.pathname === "/business-profiles");
 });

@@ -1,12 +1,15 @@
+import { ChevronLeft } from "lucide-react";
+import Link from "next/link";
+
 import { StatusMessage } from "@/components/account/status-message";
+import { ButtonLink } from "@/components/controls/button-link";
 import { PendingSubmit } from "@/components/controls/pending-submit";
 import { AddressCheck } from "@/components/onboarding/address-check";
 import { FormField } from "@/components/onboarding/form-field";
 import { onboardingRequest, param, type SearchParams } from "@/components/onboarding/onboarding-frame";
 import { Button } from "@/components/ui/button";
 import { FieldDescription } from "@/components/ui/field";
-import { Section } from "@/components/vestive/layout";
-import { Heading, Kicker, Text, TextLink } from "@/components/vestive/typography";
+import { TextLink } from "@/components/vestive/typography";
 import { runtimeConfig } from "@/lib/config";
 import {
   ADDRESS_ADVISORY,
@@ -32,8 +35,27 @@ export const dynamic = "force-dynamic";
 const INVALID_NAME = fieldError("invalid_name")?.message;
 const ADVISORY_ID = "slug-advisory";
 
+// Presentation only. The 30px title, the 13px muted step line, one hairline card holding the fields, then the 40px
+// primary pill and the outline pill link 18px below it (inside the same form).
+const TITLE = "m-0 font-sans text-[1.875rem] font-semibold leading-tight tracking-[-0.5px] [overflow-wrap:anywhere]";
+const NOTE = "m-0 text-[0.8125rem] leading-normal text-muted-foreground [overflow-wrap:anywhere]";
+const CARD = "grid min-w-0 gap-4 rounded-2xl border border-foreground/10 bg-card p-5 sm:p-7";
+const PILL = "h-10 rounded-full px-[18px] text-sm font-medium";
+const ACTIONS = "flex flex-wrap items-center gap-3";
+const BACK_LINK =
+  "inline-flex items-center gap-1.5 self-start rounded-sm text-sm text-foreground/85 no-underline hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid";
+
 export default async function NewGroup({ searchParams }: { searchParams: SearchParams }) {
-  const r = await onboardingRequest({ config: runtimeConfig(), area: "groups", kicker: "New Group", nav: [{ href: "#new-group", label: "New Group" }] });
+  // The entry/setup chrome; signed out, the "Sign in first" notice also offers the mode-aware /join entry (open and
+  // request_access only); invite_only and an unreadable mode keep the unchanged notice (onboarding-frame joinEntry).
+  const r = await onboardingRequest({
+    config: runtimeConfig(),
+    area: "groups",
+    kicker: "New Group",
+    nav: [{ href: "#new-group", label: "New Group" }],
+    entryChrome: true,
+    joinEntry: true,
+  });
   if (!r.ready) return r.page;
   const params = await searchParams;
   // A create refused by core for a field returns here with its closed code (never the submitted value).
@@ -69,53 +91,76 @@ export default async function NewGroup({ searchParams }: { searchParams: SearchP
       : undefined;
 
   return r.frame(
-    <Section id="new-group" aria-labelledby="new-group-title">
-      <Kicker>New Group</Kicker>
-      <Heading level={1} id="new-group-title" className="mt-6">
-        {step2 === undefined ? "Name your Group" : "Choose its address"}
-      </Heading>
-      <Text className="mt-10">
-        {step2 === undefined
-          ? "Step 1 of 2. You will own the new Group. Next, you choose its address, then attach a Business Profile."
-          : "Step 2 of 2. The address is suggested from the name; you can change it. It is unique in this workspace."}
-      </Text>
-      <StatusMessage message={summary} className="mt-10" />
+    <section
+      id="new-group"
+      aria-labelledby="new-group-title"
+      className="mx-auto flex w-full min-w-0 max-w-[792px] flex-col gap-[18px] px-4 pt-4 pb-7 lg:px-14 lg:pt-9 lg:pb-14"
+    >
+      {/* The back link to the Group list (an ordinary link to an existing page). */}
+      <Link href="/groups" data-testid="new-group-back-link" className={BACK_LINK}>
+        <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
+        Groups
+      </Link>
+      <header className="min-w-0" data-testid="new-group-title-block">
+        <h1 id="new-group-title" className={TITLE}>
+          {step2 === undefined ? "Name your Group" : "Choose its address"}
+        </h1>
+        <p className={`mt-1.5 ${NOTE}`}>
+          {step2 === undefined
+            ? "Step 1 of 2. You will own the new Group. Next, you choose its address, then attach a Business Profile."
+            : "Step 2 of 2. The address is suggested from the name; you can change it. It is unique in this workspace."}
+        </p>
+      </header>
+      <StatusMessage message={summary} />
+      {/* The existing two-step forms, unchanged, inside the card composition: the card holds only the fields; the action
+          pills sit below it, inside the same form. */}
       {step2 === undefined ? (
-        <form method="get" action="/groups/new" className="mt-12 grid max-w-[40rem] gap-8" data-testid="group-name-form">
-          <FormField name="name" label={FIELD_LABELS.name} required error={nameError} />
-          <div>
-            <Button type="submit">Continue</Button>
+        <form method="get" action="/groups/new" className="flex min-w-0 max-w-[40rem] flex-col gap-[18px]" data-testid="group-name-form">
+          <div data-testid="group-create-card" className={CARD}>
+            <FormField name="name" label={FIELD_LABELS.name} required error={nameError} />
+          </div>
+          <div className={ACTIONS}>
+            <Button type="submit" className={PILL}>
+              Continue
+            </Button>
+            <ButtonLink href="/groups" variant="outline" className={PILL}>
+              Cancel
+            </ButtonLink>
           </div>
         </form>
       ) : (
-        <form method="post" action="/groups/create" className="mt-12 grid max-w-[40rem] gap-8" data-testid="group-create-form">
+        <form method="post" action="/groups/create" className="flex min-w-0 max-w-[40rem] flex-col gap-[18px]" data-testid="group-create-form">
           <input type="hidden" name="csrf_token" value={r.csrfToken} />
-          <FormField name="name" label={FIELD_LABELS.name} required defaultValue={step2.name} />
-          <AddressCheck copy={ADDRESS_ADVISORY} maxSlug={MAX_SLUG} advisoryId={ADVISORY_ID}>
-            <FormField
-              name="slug"
-              label={FIELD_LABELS.slug}
-              required
-              hint="Lowercase letters, digits and hyphens, up to 63 characters."
-              error={slugError}
-              defaultValue={takenSlug ?? step2.slug}
-              spellCheck={false}
-              describedBy={ADVISORY_ID}
-            >
-              {holder === undefined ? null : (
-                <FieldDescription data-testid="address-holder" className="[overflow-wrap:anywhere]">
-                  {CREATE_CONFLICT.holder} {holder.name}. <TextLink href={`/groups/${holder.id}`}>Open {holder.name}</TextLink>{" "}
-                  {CREATE_CONFLICT.interrupted}
-                </FieldDescription>
-              )}
-            </FormField>
-          </AddressCheck>
-          <div className="flex flex-wrap items-center gap-8">
-            <PendingSubmit label="Create Group" pendingLabel="Creating the Group…" />
-            <TextLink href="/groups/new">Change the name</TextLink>
+          <div data-testid="group-create-card" className={CARD}>
+            <FormField name="name" label={FIELD_LABELS.name} required defaultValue={step2.name} />
+            <AddressCheck copy={ADDRESS_ADVISORY} maxSlug={MAX_SLUG} advisoryId={ADVISORY_ID}>
+              <FormField
+                name="slug"
+                label={FIELD_LABELS.slug}
+                required
+                hint="Lowercase letters, digits and hyphens, up to 63 characters."
+                error={slugError}
+                defaultValue={takenSlug ?? step2.slug}
+                spellCheck={false}
+                describedBy={ADVISORY_ID}
+              >
+                {holder === undefined ? null : (
+                  <FieldDescription data-testid="address-holder" className="[overflow-wrap:anywhere]">
+                    {CREATE_CONFLICT.holder} {holder.name}. <TextLink href={`/groups/${holder.id}`}>Open {holder.name}</TextLink>{" "}
+                    {CREATE_CONFLICT.interrupted}
+                  </FieldDescription>
+                )}
+              </FormField>
+            </AddressCheck>
+          </div>
+          <div className={ACTIONS}>
+            <PendingSubmit label="Create Group" pendingLabel="Creating the Group…" className={PILL} />
+            <ButtonLink href="/groups/new" variant="outline" className={PILL}>
+              Change the name
+            </ButtonLink>
           </div>
         </form>
       )}
-    </Section>,
+    </section>,
   );
 }

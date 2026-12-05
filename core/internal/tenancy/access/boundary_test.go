@@ -116,7 +116,8 @@ var (
 		"Service.ObjectMetadata", "Service.PromoteToOwner", "Service.PublicBranding", "Service.PublicBrandingLogo", "Service.PublicEnrollment",
 		"Service.PutObject", "Service.ReadAuditEvents", "Service.RecordDomainCheck", "Service.RecordResourceMismatch",
 		"Service.RecordWithdrawal", "Service.RemoveAccountAvatar", "Service.RemoveBrandingLogo", "Service.RemoveDomain", "Service.RemoveMember",
-		"Service.RenameGroup", "Service.RenameMCPConnection", "Service.RequestEnrollment", "Service.ResetBranding", "Service.Resolve", "Service.RetireUser", "Service.RetirementEligibility",
+		"Service.RenameGroup", "Service.RenameMCPConnection",
+		"Service.ReplaceGroupBusinessProfileWithNewProfile", "Service.ReplaceGroupBusinessProfileWithProfile", "Service.RequestEnrollment", "Service.ResetBranding", "Service.Resolve", "Service.RetireUser", "Service.RetirementEligibility",
 		"Service.RetryWithdrawal", "Service.RevokeEnrollmentApproval", "Service.RevokeInvitation", "Service.RotateChallenge", "Service.SelectConnectionGroup",
 		"Service.SelfMembership", "Service.SetAccountAvatar", "Service.SetBrandingLogo",
 		"Service.SetFriendlyAddress", // OS008: the owner/admin address shortcut toggle
@@ -778,9 +779,39 @@ func TestRLSBoundary(t *testing.T) {
 					strings.Count(code, "DROP FUNCTION app.rls_invitation_intent(uuid, uuid);") == 1 &&
 					strings.Count(code, "DROP FUNCTION app.rls_group_roster(uuid, uuid, integer);") == 1 &&
 					!regexp.MustCompile(`(?i)\bALTER\s+FUNCTION\b|\bOWNER\s+TO\b`).MatchString(code)
+				// OS005: 00028 replaces the existing 00021 eight-argument provisioning body in place, once in its Up (open
+				// client enrollment) and once in its Down (the 00021 body), each through CREATE OR REPLACE by its owner with
+				// the full unchanged signature and definer header, so an overload does not match. It creates and drops no
+				// function, changes no owner and grants no EXECUTE. Each direction holds exactly the temporary schema CREATE
+				// grant and its revoke; Up adds the provision writer's INSERT on enrollment_mode and Down revokes it. Up's
+				// third and Down's second GRANT word are the postcondition and precondition messages.
+				os005Enrollment := false
+				if up, down, split := strings.Cut(string(b), "-- +goose Down"); split && e.Name() == "00028_new_organization_open_enrollment.sql" {
+					strip := regexp.MustCompile(`--[^\n]*`)
+					up, down = strip.ReplaceAllString(up, " "), strip.ReplaceAllString(down, " ")
+					header := "CREATE OR REPLACE FUNCTION app.signup_provision_organization(p_hash bytea, p_name text, p_slug text, p_label text, p_intent bytea,\n" +
+						"                                                  p_ref bytea, p_target text, p_now timestamptz)\n" +
+						"  RETURNS TABLE (outcome text, organization_id uuid, slug text, generation integer, target_origin text)\n" +
+						"  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$\n"
+					once := func(part, stmt string) bool { return strings.Count(part, "EXECUTE format('"+stmt+"', pw);") == 1 }
+					words := func(part, word string) int {
+						return len(regexp.MustCompile(`(?i)\b`+word+`\b`).FindAllString(part, -1))
+					}
+					same := func(part string) bool {
+						return strings.Count(part, header) == 1 && strings.Count(part, "CREATE OR REPLACE FUNCTION") == 1 &&
+							once(part, "GRANT CREATE ON SCHEMA app TO %I") && once(part, "REVOKE CREATE ON SCHEMA app FROM %I")
+					}
+					os005Enrollment = strings.Count(code, "SECURITY DEFINER") == 2 && same(up) && same(down) &&
+						once(up, "GRANT INSERT (enrollment_mode) ON app.organizations TO %I") &&
+						words(up, "GRANT") == 3 && words(up, "REVOKE") == 1 &&
+						once(down, "REVOKE INSERT (enrollment_mode) ON app.organizations FROM %I") &&
+						words(down, "GRANT") == 2 && words(down, "REVOKE") == 2 &&
+						!regexp.MustCompile(`(?i)\bCREATE\s+FUNCTION\b|\bDROP\s+FUNCTION\b|\bALTER\s+FUNCTION\b|\bOWNER\s+TO\b`).MatchString(code) &&
+						!regexp.MustCompile(`(?is)\bGRANT\s+EXECUTE\b`).MatchString(code)
+				}
 				if e.Name() != "00006_row_level_security.sql" && !replacedE1 && !g016Readers && !g016Binding && !g017Branding && !g018Eligible &&
 					!g019Membership && !g058Enrollment && !g060Authority && !g062Signup && !g057Platform && !g071DefaultTenant && !g074Profiles &&
-					!g075GroupProfiles && !os008Friendly && !os009Privacy && !os009Address {
+					!g075GroupProfiles && !os008Friendly && !os009Privacy && !os009Address && !os005Enrollment {
 					t.Errorf("%s declares a SECURITY DEFINER function", e.Name())
 				}
 				found = true

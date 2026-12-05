@@ -396,3 +396,261 @@ describe("refusals, bounds and transport", () => {
     assert.equal(onb.outcomeUnknown("conflict"), false);
   });
 });
+
+// OS005 (Plan r4 §4.5; lane L5): the Business Profile pages' Workspace picker return. The carrier is identity only: it
+// passes a syntax stage without any core call, then counts only when core answers this viewer's read of that Group.
+describe("picker return carrier", () => {
+  const W = ID(1);
+  const PLAIN = `/groups/${W}/onboarding`;
+  const SETTINGS = `/groups/${W}/onboarding?workspace=${W}`;
+  const NIL = "00000000-0000-0000-0000-000000000000";
+
+  it("keeps a single valid Workspace hint with via=picker and returns to the plain or the Settings picker", () => {
+    assert.deepEqual(onb.pickerHint({ workspace: W, via: "picker" }), {
+      groupId: W,
+      nav: { workspace: W, pane: "organization-workspaces", via: "picker" },
+      back: PLAIN,
+    });
+    assert.deepEqual(onb.pickerHint({ workspace: W, via: "picker", pane: "workspace" }), {
+      groupId: W,
+      nav: { workspace: W, pane: "workspace", via: "picker" },
+      back: SETTINGS,
+    });
+    assert.equal(onb.pickerHint(new URLSearchParams(`workspace=${W}&via=picker&pane=workspace`))?.back, SETTINGS);
+    // A pane the profile page does not admit is its default: the plain picker.
+    assert.equal(onb.pickerHint({ workspace: W, via: "picker", pane: "organization-general" })?.back, PLAIN);
+    assert.equal(onb.pickerHint({ workspace: W, via: "picker", pane: ["workspace", "workspace"] })?.back, PLAIN);
+    assert.equal(calls.length, 0);
+  });
+
+  it("drops a missing, malformed, repeated, nil or uppercase hint and any via other than one picker", () => {
+    const dropped = [
+      {},
+      { via: "picker" },
+      { workspace: W },
+      { workspace: W, via: "settings" },
+      { workspace: W, via: ["picker", "picker"] },
+      { workspace: W, via: "" },
+      { workspace: [W, W], via: "picker" },
+      { workspace: [W, ID(2)], via: "picker" },
+      { workspace: "x", via: "picker" },
+      { workspace: ` ${W}`, via: "picker" },
+      { workspace: UPPER, via: "picker" },
+      { workspace: NIL, via: "picker" },
+      { workspace: `${W}/../x`, via: "picker" },
+      Object.create({ workspace: W, via: "picker" }),
+    ];
+    for (const search of dropped) assert.equal(onb.pickerHint(search), undefined, JSON.stringify(search));
+    for (const raw of [`workspace=${W}&workspace=${W}&via=picker`, `workspace=${W}&via=picker&via=picker`, `workspace=${W}&via=Picker`]) {
+      assert.equal(onb.pickerHint(new URLSearchParams(raw)), undefined, raw);
+    }
+    assert.equal(calls.length, 0);
+  });
+
+  it("admits a hint without via only for the direct entry, and never a present via other than picker", () => {
+    assert.equal(onb.pickerHint({ workspace: W }, true)?.back, PLAIN);
+    assert.equal(onb.pickerHint({ workspace: W, pane: "workspace" }, true)?.back, SETTINGS);
+    assert.equal(onb.pickerHint({ workspace: W, via: "picker" }, true)?.back, PLAIN);
+    for (const via of ["settings", "", ["picker", "picker"]]) assert.equal(onb.pickerHint({ workspace: W, via }, true), undefined, JSON.stringify(via));
+    for (const workspace of [undefined, [W, W], UPPER, NIL, "x"]) {
+      assert.equal(onb.pickerHint(workspace === undefined ? {} : { workspace }, true), undefined, JSON.stringify(workspace));
+    }
+  });
+
+  it("keeps the hint only when core answers this viewer's read of exactly that Group", async () => {
+    assert.equal(await onb.confirmPickerReturn(CTX, SECRET, ORIGIN, undefined), undefined);
+    assert.equal(calls.length, 0);
+    const hint = onb.pickerHint({ workspace: W, via: "picker" });
+    reply = () => Response.json({ group: G1 });
+    assert.deepEqual(await onb.confirmPickerReturn(CTX, SECRET, ORIGIN, hint), hint);
+    const c = only();
+    assert.equal(c.url, `${CORE}/internal/v1/groups/${W}?origin=${encodeURIComponent(ORIGIN)}`);
+    assert.equal(c.init.method, "GET");
+    assert.equal(c.init.body, undefined);
+    assert.deepEqual(headersOf(c.init), Object.fromEntries(Object.entries(READ_HEADERS).sort()));
+  });
+
+  it("drops the hint on every refusal or failure of that read: unreadable, other tenant, forbidden, unavailable, malformed", async () => {
+    const hint = onb.pickerHint({ workspace: W, via: "picker", pane: "workspace" });
+    const answers = [
+      () => Response.json({ error: "not_found" }, { status: 404 }),
+      () => Response.json({ error: "origin_rejected" }, { status: 403 }),
+      () => Response.json({ error: "forbidden" }, { status: 403 }),
+      () => Response.json({ error: "not_available" }, { status: 403 }),
+      () => Response.json({ error: "unauthenticated" }, { status: 401 }),
+      () => Response.json({ error: "onboarding_unavailable" }, { status: 503 }),
+      // Another Group's answer for this id, or a reshaped one, is malformed.
+      () => Response.json({ group: G2 }),
+      () => Response.json({ group: { ...G1, extra: true } }),
+      () => {
+        throw new TypeError("fetch failed");
+      },
+      () => {
+        throw new DOMException("deadline", "TimeoutError");
+      },
+    ];
+    for (const [i, answer] of answers.entries()) {
+      reply = answer;
+      assert.equal(await onb.confirmPickerReturn(CTX, SECRET, ORIGIN, hint), undefined, `answer ${i}`);
+    }
+    assert.equal(calls.length, answers.length);
+  });
+
+  it("appends a confirmed carrier to fixed profile locations and leaves them byte-identical without one", () => {
+    const update = `/business-profiles/${ID(9)}/update`;
+    assert.equal(onb.profileLocation(update, undefined), update);
+    assert.equal(onb.profileLocation(`/business-profiles/${ID(9)}#edit-profile`, undefined), `/business-profiles/${ID(9)}#edit-profile`);
+    const plain = onb.pickerHint({ workspace: W, via: "picker" });
+    const settings = onb.pickerHint({ workspace: W, via: "picker", pane: "workspace" });
+    assert.equal(onb.profileLocation(update, plain), `${update}?workspace=${W}&via=picker`);
+    assert.equal(onb.profileLocation(update, settings), `${update}?workspace=${W}&pane=workspace&via=picker`);
+    assert.equal(onb.profileLocation(`/business-profiles/${ID(9)}#edit-profile`, plain), `/business-profiles/${ID(9)}?workspace=${W}&via=picker#edit-profile`);
+    assert.throws(() => onb.profileLocation("//evil.example/x", plain), TypeError);
+  });
+
+  it("returns a confirmed save to that Workspace's picker with the closed status, keeping only its Settings carrier", () => {
+    assert.equal(onb.PICKER_SAVED, "profile_updated");
+    assert.equal(onb.pickerSavedLocation(onb.pickerHint({ workspace: W, via: "picker" })), `${PLAIN}?status=profile_updated`);
+    assert.equal(onb.pickerSavedLocation(onb.pickerHint({ workspace: W, via: "picker", pane: "workspace" })), `${PLAIN}?status=profile_updated&workspace=${W}`);
+  });
+});
+
+// OS005 (Plan r4 §4.5; lane L5): a completed picker's read rows. The attached profile is the Group read's association:
+// marked in place when listed, otherwise read by id and pinned once; the page's rows, order and cursor stay core's.
+// OS005 (Plan r5 §7.1, E1; lane L5c; source G119 Plan r2 §4.2, §4.4): the completed picker's replace call. One PUT with
+// the documented fields only; malformed ids refused locally; a success must agree with the choice (still complete, the
+// chosen association for an existing profile, a different one for a new profile), otherwise it is malformed.
+describe("replace client", () => {
+  const input = { display_name: "Acme", legal_name: null, description: null, industry: null, website: null };
+  const attached = (profileId, extra = {}) => () => Response.json({ group: { ...G2, business_profile_id: profileId, ...extra } });
+
+  it("sends one PUT with origin, csrf_token, mode, the expected association and exactly one of business_profile_id or profile", async () => {
+    for (const [choice, body] of [
+      [{ mode: "existing", businessProfileId: ID(8) }, { origin: ORIGIN, csrf_token: CSRF, mode: "existing", expected_business_profile_id: ID(9), business_profile_id: ID(8) }],
+      [{ mode: "new", profile: input }, { origin: ORIGIN, csrf_token: CSRF, mode: "new", expected_business_profile_id: ID(9), profile: input }],
+    ]) {
+      calls = [];
+      reply = attached(choice.mode === "existing" ? ID(8) : ID(7));
+      const r = await onb.replaceBusinessProfile(CTX, SECRET, M, ID(2), ID(9), choice);
+      assert.equal(r.ok, true, choice.mode);
+      const c = only();
+      assert.equal(c.url, `${CORE}/internal/v1/groups/${ID(2)}/business-profile`);
+      assert.equal(c.init.method, "PUT");
+      assert.deepEqual(JSON.parse(c.init.body), body);
+      assert.deepEqual(headersOf(c.init), Object.fromEntries(Object.entries(WRITE_HEADERS).sort()));
+      assert.equal(c.init.redirect, "error");
+      assert.equal(c.init.cache, "no-store");
+    }
+  });
+  it("refuses a malformed path id as not_found and a malformed expected or chosen id as invalid_request, without calling core", async () => {
+    const existing = { mode: "existing", businessProfileId: ID(8) };
+    for (const id of ["x", UPPER, ""]) {
+      assert.deepEqual(await onb.replaceBusinessProfile(CTX, SECRET, M, id, ID(9), existing), { ok: false, error: "not_found" }, id);
+    }
+    for (const [expected, choice] of [
+      ["x", existing],
+      [UPPER, existing],
+      ["", { mode: "new", profile: input }],
+      [ID(9), { mode: "existing", businessProfileId: "x" }],
+      [ID(9), { mode: "existing", businessProfileId: UPPER }],
+    ]) {
+      assert.deepEqual(await onb.replaceBusinessProfile(CTX, SECRET, M, ID(2), expected, choice), { ok: false, error: "invalid_request" }, `${expected} ${JSON.stringify(choice)}`);
+    }
+    assert.equal(calls.length, 0);
+  });
+  it("accepts a success that agrees with the choice: the chosen profile, core's no-op, or a new association", async () => {
+    reply = attached(ID(8));
+    let r = await onb.replaceBusinessProfile(CTX, SECRET, M, ID(2), ID(9), { mode: "existing", businessProfileId: ID(8) });
+    assert.equal(r.ok && r.value.businessProfileId, ID(8));
+    reply = attached(ID(9));
+    r = await onb.replaceBusinessProfile(CTX, SECRET, M, ID(2), ID(9), { mode: "existing", businessProfileId: ID(9) });
+    assert.equal(r.ok && r.value.businessProfileId, ID(9));
+    reply = attached(ID(7));
+    r = await onb.replaceBusinessProfile(CTX, SECRET, M, ID(2), ID(9), { mode: "new", profile: input });
+    assert.equal(r.ok && r.value.complete, true);
+  });
+  it("treats an inconsistent success answer as malformed", async () => {
+    for (const [answer, choice] of [
+      [attached(ID(7)), { mode: "existing", businessProfileId: ID(8) }],
+      [attached(ID(9)), { mode: "new", profile: input }],
+      [attached(null, { complete: false }), { mode: "existing", businessProfileId: ID(8) }],
+      [() => Response.json({ group: { ...G2, id: ID(3), business_profile_id: ID(8) } }), { mode: "existing", businessProfileId: ID(8) }],
+      [() => Response.json({ group: { ...G2, business_profile_id: ID(8) } }, { status: 201 }), { mode: "existing", businessProfileId: ID(8) }],
+      [() => Response.json({ group: { ...G2, business_profile_id: ID(8) }, extra: true }), { mode: "existing", businessProfileId: ID(8) }],
+    ]) {
+      reply = answer;
+      assert.deepEqual(await onb.replaceBusinessProfile(CTX, SECRET, M, ID(2), ID(9), choice), { ok: false, error: "malformed" }, JSON.stringify(choice));
+    }
+  });
+  it("reduces core's refusals to closed outcomes: stale or missing association, authority and field refusals", async () => {
+    for (const [body, status, expected] of [
+      [{ error: "conflict", field: "association_changed" }, 409, { ok: false, error: "conflict", field: "association_changed" }],
+      [{ error: "conflict", field: "association_missing" }, 409, { ok: false, error: "conflict", field: "association_missing" }],
+      [{ error: "forbidden" }, 403, { ok: false, error: "forbidden" }],
+      [{ error: "not_found" }, 404, { ok: false, error: "not_found" }],
+      [{ error: "invalid_request", field: "invalid_id" }, 400, { ok: false, error: "invalid_request", field: "invalid_id" }],
+      [{ error: "csrf_failed" }, 403, { ok: false, error: "csrf_failed" }],
+      [{ error: "forbidden", field: "association_changed" }, 403, { ok: false, error: "malformed" }],
+    ]) {
+      reply = () => Response.json(body, { status });
+      assert.deepEqual(await onb.replaceBusinessProfile(CTX, SECRET, M, ID(2), ID(9), { mode: "existing", businessProfileId: ID(8) }), expected, JSON.stringify(body));
+    }
+  });
+});
+
+describe("completed picker read rows", () => {
+  const row = (n, extra = {}) => ({ id: ID(n), displayName: `P${n}`, industry: n % 2 === 0 ? null : "Retail", canSelect: n % 3 === 0, canUpdate: n % 2 === 1, ...extra });
+  const PAGE = { profiles: [row(3), row(4), row(5)], next: ID(5) };
+  const view = (n) => ({ id: ID(n), displayName: `P${n}`, legalName: null, description: null, industry: "Energy", website: null });
+  const never = async () => assert.fail("no read expected");
+  const shape = (p, current) => ({ id: p.id, displayName: p.displayName, industry: p.industry, canUpdate: p.canUpdate, current });
+
+  it("marks a listed current profile in place, keeps core's order and cursor, and reads nothing", async () => {
+    const out = await onb.pickerReadRows(PAGE, ID(4), never);
+    assert.deepEqual(out, { rows: [shape(row(3), false), shape(row(4), true), shape(row(5), false)], next: ID(5), currentUnavailable: false });
+    // canSelect never leaks into a read row, and the input page is not altered.
+    assert.ok(out.rows.every((r) => !("canSelect" in r)));
+    assert.equal(PAGE.profiles.length, 3);
+  });
+
+  it("marks nothing without an association", async () => {
+    const out = await onb.pickerReadRows(PAGE, null, never);
+    assert.ok(out.rows.every((r) => r.current === false));
+    assert.equal(out.currentUnavailable, false);
+  });
+
+  it("reads an unlisted current profile by id and pins it once above the rows with core's can_update", async () => {
+    const reads = [];
+    for (const canUpdate of [true, false]) {
+      const out = await onb.pickerReadRows(PAGE, ID(9), async (id) => (reads.push(id), { ok: true, value: { profile: view(9), canUpdate } }));
+      assert.deepEqual(out.rows[0], { id: ID(9), displayName: "P9", industry: "Energy", canUpdate, current: true });
+      assert.deepEqual(out.rows.slice(1).map((r) => r.id), [ID(3), ID(4), ID(5)]);
+      assert.equal(out.rows.filter((r) => r.current).length, 1);
+      assert.equal(out.next, ID(5));
+      assert.equal(out.currentUnavailable, false);
+    }
+    assert.deepEqual(reads, [ID(9), ID(9)]);
+    // An empty page still shows the attached profile.
+    const empty = await onb.pickerReadRows({ profiles: [], next: null }, ID(9), async () => ({ ok: true, value: { profile: view(9), canUpdate: false } }));
+    assert.deepEqual(empty.rows.map((r) => r.id), [ID(9)]);
+  });
+
+  it("pins nothing and reports the notice when that read is refused, fails or answers another profile", async () => {
+    for (const answer of [
+      { ok: false, error: "not_found" },
+      { ok: false, error: "forbidden" },
+      { ok: false, error: "unreachable" },
+      { ok: false, error: "malformed" },
+      { ok: true, value: { profile: view(8), canUpdate: true } },
+    ]) {
+      const out = await onb.pickerReadRows(PAGE, ID(9), async () => answer);
+      assert.deepEqual(out.rows.map((r) => [r.id, r.current]), [[ID(3), false], [ID(4), false], [ID(5), false]], JSON.stringify(answer));
+      assert.equal(out.currentUnavailable, true, JSON.stringify(answer));
+    }
+    // A malformed association is never read.
+    for (const bad of ["x", UPPER, ""]) {
+      const out = await onb.pickerReadRows(PAGE, bad, never);
+      assert.equal(out.currentUnavailable, true, bad);
+    }
+  });
+});

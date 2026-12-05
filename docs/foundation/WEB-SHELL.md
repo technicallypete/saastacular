@@ -56,9 +56,10 @@ unchanged: `tailwindcss`, `tw-animate-css`, `shadcn/tailwind.css`, `styles/theme
 variant with the Light-preview boundary (functional, below), the five bundled `@font-face` rules (self-hosted copies of
 the kit's fonts) and the blueprint layer (hidden under `forced-colors: active`). The kit's colours, focus treatment,
 cursor and motion render unaltered (the kit exactly; its contrast shortfalls are accepted and listed below); earlier
-app-owned colour corrections, a base-layer pointer-cursor rule, a global reduced-motion rule and a forced-colours
-`:focus-visible` outline are withdrawn, and the kit's own reduced-motion rule (in the kit's own stylesheet under
-`web/src/styles/`) is the only one.
+app-owned colour corrections, a global reduced-motion rule and a forced-colours `:focus-visible` outline are withdrawn,
+and the kit's own reduced-motion rule (in the kit's own stylesheet under
+`web/src/styles/`) is the only one. OS005 (inherited owner direction, Beginify !258): one base-layer rule gives enabled
+buttons the pointer cursor; disabled, `aria-disabled` and pending (`aria-busy`) controls keep their non-pointer cursor.
 
 Cascade, lowest to highest:
 
@@ -131,7 +132,7 @@ threshold. The browser specs record the accepted pairs (marked `OWNER-WAIVED` in
   attaches the SHA-256 of the served next-themes script and the harness compares it with this line
   (`init_hash_documented`):
 
-  `appearance-init` SHA-256: `73d697069cbaaabbb9ef46957cf7746bf26fc284701843523252b616b017e879`
+  `appearance-init` SHA-256: `a28b294897f7f99ad764140446ed2704faf9d7497202f66f9b13e8ea45ee8bad`
 
   (it changes with the next-themes version, the S5 props or the production bundler's output, and must be updated here
   in the same change). The blocked-storage fallback's content is a fixed source literal, SHA-256
@@ -202,9 +203,12 @@ active:brightness-90`), which cannot follow a tenant's `primary-foreground`. It 
 is guaranteed: the root-host landing's Sign Up link (`components/signup/landing.tsx`, through `ButtonLink`, with the
 S15 inset focus outline `focus-visible:outline-offset-[-3px] focus-visible:outline-white`) and the test-only token
 fixture under its platform palette. The tenant-served sign-in submit is a kit `Button size="lg"`. B-WEB-COMPONENTS
-`UI_CTA_TENANT` (control A22) and Core's platform-only CTA assertion in `TestDefaultsPass` enforce it. **No placeholder
-text** in app pages and components (S22, `UI_PLACEHOLDER`, control A23): the kit placeholder is `muted-foreground` on
-the 50 % input fill, below 4.5:1, so fields carry visible descriptions instead.
+`UI_CTA_TENANT` (control A22) and Core's platform-only CTA assertion in `TestDefaultsPass` enforce it. **Field placeholders**
+(S22, `UI_PLACEHOLDER`, `UI_PLACEHOLDER_STYLE`, control A23): every form field carries a short cue of 3 to 60
+characters, never a sentinel such as `None`, `N/A` or `Select…`. The kit colours its placeholder `muted-foreground` on
+the 50 % input fill, below 4.5:1, so `app/globals.css` owns one unlayered `::placeholder` rule (`color: inherit;
+opacity: 1`) and a per-field `placeholder:` colour utility is rejected. The cue differs from entered text by its content,
+the visible label and its disappearing on typing, not by a dimmer colour.
 
 ### Dependencies and the cmdk Radix closure (S2, S3)
 
@@ -290,7 +294,7 @@ The palette is the kit's own `theme.css`, unaltered, with the saved-branding fan
 ## Fonts
 
 Application UI uses Geist and Geist Mono (the kit's app type); Oswald and Barlow Condensed are used for the brand
-moments (header identity, landing H1, `cta`, brand kicker and the footer identity line). All are unmodified upstream
+moments (header identity, landing H1, `cta` and brand kicker; since OS005 the footer line is the body sans at 12px). All are unmodified upstream
 files from the `google/fonts` repository, served same-origin from `web/public/fonts` (the standalone web image copies
 `public/`; the browser image's fixture build does the same):
 
@@ -366,7 +370,7 @@ architecture change.
 | `appearance` | S-APPEARANCE-DEFAULT, -LIVE, -OVERRIDE, -RETURN, -PERSIST, -INVALID, -NOSTORAGE, S-FIRSTPAINT, S-FIRSTPAINT-DELAYED, S-HTML-ATTRS |
 | `dev-hydration` | S-HYDRATION-DEV |
 | `identity-light`, `identity-dark` (only with `IDENTITY_E2E=1`, against the HTTPS identity environment; `IDENTITY.md` `identity:browser`) | The L2 identity scenarios (E-LOGIN … E-PRIVACY, A-1/A-3/A-7); no inherited project runs there, and no fixture server starts |
-| `onboarding-light`, `onboarding-dark` (likewise only with `IDENTITY_E2E=1`, on the same `IDENTITY.md` `identity:browser` line) | E-ONB-1..8 (`tests/browser/onboarding.spec.ts`; E-ONB-8 covers explicit Group authority) and the member-page S-LANDMARKS/S-NAV: banner, Primary and Workspace areas navigation, main and contentinfo; `aria-current` only on the page's own area and none on `/account`; Primary anchors and both area links by keyboard. The `shell-*` projects are fixture-only, so they keep S-LANDMARKS on the generic frame, which has no areas navigation |
+| `onboarding-light`, `onboarding-dark` (likewise only with `IDENTITY_E2E=1`, on the same `IDENTITY.md` `identity:browser` line) | E-ONB-1..9 (`tests/browser/onboarding.spec.ts`; E-ONB-8 covers explicit Group authority, E-ONB-9 the completed Workspace's Business Profile replace) and the member-page S-LANDMARKS/S-NAV: banner, Primary and Workspace areas navigation, main and contentinfo; `aria-current` only on the page's own area and none on `/account`; Primary anchors and both area links by keyboard. The `shell-*` projects are fixture-only, so they keep S-LANDMARKS on the generic frame, which has no areas navigation |
 | `membership-light`, `membership-dark` (likewise only with `IDENTITY_E2E=1`, on the same `IDENTITY.md` `identity:browser` line) | E-MEM-1..10 (`tests/browser/membership.spec.ts`; E-MEM-8..10 cover explicit Group authority) and the members-page S-LANDMARKS/S-NAV on `/organization/members`, `/invitations` (area Members) and a Group's members page (area Groups): the three Workspace areas Groups, Business Profiles and Members, `aria-current` on the page's own area, Primary anchors and the Members area link by keyboard |
 | `enrollment-light`, `enrollment-dark` (likewise only with `IDENTITY_E2E=1`, on the same `IDENTITY.md` `identity:browser` line) | E-ENR-1..5 (`tests/browser/enrollment.spec.ts`): the join entry of each mode, open signup and the Organization invitation entry through the ordinary fresh sign-in, the applicant status page (pending, approved, withdrawn, denied, closed-after-start; no tenant data), the owner's policy form and the administrators' request list with the wrong-authority refusals, keyboard-only entry and policy change, axe and reflow at 1280 and 320 |
 | `signup-light`, `signup-dark` (likewise only with `IDENTITY_E2E=1`, on the same `IDENTITY.md` `identity:browser` line; base `https://localhost:543`) | E-SUP-1..6 (`tests/browser/signup.spec.ts`): root and `www` landing with one Sign Up, fresh and existing identity into a new tenant host through the automatic continuation, field errors, keyboard and axe at 1280 and 320, the captured-secret, recovery and no-re-mint-on-GET cases, and first use of the new tenant without onboarding |
@@ -437,7 +441,8 @@ every intermittent failure as a test defect: component behavior and application 
   Branding never sets or forces an appearance. A tenant page's branding read (and the MCP page's indicator session
   read) precede the page's own core call and carry lookup request IDs.
 - **Logged-out entry.** A tenant host's `/` shows only the brand mark, the workspace name, one Sign in action, the
-  appearance control, keyboard help and the attribution; the header omits its own Sign in on the entry and sign-in pages.
+  appearance control and the attribution; the header omits its own Sign in on the entry and sign-in pages. Since OS005
+  the entry and sign-in pages (the generic sign-in included) use the entry chrome without Keyboard help.
   The Sign in action is the sign-in page's own guarded `POST /auth/login` form (a busy-state submit), as is the
   onboarding sign-in-first notice; `/sign-in` stays for its closed notices and the provider's logout return. The
   platform root and `www` are not tenant hosts: their `/` is the platform landing below, never this entry.

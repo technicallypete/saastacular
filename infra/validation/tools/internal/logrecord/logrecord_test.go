@@ -270,12 +270,24 @@ func TestClassifyAccepts(t *testing.T) {
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"info","event":"onboarding.request","service":"core","operation":"create_group","outcome":"ok","host_tag":"0123456789ab","request_id":"req-12345678"}`, "onboarding.request"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"onboarding.request","service":"core","operation":"method","outcome":"refused","reason":"method_not_allowed"}`, "onboarding.request"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"error","event":"onboarding.request","service":"core","operation":"complete_onboarding","outcome":"failed","reason":"onboarding_unavailable","host_tag":"0123456789ab"}`, "onboarding.request"},
+		// OS005 (Plan r5): the Business Profile replace route's onboarding.request operation (onboarding/api/http.go).
+		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"info","event":"onboarding.request","service":"core","operation":"replace_business_profile","outcome":"ok","host_tag":"0123456789ab","request_id":"req-12345678"}`, "onboarding.request"},
+		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"onboarding.request","service":"core","operation":"replace_business_profile","outcome":"refused","reason":"conflict","host_tag":"0123456789ab"}`, "onboarding.request"},
+		// OS005 N3: an authorized manager's association_missing is a state conflict (request reason conflict; decision deny
+		// write_conflict); a Workspace member's refusal is a policy denial (request reason forbidden; decision deny with the
+		// policy reason).
+		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"onboarding.request","service":"core","operation":"replace_business_profile","outcome":"refused","reason":"forbidden","host_tag":"0123456789ab"}`, "onboarding.request"},
+		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"access.decision","service":"core","operation":"group.business_profile.replace_existing","capability":"group.complete_onboarding","outcome":"deny","reason":"write_conflict"}`, "access.decision"},
+		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"access.decision","service":"core","operation":"group.business_profile.replace_new","capability":"group.complete_onboarding","outcome":"deny","reason":"write_conflict"}`, "access.decision"},
+		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"access.decision","service":"core","operation":"group.business_profile.replace_existing","capability":"group.complete_onboarding","outcome":"deny","reason":"role_not_permitted"}`, "access.decision"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"info","event":"access.decision","service":"core","operation":"group.suggest_slug","capability":"group.create","outcome":"allow","reason":"allowed"}`, "access.decision"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"access.decision","service":"core","operation":"group.create","capability":"group.create","outcome":"deny","reason":"role_not_permitted"}`, "access.decision"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"info","event":"access.decision","service":"core","operation":"group.list","capability":"group.read","outcome":"allow","reason":"allowed"}`, "access.decision"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"info","event":"access.decision","service":"core","operation":"group.onboarding.get","capability":"group.read","outcome":"allow","reason":"allowed"}`, "access.decision"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"access.decision","service":"core","operation":"group.onboarding.complete_new","capability":"group.complete_onboarding","outcome":"deny","reason":"write_conflict"}`, "access.decision"},
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"info","event":"access.decision","service":"core","operation":"group.onboarding.complete_existing","capability":"group.complete_onboarding","outcome":"allow","reason":"allowed"}`, "access.decision"},
+		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"info","event":"access.decision","service":"core","operation":"group.business_profile.replace_existing","capability":"group.complete_onboarding","outcome":"allow","reason":"allowed"}`, "access.decision"},
+		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"warn","event":"access.decision","service":"core","operation":"group.business_profile.replace_new","capability":"group.complete_onboarding","outcome":"deny","reason":"write_conflict"}`, "access.decision"},
 		// G060 (r1 C2): the Business Profile listing is a metadata read guarded by business_profile.profile.read; an
 		// override-based management allow carries reason allowed_override on its management capability only.
 		{"core", `{"time":"2026-10-06T12:00:00.000Z","level":"info","event":"access.decision","service":"core","operation":"business_profile.list","capability":"business_profile.profile.read","outcome":"allow","reason":"allowed"}`, "access.decision"},
@@ -525,6 +537,14 @@ func TestClassifyRejects(t *testing.T) {
 		{"onboarding request with an identifier", "core", `{` + envelope + `,"level":"info","event":"onboarding.request","operation":"get_group","outcome":"ok","group_id":"0f18a000-0000-4000-8000-0000000000a1"}`, ClassEventKeys},
 		{"onboarding request refused as unavailable", "core", `{` + envelope + `,"level":"warn","event":"onboarding.request","operation":"create_group","outcome":"refused","reason":"onboarding_unavailable"}`, ClassEventKeys},
 		{"onboarding request unknown operation", "core", `{` + envelope + `,"level":"info","event":"onboarding.request","operation":"delete_group","outcome":"ok"}`, ClassEventKeys},
+		// OS005 (Plan r5): the replace route carries no identifier and no conflict field as its reason; the two replace
+		// decisions carry only group.complete_onboarding.
+		{"onboarding replace request with an identifier", "core", `{` + envelope + `,"level":"info","event":"onboarding.request","operation":"replace_business_profile","outcome":"ok","business_profile_id":"0f18a000-0000-4000-8000-0000000000b1"}`, ClassEventKeys},
+		{"onboarding replace request with a conflict field reason", "core", `{` + envelope + `,"level":"warn","event":"onboarding.request","operation":"replace_business_profile","outcome":"refused","reason":"association_changed"}`, ClassEventKeys},
+		{"onboarding replace request with the missing field reason", "core", `{` + envelope + `,"level":"warn","event":"onboarding.request","operation":"replace_business_profile","outcome":"refused","reason":"association_missing"}`, ClassEventKeys},
+		{"replace decision with the missing field reason", "core", `{` + envelope + `,"level":"warn","event":"access.decision","operation":"group.business_profile.replace_existing","capability":"group.complete_onboarding","outcome":"deny","reason":"association_missing"}`, ClassEventKeys},
+		{"replace existing with the selection capability", "core", `{` + envelope + `,"level":"info","event":"access.decision","operation":"group.business_profile.replace_existing","capability":"business_profile.select_for_onboarding","outcome":"allow","reason":"allowed"}`, ClassEventKeys},
+		{"replace new with group.read", "core", `{` + envelope + `,"level":"warn","event":"access.decision","operation":"group.business_profile.replace_new","capability":"group.read","outcome":"deny","reason":"write_conflict"}`, ClassEventKeys},
 		// G019: membership.request is closed (no identifier, token or address; no foreign unavailable code); the retirement
 		// codes and recipient_ineligible stay on their own tenancy operations; retirement.retire carries no scope_type.
 		{"membership request with a token", "core", `{` + envelope + `,"level":"info","event":"membership.request","operation":"issue_invitation","outcome":"ok","token":"abc"}`, ClassEventKeys},

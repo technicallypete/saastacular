@@ -12,6 +12,9 @@ const BLOCK_CLASSES = "h-auto min-h-8 w-full whitespace-normal py-1.5 text-cente
 type PendingSubmitProps = Omit<React.ComponentProps<typeof Button>, "type" | "children" | "className"> & {
   label: string;
   pendingLabel: string;
+  // An optional shorter visible label below lg (the phone layout). The full label stays the accessible name at every
+  // width (aria-label while idle), so the action's name never changes with the viewport.
+  shortLabel?: string;
   block?: boolean;
   className?: string;
 };
@@ -21,7 +24,7 @@ type PendingSubmitProps = Omit<React.ComponentProps<typeof Button>, "type" | "ch
 // aria-disabled and its pending label, a polite status region announces the label, and a second submission is
 // blocked until the page is left. A page restored from the back-forward cache starts idle again. Without script the
 // form submits as plain HTML.
-export function PendingSubmit({ label, pendingLabel, block = false, className, ...props }: PendingSubmitProps) {
+export function PendingSubmit({ label, pendingLabel, shortLabel, block = false, className, ...props }: PendingSubmitProps) {
   const ref = React.useRef<HTMLButtonElement>(null);
   const submitted = React.useRef(false);
   const [pending, setPending] = React.useState(false);
@@ -57,10 +60,20 @@ export function PendingSubmit({ label, pendingLabel, block = false, className, .
         ref={ref}
         type="submit"
         aria-disabled={pending ? true : undefined}
+        aria-label={!pending && shortLabel !== undefined ? label : undefined}
         className={cn(block && BLOCK_CLASSES, className)}
         {...props}
       >
-        {pending ? pendingLabel : label}
+        {pending ? (
+          pendingLabel
+        ) : shortLabel === undefined ? (
+          label
+        ) : (
+          <>
+            <span className="lg:hidden">{shortLabel}</span>
+            <span className="max-lg:hidden">{label}</span>
+          </>
+        )}
       </Button>
       <span role="status" className="sr-only">
         {pending ? pendingLabel : ""}
