@@ -42,10 +42,12 @@ const INITIALS =
   "flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary font-sans text-xs font-semibold text-secondary-foreground uppercase";
 // The state pill: the role pill's 21px height and medium weight; "Pending" in the accent tone.
 const STATE_PILL = "inline-flex h-[1.3125rem] items-center rounded-full px-2 font-sans text-xs font-medium whitespace-nowrap";
+// OS005: the settled states use the secondary pair (muted-foreground on secondary fails WCAG AA text contrast, axe
+// S-PROFILE-A11Y); the label text carries the state, as on the role pill.
 const STATE_TONE: Readonly<Record<InvitationStatus, string>> = {
   pending: "bg-gold/15 text-gold",
-  expired: "bg-secondary text-muted-foreground",
-  revoked: "bg-secondary text-muted-foreground",
+  expired: "bg-secondary text-secondary-foreground",
+  revoked: "bg-secondary text-secondary-foreground",
   consumed: "bg-secondary text-secondary-foreground",
 };
 // A pending row's Revoke: an inline accent text action beside the state pill.

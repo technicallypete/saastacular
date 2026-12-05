@@ -393,7 +393,8 @@ test("[E-MEM-2] a Group owner invites a co-member who accepts through the link a
   await expect(stale.getByLabel("Invitation code")).not.toHaveValue("");
   await expect.poll(() => new URL(stale.url()).hash).toBe("");
   await accept(alice.page, link, "joined", groupId);
-  await expect(alice.page.getByText("You joined this Group.")).toBeVisible();
+  // OS005 (groups/[id]/page.tsx STATUS): the Group page's status names the Workspace.
+  await expect(alice.page.getByText("You joined this Workspace.")).toBeVisible();
   await page.goto(membersOf(groupId));
   await expect(roleCell(page, ALICE_NAME)).toHaveText("Member");
   // G074 (Plan r3.1 §3.10): each name leads with its thumbnail; a member without an avatar shows initials and no image.
@@ -504,7 +505,9 @@ test("[E-MEM-5] an admin sees no owner controls, an Organization owner none on a
   await expect(page.getByTestId("transfer-entry")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Make .+ an owner$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Remove owner role" })).toHaveCount(0);
-  await expect(memberRow(page, "Carol Example")).toContainText("None");
+  // OS005 L4i (member-table.tsx): a row with no allowed action has no menu; its visually hidden text reads "No actions".
+  await expect(memberRow(page, "Carol Example")).toContainText("No actions");
+  await expect(memberRow(page, "Carol Example").getByTestId("row-menu-trigger")).toHaveCount(0);
   // G060 (Plan r0 D-10, AC1/AC2; supersedes the G019 404 oracle for this case only): carol owns Organization A and frank
   // administers it, and neither holds a binding in design. design is readable metadata for both, so its members page
   // answers 200 with the truthful notice while the override is off (the default): no member list, no invitation form,
@@ -682,6 +685,8 @@ test("[S-SELECT-KIT] the role dropdown is the kit Select: labelled trigger, inse
   await expect(row.getByRole("link", { name: ALICE_NAME, exact: true })).toHaveAttribute("href", `/profiles/${ALICE_ID}?context=${groupId}`);
   await expect(trigger, "the row's label names the kit trigger, a combobox").toHaveAttribute("role", "combobox");
   await expect(trigger).toHaveAttribute("data-slot", "select-trigger");
+  // OS005 L4i: the role dropdown sits in the row's menu; it draws (and shows its label) once that menu is open.
+  await openRowMenu(page, ALICE_NAME);
   await expect(trigger, "the closed trigger shows the chosen label").toHaveText("Member", { useInnerText: true });
   // The kit trigger exactly: its 1px border transparent (border-transparent) and its fill the input token at 50 % mixed
   // in oklab with transparent (bg-input/50), as the browser computes that expression beside the trigger.
@@ -982,7 +987,8 @@ test("[E-MEM-10] a wrong account, a nonexistent and a malformed invitation id sh
   const alice = await open(browser, testInfo);
   await signIn(alice.page, ALICE);
   await accept(alice.page, link, "joined", groupId);
-  await expect(alice.page.getByText("You joined this Group.")).toBeVisible();
+  // OS005 (groups/[id]/page.tsx STATUS): the Group page's status names the Workspace.
+  await expect(alice.page.getByText("You joined this Workspace.")).toBeVisible();
   await page.goto(membersOf(groupId));
   await expect(roleCell(page, ALICE_NAME)).toHaveText("Member");
 });

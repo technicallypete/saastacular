@@ -132,7 +132,7 @@ threshold. The browser specs record the accepted pairs (marked `OWNER-WAIVED` in
   attaches the SHA-256 of the served next-themes script and the harness compares it with this line
   (`init_hash_documented`):
 
-  `appearance-init` SHA-256: `73d697069cbaaabbb9ef46957cf7746bf26fc284701843523252b616b017e879`
+  `appearance-init` SHA-256: `a28b294897f7f99ad764140446ed2704faf9d7497202f66f9b13e8ea45ee8bad`
 
   (it changes with the next-themes version, the S5 props or the production bundler's output, and must be updated here
   in the same change). The blocked-storage fallback's content is a fixed source literal, SHA-256
