@@ -243,6 +243,8 @@ helper is a byte-pinned copy of `branding/api`'s). Model semantics are in
 | `GetGroupOnboarding(tc, g)` | group.read | exact Group | REPEATABLE READ READ ONLY | — |
 | `CompleteGroupOnboardingWithNewProfile(tc, g, c)` | group.complete_onboarding | exact Group without an association | READ COMMITTED, ordered locks | profile, then association |
 | `CompleteGroupOnboardingWithProfile(tc, g, p)` | group.complete_onboarding on g, then business_profile.select_for_onboarding on p, on the same locked facts | exact Group without an association, exact profile | READ COMMITTED, ordered locks | association |
+| `ReplaceGroupBusinessProfileWithNewProfile(tc, g, expected, c)` | group.complete_onboarding (operation `group.business_profile.replace_new`) | exact completed Group whose current profile is `expected` | as completion (the same target lock and facts) | profile, then the association's `business_profile_id` |
+| `ReplaceGroupBusinessProfileWithProfile(tc, g, expected, p)` | group.complete_onboarding on g, then business_profile.select_for_onboarding on p, on the same locked facts (operation `group.business_profile.replace_existing`) | exact completed Group whose current profile is `expected`, exact profile | as completion (the same target lock and facts) | the association's `business_profile_id`; none when p is already the current profile |
 | `ListBusinessProfiles(tc, after, limit)` | business_profile.select_for_onboarding, per scanned row | one page of the Organization's profiles | REPEATABLE READ READ ONLY | — |
 | `GetBusinessProfileView(tc, p)` | business_profile.profile.read (operation `business_profile.get`) | exact profile | REPEATABLE READ READ ONLY | — |
 
@@ -251,6 +253,15 @@ helper is a byte-pinned copy of `branding/api`'s). Model semantics are in
   associations and the profile. An existing association is `conflict` with `Field` `association_exists` and zero
   writes; the association unique key is the backstop. Either capability denial is recorded with the established
   target; an unreadable profile is `not_found`, a readable one without a path `forbidden` (`no_linked_path`).
+- **Business Profile replacement (OS005, migration 00029).** After onboarding, the same authority that may complete a
+  Group's onboarding may replace its Business Profile in place (`PUT /internal/v1/groups/{id}/business-profile` with
+  `expected_business_profile_id`, the profile the caller saw). The replace locks the same target Group as completion
+  and compares `expected` with the current association on the locked facts: a Group without an association is
+  `conflict` `association_missing` (initial completion is the only insert) and a current profile other than `expected`
+  is `conflict` `association_changed`, both with zero writes. An existing candidate is decided as in completion; a new
+  profile and the replace commit together or not at all. The association keeps its id, so the Group has exactly one
+  association at every instant. Under the override each override-allowed decision appends `access.override_used` (the
+  Group, and for an existing candidate the profile with that Group).
 - **`can_update` is a display hint.** `GetBusinessProfileView` runs a second `decide` of
   `business_profile.profile.update` on the same snapshot; the page renders the editor or the read-only view from it,
   and `UpdateBusinessProfile` always re-decides on fresh locked facts. The hint implies nothing about sibling Groups.
@@ -259,19 +270,24 @@ helper is a byte-pinned copy of `branding/api`'s). Model semantics are in
   `group.onboarding.complete_new`, `group.onboarding.complete_existing` and `business_profile.list` join the
   `access.decision` record and the `access.denied` operations (29 → 36; [AUDIT.md](AUDIT.md)). The HTTP adapter adds
   one operational `onboarding.request` event per request (operation, outcome, closed reason, host tag; never UUIDs,
-  names or payloads).
+  names or payloads). The two replace operations `group.business_profile.replace_existing` and
+  `group.business_profile.replace_new` join the `access.decision` record, the `access.denied` operations and the
+  `access.override_used` operations (database operation constraint 88 → 90; [AUDIT.md](AUDIT.md)).
 - **Defense in depth.** The version-14 INSERT policies admit exactly the statements these operations execute
   ([DATABASE-ISOLATION.md](DATABASE-ISOLATION.md)), so a facade bypass with the runtime role meets the same refusal
-  (42501).
+  (42501). From version 29 the runtime UPDATE policy `group_business_profiles_update` applies the 00017 insert
+  authority to the association before and after a replace and requires an eligible profile on the non-override
+  branch; the runtime may update only `business_profile_id` and still deletes no association.
 
 **Mutation paths for a Group's association:**
 
 | Path | Can it attach or remove a completed Group's profile? |
 |---|---|
 | guarded `CompleteGroupOnboarding*` | attach only to a Group without an association; `conflict` otherwise; never replaces |
+| guarded `ReplaceGroupBusinessProfile*` | replaces the profile of a completed Group in place when `expected` is its current profile; `conflict` (`association_missing`, `association_changed`) otherwise; never attaches or removes |
 | guarded `UpdateBusinessProfile` | edits the context; never touches associations |
 | raw `tenancy.Service` primitives | trusted-only (import boundary), not a privilege boundary: under the runtime role with a context the same policies apply. `UnlinkGroupBusinessProfile` fails 42501 (no DELETE grant); `LinkGroupBusinessProfile` is admitted exactly when the guarded association policy admits it; `CreateBusinessProfile` (RETURNING) is refused for a Group-derived actor by the RETURNING visibility check; `CreateGroup`'s explicit binding statement is refused (only the trigger may insert a binding), so its transaction fails |
-| runtime SQL with a fixed context | INSERT only through the four policies: never a second association (unique key), a direct binding (trigger-only policy) or an ineligible profile (eligibility reader); no DELETE |
+| runtime SQL with a fixed context | INSERT only through the four policies: never a second association (unique key), a direct binding (trigger-only policy) or an ineligible profile (eligibility reader); from version 29 UPDATE of `business_profile_id` only, through `group_business_profiles_update` (the other key columns stay immutable); no DELETE |
 | owner pool, migrator, DBA | FORCE-bound to the same policies with a context; the superuser is the documented restricted repair path, not an application path |
 | MCP tools, browser | none touches associations; a Group page re-reads its state on every load |
 
