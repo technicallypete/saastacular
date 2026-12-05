@@ -4145,7 +4145,7 @@ GO_IT_migrations=(migrate-it\|B-MIGRATE-IT identity-catalog\|B-IDENTITY-CATALOG 
   audit-persist-verify\|B-AUDIT-MIGRATION audit-it\|B-AUDIT-IT retention-catalog\|B-RETENTION-CATALOG retention-it\|B-RETENTION-IT
   mcp-catalog\|B-MCP-CATALOG mcp-it\|B-MCP-IT mcp-facade-it\|B-MCP-IT domains-catalog\|B-DOMAINS-CATALOG domains-it\|B-DOMAINS-IT
   friendly-address-it\|B-DOMAINS-IT friendly-address-http\|B-DOMAINS-IT
-  branding-catalog\|B-BRANDING-CATALOG branding-it\|B-BRANDING-IT onboarding-catalog\|B-ONBOARDING-CATALOG onboarding-it\|B-ONBOARDING-IT
+  branding-catalog\|B-BRANDING-CATALOG branding-it\|B-BRANDING-IT onboarding-catalog\|B-ONBOARDING-CATALOG onboarding-replace-catalog\|B-ONBOARDING-CATALOG onboarding-it\|B-ONBOARDING-IT
   membership-catalog\|B-MEMBERSHIP-CATALOG invite-privacy-catalog\|B-MEMBERSHIP-CATALOG address-invitations-catalog\|B-MEMBERSHIP-CATALOG
   membership-it\|B-MEMBERSHIP-IT address-issue-it\|B-MEMBERSHIP-IT address-accept-it\|B-MEMBERSHIP-IT group-roster-it\|B-MEMBERSHIP-IT
   enrollment-catalog\|B-ENROLLMENT-CATALOG enrollment-it\|B-ENROLLMENT-IT address-callback-it\|B-ENROLLMENT-IT signup-catalog\|B-SIGNUP-CATALOG signup-it\|B-SIGNUP-IT labels-catalog\|B-LABELS-CATALOG
@@ -4949,15 +4949,21 @@ branding_checks() { # branding_checks DEST PROJECT IMAGE
 
 # G018 B-ONBOARDING-CATALOG and B-ONBOARDING-IT (Plan r5 §6.2, §6.3 b2), in the migrations suite after the branding
 # checks and before the recovery drill. B-ONBOARDING-CATALOG: TestOnboardingCatalog (CT-ONB-1 the exact version-14
-# delta with the R-ONB-1 restore-boundary cases, CT-ONB-AUD, CT-ONB-UPDOWN). B-ONBOARDING-IT: TestOnboarding (ONB-1..13
+# delta with the R-ONB-1 restore-boundary cases, CT-ONB-AUD, CT-ONB-UPDOWN), then OS005 TestGroupBusinessProfileReplaceMigration
+# (00029; CT-RPL-1..3) as its own invocation on a fresh version-29 copy, since TestOnboardingCatalog resets the catalog and
+# ends at version 14 while the 00029 test requires the template's version 29. B-ONBOARDING-IT: TestOnboarding (ONB-1..13
 # and ONB-2d/9e; OS005 RPL-1..10) on the attested runtime login, then the record checks. The it_count pins are the real subtest PASS
-# lines (5 catalog results incl. the two nested R-ONB-1 cases; 24 TestOnboarding subtests).
+# lines (5 catalog results incl. the two nested R-ONB-1 cases; 6 replace-migration results incl. the three nested CT-RPL-3
+# drift cases; 24 TestOnboarding subtests).
 onboarding_checks() { # onboarding_checks DEST PROJECT IMAGE
-  local M="$1" project="$2" img="$3" ok=1 log="$WORK/onboarding-catalog-it.log" olog="$WORK/onboarding-it.log" n lc
+  local M="$1" project="$2" img="$3" ok=1 log="$WORK/onboarding-catalog-it.log" rlog="$WORK/onboarding-replace-catalog-it.log" olog="$WORK/onboarding-it.log" n m lc
   it_fresh "$M" "$project" onboarding-catalog "$log" && rls_go onboarding-catalog "$project" "$img" "$OBJ_ENV" "$log" ./internal/migrate/ '^TestOnboardingCatalog$' || ok=0
   n="$(it_count "$log" TestOnboardingCatalog)"
   [[ "$n" == 5 ]] || { ok=0; tail -40 "$log"; }
-  [[ $ok == 1 ]] && record B-ONBOARDING-CATALOG PASS "TestOnboardingCatalog against real PostgreSQL at version 14: 5/5 subtest results (CT-ONB-1 the exact version-14 delta: the column-limited runtime INSERT grants, the four INSERT policies, the Group bootstrap-owner trigger, the one SECURITY DEFINER eligibility reader and the ACL postcondition, with R-ONB-1 the restore-boundary negative and positive; CT-ONB-AUD the widened access.denied operation constraint; CT-ONB-UPDOWN clean down/up and the history-preserving down refusal)" || record B-ONBOARDING-CATALOG FAIL "TestOnboardingCatalog: ${n} subtest results"
+  it_fresh "$M" "$project" onboarding-replace-catalog "$rlog" && rls_go onboarding-replace-catalog "$project" "$img" "$OBJ_ENV" "$rlog" ./internal/migrate/ '^TestGroupBusinessProfileReplaceMigration$' || ok=0
+  m="$(it_count "$rlog" TestGroupBusinessProfileReplaceMigration)"
+  [[ "$m" == 6 ]] || { ok=0; tail -40 "$rlog"; }
+  [[ $ok == 1 ]] && record B-ONBOARDING-CATALOG PASS "TestOnboardingCatalog against real PostgreSQL at version 14: 5/5 subtest results (CT-ONB-1 the exact version-14 delta: the column-limited runtime INSERT grants, the four INSERT policies, the Group bootstrap-owner trigger, the one SECURITY DEFINER eligibility reader and the ACL postcondition, with R-ONB-1 the restore-boundary negative and positive; CT-ONB-AUD the widened access.denied operation constraint; CT-ONB-UPDOWN clean down/up and the history-preserving down refusal); TestGroupBusinessProfileReplaceMigration on a fresh version-29 copy: 6/6 subtest results (OS005 00029: CT-RPL-1 the exact version-28 and version-29 pins: touched bodies, the 90-operation constraint, the four association policies, the UPDATE (business_profile_id)-only association ACL, triggers and constraints; CT-RPL-2 the upgrade from a seeded predecessor: associations unchanged, the manager and override replace paths and their audit rows; CT-RPL-3 the Down refuses a drifted body, replace history and a replaced attached association at version 29, the clean Down restores version 28 exactly, the Up refuses a drifted version-28 body, and its drift-update-predicate, drift-update-roles and drift-acl children prove refusal before any mutation)" || record B-ONBOARDING-CATALOG FAIL "TestOnboardingCatalog: ${n} subtest results; TestGroupBusinessProfileReplaceMigration: ${m} subtest results"
   ok=1
   it_fresh "$M" "$project" onboarding-it "$olog" && rls_go onboarding-it "$project" "$img" "$OBJ_ENV" "$olog" ./internal/tenancy/access/ '^TestOnboarding$' || ok=0
   n="$(it_count "$olog" TestOnboarding)"
@@ -5055,13 +5061,15 @@ enrollment_checks() { # enrollment_checks DEST PROJECT IMAGE
 # PASS lines: 9 CT-SUP-1 subtests; 7 provisioning subtests (incl. the generic-plan regression); TestSignupSlugRace has no
 # subtests (its top-level line is counted, the TestMCPFootprint precedent); 5 continuation subtests. G057 (Plan r5 §5.2 T4):
 # provisioning gains the configured-reserved-label case (8) and TestSignupSlugRace its first subtest, the forced label
-# collision (1, counted beside the top-level line).
+# collision (1, counted beside the top-level line). OS005 (00028): TestNewOrganizationOpenEnrollmentMigration shares the
+# B-SIGNUP-CATALOG invocation; it runs first (file order) on the version-29 copy, restores 29 in its cleanup, and has 4 subtests.
 signup_checks() { # signup_checks DEST PROJECT IMAGE
   local M="$1" project="$2" img="$3" ok=1 log="$WORK/signup-catalog-it.log" slog="$WORK/signup-it.log" n p r s c lc
-  it_fresh "$M" "$project" signup-catalog "$log" && rls_go signup-catalog "$project" "$img" "$OBJ_ENV" "$log" ./internal/migrate/ '^TestSignupCatalog$' || ok=0
+  it_fresh "$M" "$project" signup-catalog "$log" && rls_go signup-catalog "$project" "$img" "$OBJ_ENV" "$log" ./internal/migrate/ '^(TestSignupCatalog|TestNewOrganizationOpenEnrollmentMigration)$' || ok=0
   n="$(it_count "$log" TestSignupCatalog)"
-  [[ "$n" == 9 ]] || { ok=0; tail -40 "$log"; }
-  [[ $ok == 1 ]] && record B-SIGNUP-CATALOG PASS "TestSignupCatalog against real PostgreSQL at versions 17 and 18: 9/9 subtests (CT-SUP-1 precondition: 00018 refused without the provision writer or with LOGIN/INHERIT, nothing applied; tables; policies; privileges; the four DEFINER bodies; negatives incl. TENANT/LOGIN/empty shapes, foreign-Organization completion and owner/runtime INSERT refusals; the provision writer's exact grants and non-grants; return-path CHECKs; updown: down refused with signup rows, exact version-17 catalog after down and version-18 after up)" || record B-SIGNUP-CATALOG FAIL "TestSignupCatalog: ${n} subtest results"
+  p="$(it_count "$log" TestNewOrganizationOpenEnrollmentMigration)"
+  [[ "$n" == 9 && "$p" == 4 ]] || { ok=0; tail -40 "$log"; }
+  [[ $ok == 1 ]] && record B-SIGNUP-CATALOG PASS "TestSignupCatalog against real PostgreSQL at versions 17 and 18: 9/9 subtests (CT-SUP-1 precondition: 00018 refused without the provision writer or with LOGIN/INHERIT, nothing applied; tables; policies; privileges; the four DEFINER bodies; negatives incl. TENANT/LOGIN/empty shapes, foreign-Organization completion and owner/runtime INSERT refusals; the provision writer's exact grants and non-grants; return-path CHECKs; updown: down refused with signup rows, exact version-17 catalog after down and version-18 after up); TestNewOrganizationOpenEnrollmentMigration: 4/4 subtests (OS005 00028: NAO-EXISTING the Up leaves existing Organizations' saved policy unchanged, the invite_only default and the provision writer's INSERT (enrollment_mode) only; NAO-PROVISION a new Organization is open with zero Workspaces and only the creator's org_owner binding; NAO-ADMISSION open admission grants org_member only while invite_only and request_access refuse enrollment_closed; NAO-DOWN-UP the Down restores invite_only provisioning and the Up the open form, each refusing a drifted body without change)" || record B-SIGNUP-CATALOG FAIL "TestSignupCatalog: ${n} subtest results; TestNewOrganizationOpenEnrollmentMigration: ${p} subtest results"
   ok=1
   it_isolation_t2_repeat "$M" "$project" signup-catalog "$slog" && rls_go signup-it "$project" "$img" "$OBJ_ENV" "$slog" ./internal/signup/ '^(TestSignupProvisioning|TestSignupSlugRace|TestSignupContinuation)$' || ok=0
   p="$(it_count "$slog" TestSignupProvisioning)"; c="$(it_count "$slog" TestSignupContinuation)"
