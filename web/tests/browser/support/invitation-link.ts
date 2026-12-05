@@ -46,9 +46,12 @@ export async function issuedAddressLink(page: Page): Promise<IssuedAddressLink> 
   return { id, link, token };
 }
 
-// A Group manager invites an address from the Group members page and returns the one-time link (id, link, token).
+// A Group manager invites an address from the Group Invite page (OS005 L4j2: reached from the members page's Invite entry)
+// and returns the one-time link (id, link, token).
 export async function issueGroupAddressInvitation(page: Page, membersPath: string, email: string, role: "Admin" | "Member" = "Member"): Promise<IssuedAddressLink> {
   await page.goto(membersPath);
+  await page.getByTestId("members-invite").click();
+  await page.waitForURL((u) => u.pathname === `${membersPath}/invite`);
   const form = page.getByTestId("invitation-address-form");
   await form.getByLabel("Email address", { exact: true }).fill(email);
   await chooseOption(form.getByLabel("Role"), role);

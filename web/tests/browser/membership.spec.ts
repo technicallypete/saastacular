@@ -165,9 +165,18 @@ async function createOwnGroup(page: Page, name: string): Promise<string> {
 
 const membersOf = (groupId: string) => `/groups/${groupId}/members`;
 const memberRow = (page: Page, name: string) => page.getByTestId("member-row").filter({ hasText: name });
-// The Role cell only (the row's role selects also contain every role label).
-const roleCell = (page: Page, name: string) => memberRow(page, name).getByRole("cell").nth(1);
+// The role pill only (OS005 L4i: the member list has no table cells; the row menu's role selects also contain every role
+// label).
+const roleCell = (page: Page, name: string) => memberRow(page, name).getByTestId("member-role");
 const status = (page: Page, message: string) => expect(page.getByText(message, { exact: true })).toBeVisible();
+// OS005 L4i: a member row's actions sit in its "…" row menu, opened before an action is reached.
+const openRowMenu = (page: Page, name: string) => memberRow(page, name).getByTestId("row-menu-trigger").click();
+// OS005 L4j2: the invite forms live only on the dedicated Invite view, reached from the members page's Invite entry.
+async function openInvite(page: Page, membersPath: string): Promise<void> {
+  await page.goto(membersPath);
+  await page.getByTestId("members-invite").click();
+  await page.waitForURL((u) => u.pathname === `${membersPath}/invite`);
+}
 
 // Reads the one-time link from the invitation result page; the token is registered with the report sanitizer.
 async function issuedLink(page: Page): Promise<{ id: string; link: string; token: string }> {
@@ -185,9 +194,9 @@ async function issuedLink(page: Page): Promise<{ id: string; link: string; token
 
 // The Group owner invites a co-member of the Organization by candidate and returns the one-time link.
 async function inviteToGroup(page: Page, groupId: string, name: string, role: "Admin" | "Member"): Promise<string> {
-  await page.goto(membersOf(groupId));
+  await openInvite(page, membersOf(groupId));
   const form = page.getByTestId("invitation-form");
-  await chooseOption(form.getByLabel("Workspace member"), name);
+  await chooseOption(form.getByLabel("Organization member"), name);
   await chooseOption(form.getByLabel("Role"), role);
   await form.getByRole("button", { name: "Create invitation" }).click();
   const { link } = await issuedLink(page);
@@ -347,6 +356,9 @@ test("[E-MEM-1] the Organization owner invites by address, sees the link once, a
   await signIn(page, CAROL);
   await page.goto("/organization/members");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Workspace members");
+  // OS005 L4j2: the invite form is on the Invite view, opened from the members page's Invite entry.
+  await page.getByTestId("members-invite").click();
+  await page.waitForURL((u) => u.pathname === "/organization/members/invite");
   const form = page.getByTestId("invitation-form");
   await form.getByLabel("Email address", { exact: true }).fill(address);
   await chooseOption(form.getByLabel("Role"), "Member");
@@ -354,13 +366,16 @@ test("[E-MEM-1] the Organization owner invites by address, sees the link once, a
   const { link, token } = await issuedLink(page);
   expect(link, "an Organization invitation opens the enrollment entry").toMatch(ORGANIZATION_LINK);
   expect(await page.locator("main").innerText()).toContain("it is shown only once");
-  await page.getByRole("link", { name: "Back to the members page" }).click();
+  // The Created view's Done returns to the members page.
+  await page.getByTestId("invitation-done").click();
   await page.waitForURL((u) => u.pathname === "/organization/members");
   // The members page never shows the token again; the pending row names the address.
   expect(await page.content()).not.toContain(token);
   const row = page.getByTestId("invitation-row").filter({ hasText: address });
   await expect(row).toContainText("pending", { ignoreCase: true });
+  // OS005 L4i: Revoke asks first in its confirm sheet.
   await row.getByRole("button", { name: `Revoke the invitation for ${address}` }).click();
+  await page.getByTestId("invitation-revoke-confirm-submit").click();
   await page.waitForURL((u) => u.pathname === "/organization/members" && u.searchParams.get("status") === "revoked");
   await status(page, "The invitation was revoked.");
   await expect(page.getByTestId("invitation-row").filter({ hasText: address })).not.toContainText("pending", { ignoreCase: true });
@@ -409,22 +424,29 @@ test("[E-MEM-2] a Group owner invites a co-member who accepts through the link a
 
 test("[E-MEM-3] the owner promotes an admin, demotes the new owner and transfers ownership", async ({ page, browser }, testInfo) => {
   const { groupId, alice } = await groupWithAdmin(page, browser, testInfo, "Owners");
+  await openRowMenu(page, ALICE_NAME);
   await memberRow(page, ALICE_NAME).getByRole("button", { name: `Make ${ALICE_NAME} an owner` }).click();
   await page.waitForURL((u) => u.pathname === membersOf(groupId) && u.searchParams.get("status") === "promoted");
   await status(page, "The member is now an owner.");
   await expect(roleCell(page, ALICE_NAME)).toHaveText("Owner");
   const row = memberRow(page, ALICE_NAME);
+  await openRowMenu(page, ALICE_NAME);
   await chooseOption(row.getByLabel(`Role for ${ALICE_NAME} after stepping down as owner`), "Admin");
   await row.getByRole("button", { name: "Remove owner role" }).click();
   await page.waitForURL((u) => u.searchParams.get("status") === "demoted");
   await status(page, "The owner's role was changed.");
   await expect(roleCell(page, ALICE_NAME)).toHaveText("Admin");
-  // Transfer: the eligible admin is offered on the owner's paged picker; frank keeps the Member role.
+  // Transfer (OS005 L4m1): the self card's entry opens the Transfer view; the eligible admin is a radio choice by name,
+  // frank stays as Member, and the action confirms in its sheet before the unchanged transfer POST.
+  await expect(page.getByTestId("transfer-form"), "no inline Transfer form on the members page").toHaveCount(0);
+  await page.getByTestId("self-card").getByTestId("transfer-open").click();
+  await page.waitForURL((u) => u.pathname === `${membersOf(groupId)}/transfer`);
   const transfer = page.getByTestId("transfer-form");
-  await chooseOption(transfer.getByLabel("New owner"), ALICE_NAME);
-  await chooseOption(transfer.getByLabel("Your role afterwards"), "Member");
+  await transfer.getByRole("radio", { name: ALICE_NAME }).check();
+  await transfer.getByRole("group", { name: "Stay as" }).getByRole("radio", { name: "Member" }).check();
   await transfer.getByRole("button", { name: "Transfer ownership" }).click();
-  await page.waitForURL((u) => u.searchParams.get("status") === "transferred");
+  await page.getByTestId("transfer-confirm-submit").click();
+  await page.waitForURL((u) => u.pathname === membersOf(groupId) && u.searchParams.get("status") === "transferred");
   await status(page, "Ownership was transferred.");
   await expect(page.getByTestId("self-card")).toContainText("Your role in this Group: Member");
   // The new owner sees the transfer from her own members page (frank, now a plain Member, no longer sees the list).
@@ -464,6 +486,7 @@ test("[E-MEM-4] the last owner cannot leave and is told why; after promoting ano
   await signIn(alice.page, ALICE);
   await accept(alice.page, link, "joined", groupId);
   await page.goto(membersOf(groupId));
+  await openRowMenu(page, ALICE_NAME);
   await memberRow(page, ALICE_NAME).getByRole("button", { name: `Make ${ALICE_NAME} an owner` }).click();
   await page.waitForURL((u) => u.searchParams.get("status") === "promoted");
   await expect(card.getByTestId("last-owner-notice")).toHaveCount(0);
@@ -478,6 +501,8 @@ test("[E-MEM-5] an admin sees no owner controls, an Organization owner none on a
   await page.goto("/organization/members");
   await expect(page.getByTestId("member-table")).toBeVisible();
   await expect(page.getByTestId("transfer-form")).toHaveCount(0);
+  // OS005 L4m1: an admin who is not an owner gets no Transfer entry either.
+  await expect(page.getByTestId("transfer-entry")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Make .+ an owner$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Remove owner role" })).toHaveCount(0);
   await expect(memberRow(page, "Carol Example")).toContainText("None");
@@ -544,7 +569,7 @@ test("[E-MEM-6] keyboard-only Group invitation and acceptance; axe at 1280 and 3
   await frank.page.goto(membersOf(groupId));
   await audit(frank.page, "Group members (owner)");
   const form = frank.page.getByTestId("invitation-form");
-  const recipient = form.getByLabel("Workspace member");
+  const recipient = form.getByLabel("Organization member");
   await tabTo(frank.page, recipient, "Workspace member");
   // The kit Select by keyboard (G069 r3; the browser's list and its type-ahead are gone): ArrowDown opens the list with
   // the chosen candidate highlighted, the arrow keys move the highlight one option per press, Enter chooses and closes,
@@ -925,7 +950,7 @@ test("[E-MEM-11] a Group-only manager's members page offers only the address for
   const addressOnly = async (path: string, label: string): Promise<string> => {
     await page.goto(path);
     await expect(page.getByTestId("invitation-form"), `${label}: no picker form`).toHaveCount(0);
-    await expect(page.getByLabel("Workspace member"), `${label}: no Workspace member field`).toHaveCount(0);
+    await expect(page.getByLabel("Organization member"), `${label}: no Workspace member field`).toHaveCount(0);
     await expect(page.locator('[name="intended_user_id"]'), `${label}: no user-id field`).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 2, name: "Invite by email address" }), label).toBeVisible();
     const form = page.getByTestId("invitation-address-form");
@@ -967,7 +992,7 @@ test("[E-MEM-11] a Group-only manager's members page offers only the address for
   await frank.page.goto(membersOf(groupId));
   const form = frank.page.getByTestId("invitation-form");
   await expect(form).toBeVisible();
-  await chooseOption(form.getByLabel("Workspace member"), ALICE_NAME);
+  await chooseOption(form.getByLabel("Organization member"), ALICE_NAME);
 });
 
 test("[E-MEM-12] a Group owner issues an address invitation by keyboard only; the address appears nowhere after submission and the token only on the one-time result page", async ({ page }, testInfo) => {
