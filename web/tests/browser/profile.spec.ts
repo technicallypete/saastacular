@@ -323,7 +323,9 @@ async function expectNoPicker(page: Page, hidden: readonly string[], label: stri
 async function accept(page: Page, link: string, groupId: string) {
   const who = addressRecipients.get(link);
   if (who === undefined) throw new Error("accept: the link was not issued by inviteToGroupByAddress");
-  await acceptAddressInvitation(page, link, who);
+  // Every recipient here (alice in E-PRO-4/5) is a signIn() page with a live session on the link's origin (ORIGIN_A): the
+  // acceptance keeps it and the status page's sign-in answers already_signed_in without a second emulator round trip.
+  await acceptAddressInvitation(page, link, who, { signedIn: true });
   await page.goto(`/groups/${groupId}`);
   expect(new URL(page.url()).pathname, "the recipient opens the Group").toBe(`/groups/${groupId}`);
 }
@@ -333,6 +335,19 @@ async function removeFromGroup(page: Page, groupId: string, name: string) {
   await memberRow(page, name).getByRole("button", { name: `Remove ${name}` }).click();
   await page.waitForURL((u) => u.pathname === membersOf(groupId) && u.searchParams.get("status") === "removed");
   await expect(memberRow(page, name)).toHaveCount(0);
+}
+
+// Cleanup for a finally block: the Group owner removes the member listed under any of names (a scenario may have changed
+// the display name) when a membership exists, whether or not the scenario got as far as removing it (an acceptance can
+// admit the recipient and still fail on its way back).
+async function removeIfMember(page: Page, groupId: string, names: readonly string[]) {
+  await page.goto(membersOf(groupId));
+  for (const name of names) {
+    if ((await memberRow(page, name).count()) > 0) {
+      await removeFromGroup(page, groupId, name);
+      return;
+    }
+  }
 }
 
 // --- E-PRO-1..6 -----------------------------------------------------------------------------------------------------------
@@ -517,12 +532,13 @@ test("[E-PRO-4] a revoked relationship: a peer's profile and avatar read until t
   test.slow();
   const dave = await signedIn(browser, testInfo, DAVE);
   await signIn(page, ALICE);
+  let groupId: string | undefined;
   try {
     expect(await uploadAvatar(dave.page, TEAL)).toBe("avatar_set");
     const daveAvatar = await avatarSrc(dave.page);
     // Unrelated first.
     expect((await profileJSON(page.context(), DAVE_ID)).status).toBe(404);
-    const groupId = await createOwnGroup(dave.page, `Profiles ${suffix(testInfo)}`);
+    groupId = await createOwnGroup(dave.page, `Profiles ${suffix(testInfo)}`);
     await accept(page, await inviteToGroupByAddress(dave.page, groupId, ALICE_NAME), groupId);
     const shared = await profileJSON(page.context(), DAVE_ID);
     expect([shared.status, shared.body.name, shared.body.avatar]).toEqual([200, DAVE_NAME, { version: versionOf(daveAvatar), content_type: "image/png" }]);
@@ -534,7 +550,13 @@ test("[E-PRO-4] a revoked relationship: a peer's profile and avatar read until t
     const image = await fetchFrom(page.context(), daveAvatar);
     expect([image.status, image.headers["cache-control"], image.size]).toEqual([404, "no-store", 0]);
   } finally {
-    await restoreSeed(dave.page);
+    // alice's membership of dave's Group goes whether or not the scenario reached its removal (no flag: the members page
+    // is the record); dave's seed is restored even when that fails.
+    try {
+      if (groupId !== undefined) await removeIfMember(dave.page, groupId, [ALICE_NAME]);
+    } finally {
+      await restoreSeed(dave.page);
+    }
   }
 });
 
@@ -543,14 +565,16 @@ test("[E-PRO-5] the invitation picker shows an edited name only to issuers who m
   const sfx = suffix(testInfo);
   const override = `Alice Override ${sfx}`;
   await signIn(page, ALICE);
+  let dave: { context: BrowserContext; page: Page } | undefined;
+  let x: string | undefined;
   try {
     expect(await saveName(page, override)).toBe("profile_saved");
     expect(await uploadAvatar(page, TEAL)).toBe("avatar_set");
     const aliceAvatar = await avatarSrc(page);
     // dave (a plain member who owns his own Groups) shares no Group with alice: the candidate set is unchanged and she
     // is listed with her provider (seed) name; no avatar reference reaches the page; her profile is a 404 for him.
-    const dave = await signedIn(browser, testInfo, DAVE);
-    const x = await createOwnGroup(dave.page, `Picker X ${sfx}`);
+    dave = await signedIn(browser, testInfo, DAVE);
+    x = await createOwnGroup(dave.page, `Picker X ${sfx}`);
     const y = await createOwnGroup(dave.page, `Picker Y ${sfx}`);
     await dave.page.goto(membersOf(y));
     // OS009 (Plan A6/I-14; Beginify G120): dave's members page has no Organization picker and, as a Group owner, only the
@@ -586,7 +610,13 @@ test("[E-PRO-5] the invitation picker shows an edited name only to issuers who m
     await expectNoPicker(dave.page, [ALICE_NAME, override], "after removal");
     expect((await profileJSON(dave.context, ALICE_ID)).status).toBe(404);
   } finally {
-    await restoreSeed(page);
+    // alice's membership of dave's Group X goes whether or not the scenario reached its removal (no flag: the members
+    // page is the record), under her edited or her seed name; her seed is restored even when that fails.
+    try {
+      if (dave !== undefined && x !== undefined) await removeIfMember(dave.page, x, [override, ALICE_NAME]);
+    } finally {
+      await restoreSeed(page);
+    }
   }
 });
 
