@@ -19,6 +19,7 @@ import {
   type LocalContrast,
   type PairResult,
 } from "./support/contrast";
+import { expectProjectTheme } from "./support/appearance-seed";
 import { computedColor, cssToRgba, distance, hex, over, rgb } from "./support/color";
 import { openReady } from "./support/fonts";
 import { expect, test } from "./support/page-errors";
@@ -89,6 +90,8 @@ test("[S-CONTRAST] shell: rendered text and non-text contrast at rest, hover and
   await storeMode(page, "system");
   await openReady(page);
   await page.mouse.move(0, 0);
+  // After its own System store: the stored System resolves to the emulated OS scheme (the project's colorScheme).
+  await expectProjectTheme(page, "[S-CONTRAST] rest/hover/focus / (stored System)");
   const dark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
   const r: PairResult[] = [];
 
@@ -297,6 +300,8 @@ test("[S-CONTRAST] shell: local worst-case text contrast over the overview image
     await openReady(page);
     if (vp.textScale !== 1) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     await page.mouse.move(0, 0);
+    // OS005 (E9 follow-up): each viewport's load is measured in the project's appearance.
+    await expectProjectTheme(page, `[S-CONTRAST] local ${vp.name} /`);
     for (const [name, selector, min] of targets) {
       const local = await localTextContrast(page, `${vp.name} ${name}`, page.locator(selector), min);
       results.push(local);
