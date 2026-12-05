@@ -7,6 +7,8 @@ import { request as playwrightRequest, type APIRequestContext, type Browser, typ
 
 import { expectAxeClean } from "./support/contrast";
 import { expectFocusMotion } from "./support/form-controls";
+import { APPEARANCE_STORAGE_KEY } from "@/lib/appearance";
+import { contextAppearanceState } from "./support/appearance-seed";
 import { issueGroupAddressInvitation } from "./support/invitation-link";
 import { expect, test } from "./support/page-errors";
 import { observe, sanitizeHtml, sanitizeUrl } from "./support/sanitize";
@@ -80,6 +82,7 @@ async function open(browser: Browser, testInfo: TestInfo): Promise<{ context: Br
     baseURL: ORIGIN_A,
     colorScheme: testInfo.project.use.colorScheme,
     viewport: testInfo.project.use.viewport,
+    storageState: contextAppearanceState(testInfo, ORIGIN_A),
   });
   track(context);
   tracking.contexts.push(context);
@@ -1632,9 +1635,13 @@ test("[E-BRD-1] the branded custom host renders its label escaped and its palett
   const sheet = await tenantStylesheet(page);
   expect(sheet, "Light block carries the seeded primary").toMatch(/^html:root:not\(\.dark\)\{[^}]*--primary:#0a5a4d[;}]/);
   expect(sheet, "Dark block carries the seeded primary").toMatch(/html\.dark:root\{[^}]*--primary:#3fb8a3[;}]/);
+  // OS005 r5 (E9, Codex 1c2bb62b): an unset preference is Dark and does not follow the OS, so the portal origin stores the
+  // System choice first (the stylesheet checks above are from the first HTML and unaffected).
+  await page.evaluate((key) => window.localStorage.setItem(key, "system"), APPEARANCE_STORAGE_KEY);
+  await page.reload();
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    // No stored choice: the theme provider follows the OS and re-classes <html>.
+    // The stored System choice: the theme provider follows the OS and re-classes <html>.
     await expect.poll(() => page.evaluate((s) => document.documentElement.classList.contains(s), scheme), { message: `<html> class follows OS ${scheme}` }).toBe(true);
     expect(await tenantColour(page, "primary"), `${scheme} primary`).toBe(SEED_COLOURS[scheme].primary);
     expect(await tenantColour(page, "background"), `${scheme} background`).toBe(SEED_COLOURS[scheme].background);
