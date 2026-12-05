@@ -113,6 +113,7 @@ type probe struct {
 	hasBody    bool
 	timeout    time.Duration
 	abortAfter time.Duration
+	bodyShown  int
 	client     *http.Client
 }
 
@@ -135,6 +136,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	abortAfter := fs.Duration("abort-after", 0, "client-side abort after this duration")
 	parallel := fs.Int("parallel", 0, "number of concurrent requests with generated contexts")
 	out := fs.String("out", "", "output file (default stdout)")
+	// OS005: a styled HTML response (the logout return page) exceeds the default; a probe that must match its text raises
+	// the shown limit for that request only. The read cap (maxBodyRead) is unchanged.
+	bodyMax := fs.Int("body-max", maxBodyShown, "largest UTF-8 body printed in the result (bytes)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -153,6 +157,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *timeout <= 0 || *abortAfter < 0 || (parallelSet && (*parallel < 1 || *parallel > maxParallel)) {
 		return usage(stderr, "invalid --timeout, --abort-after or --parallel")
 	}
+	if *bodyMax < 0 || *bodyMax > maxBodyRead {
+		return usage(stderr, "invalid --body-max")
+	}
 	if !tokenRe.MatchString(*method) {
 		return usage(stderr, "invalid --method")
 	}
@@ -167,7 +174,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if u, err := url.Parse(target); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return usage(stderr, "invalid URL")
 	}
-	p := &probe{method: *method, target: target, timeout: *timeout, abortAfter: *abortAfter}
+	p := &probe{method: *method, target: target, timeout: *timeout, abortAfter: *abortAfter, bodyShown: *bodyMax}
 	for _, h := range headerArgs {
 		name, value, ok := strings.Cut(h, ":")
 		if !ok || !tokenRe.MatchString(name) {
@@ -366,7 +373,7 @@ func (p *probe) do(gen *SentContext) Result {
 	sum := sha256.Sum256(data)
 	res.BodySHA256 = hex.EncodeToString(sum[:])
 	res.BodyBytes = len(data)
-	if len(data) <= maxBodyShown && utf8.Valid(data) {
+	if len(data) <= p.bodyShown && utf8.Valid(data) {
 		s := string(data)
 		res.Body = &s
 	}

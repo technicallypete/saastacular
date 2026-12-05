@@ -7291,7 +7291,7 @@ identity_probes() { # identity_probes DEST
   [[ "$st" == 503 && "$body" == *"Sign-out failed"* && "$(idn_get p4-logout .cache_control)" == no-store ]] || { ok=0; log "sign-out with PostgreSQL paused: $st"; }
   # C7: the provider sign-out's return route with the store unavailable answers 503 and claims no outcome.
   docker pause "$pg" >/dev/null 2>&1
-  idn_hp "$web" p4-return --url http://127.0.0.1:3000/auth/logout-return --header "Host: org-a.localhost:543" --header-file "Cookie=/in/cookie-logout" --timeout 20s
+  idn_hp "$web" p4-return --url http://127.0.0.1:3000/auth/logout-return --header "Host: org-a.localhost:543" --header-file "Cookie=/in/cookie-logout" --timeout 20s --body-max 262144
   docker unpause "$pg" >/dev/null 2>&1
   st="$(idn_get p4-return .status)"; body="$(idn_get p4-return .body)"
   [[ "$st" == 503 && "$body" == *"Sign-out status unavailable"* && "$body" != *"WorkOS session"* && "$(idn_get p4-return .cache_control)" == no-store ]] || { ok=0; log "logout return with PostgreSQL paused: $st"; }
