@@ -18,6 +18,7 @@ import { RadioGroup } from "@/components/ui/radio-group";
 import { Text, TextLink } from "@/components/vestive/typography";
 import { runtimeConfig } from "@/lib/config";
 import {
+  ASSOCIATION_CHANGED,
   fieldError,
   getGroup,
   getProfile,
@@ -27,7 +28,9 @@ import {
   PAGE_SIZE,
   PICKER_SAVED,
   pickerReadRows,
+  replaceStatus,
   selectableProfiles,
+  STALE_ASSOCIATION,
   type PickerReadRows,
   type PickerRow,
 } from "@/lib/onboarding-client";
@@ -51,7 +54,11 @@ import { ONBOARDING_PANE, onboardingLocation, onboardingNav, pickerNav, PROFILE_
 // Settings › Workspace (the counted Workspace carrier), every view drawn after core answers the Group read shows the
 // Settings Back first and keeps the carrier on its paging links and form actions; a refusal or failure before that read
 // never shows it. The first use also offers a non-mutating Skip to the Workspace. Nothing here grants anything: core
-// decides every row, every read and every write. Replacing the attached profile is not offered here.
+// decides every row, every read and every write.
+// OS005 L5c (Plan r5 §4.5 "Manager, Workspace complete", §7.1, E1; source G119 Plan r2 §5.3, §5.4): a completed
+// Workspace's manager replaces the attached profile here. The read list becomes a radio form posting to the replace route
+// with the server-read association as expected_business_profile_id and its row checked; Create new posts mode=new to the
+// same route; the secondary action is Cancel. The first use, the non-manager view and refusals are unchanged.
 // OS005 L5b (Plan r5 §3.4, §5 lane L5; source G121 R46, R47, MR 2): every view drawn after core answers the Group read
 // is a Settings-level page of the Workspace frame: the shared page bar (L2 PageHeader through the frame's pageHead,
 // "dedicated" variant) titled with the page's name, its one round Back to the Settings section that lists this page (the
@@ -145,6 +152,80 @@ function ProfileReadRows({ rows, edits, links }: { rows: readonly Row[]; edits: 
         );
       })}
     </ul>
+  );
+}
+
+// OS005 L5c: one replace row's name line (the Current and Read-only badges) and facts line.
+function PickRowText({ p, readOnly }: { p: Row; readOnly: boolean }) {
+  return (
+    <>
+      <span className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="min-w-0 [overflow-wrap:anywhere]">{p.displayName}</span>
+        {p.current ? (
+          <Badge variant="default" data-testid="profile-row-current">
+            Current
+          </Badge>
+        ) : null}
+        {readOnly ? (
+          <Badge variant="outline" data-testid="profile-read-only">
+            Read-only
+          </Badge>
+        ) : null}
+      </span>
+      <span className="mt-0.5 block text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="profile-row-facts">
+        {profileFacts(p)}
+      </span>
+    </>
+  );
+}
+
+// OS005 L5c (source G119 Plan r2 §5.3): the completed manager's replace rows, in the read list's order. A usable row
+// (core's can_select hint on the listed page, or the attached profile itself) is a kit RadioChoice of the enclosing
+// RadioGroup; any other row draws the same text with the Read-only badge. Every row keeps Open, and a row core marks
+// can_update also offers Edit, each named with the row's profile. Without a usable row this is a plain list (no radio).
+function ProfilePickRows({ rows, usable, links }: { rows: readonly Row[]; usable: (p: Row) => boolean; links: RowLinks }) {
+  const choices = rows.some(usable);
+  return (
+    <div
+      role={choices ? undefined : "list"}
+      aria-label={choices ? undefined : "Business Profiles"}
+      className="grid min-w-0 gap-0 divide-y divide-border rounded-lg border border-border"
+      data-testid="profile-rows"
+    >
+      {rows.map((p) => {
+        const choice = usable(p);
+        return (
+          <div
+            key={p.id}
+            role={choices ? undefined : "listitem"}
+            className="flex min-h-11 min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3"
+            data-testid={choice ? undefined : "profile-row-read-only"}
+          >
+            {choice ? (
+              // The kit radio is named from its Label only once hydrated, so the server-rendered radio carries the
+              // Label's own visible text as its name.
+              <RadioChoice value={p.id} aria-label={`${p.displayName} ${profileFacts(p)}`}>
+                <PickRowText p={p} readOnly={false} />
+              </RadioChoice>
+            ) : (
+              <div className="min-w-0 text-sm leading-snug">
+                <PickRowText p={p} readOnly />
+              </div>
+            )}
+            <div className="flex flex-wrap gap-4 text-sm" data-testid="profile-row-actions">
+              <TextLink href={links.open(p.id)} aria-label={`Open ${p.displayName}`}>
+                Open
+              </TextLink>
+              {p.canUpdate ? (
+                <TextLink href={links.edit(p.id)} aria-label={`Edit ${p.displayName}`} data-testid="profile-row-edit">
+                  Edit
+                </TextLink>
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -247,6 +328,23 @@ export default async function GroupOnboarding({ params, searchParams }: { params
     const page = await listPage();
     if (!page.ok) return r.refused(page.error);
     const rows = await pickerReadRows(page.value, group.businessProfileId, (pid) => getProfile(r.lookup(), r.credential, r.origin, pid));
+    // OS005 L5c (Plan r5 §4.5; source G119 Plan r2 §5.3, §5.4): the read list is the replace form. A listed row core marks
+    // can_select, and the attached profile itself (saving it again is core's no-op), gets a radio; any other row stays
+    // Read-only with Open. The checked radio and expected_business_profile_id are the Group read's association only (never
+    // a list or query value); a failed current read checks nothing, so the required radio demands an explicit choice. Both
+    // forms post to the replace route (with the counted Settings carrier), where core re-decides every write.
+    const selectable = new Set(page.value.profiles.filter((p) => p.canSelect).map((p) => p.id));
+    const usable = (p: Row) => p.current || selectable.has(p.id);
+    const association = group.businessProfileId;
+    const checked = rows.rows.some((p) => p.current) ? association : null;
+    const replaceAction = at(`/groups/${group.id}/onboarding/replace`);
+    const refusal = fieldError(param(query.error));
+    const replaced = replaceStatus(param(query.status));
+    const stale = param(query.error) === ASSOCIATION_CHANGED;
+    const expected = association === null ? null : <input type="hidden" name="expected_business_profile_id" value={association} />;
+    // Cancel writes nothing: to the originating Settings section when the request's counted carrier is present, else the
+    // Workspace.
+    const cancel = <TextLink href={fromSettings === undefined ? `/groups/${group.id}` : settingsBack(fromSettings)}>Cancel</TextLink>;
     return view(
       <section id="business-profile" aria-labelledby="onboarding-title" className={column}>
         {settingsReturn}
@@ -260,8 +358,67 @@ export default async function GroupOnboarding({ params, searchParams }: { params
           </Text>
         </header>
         {saved}
+        {replaced === undefined ? null : (
+          <div data-testid="onboarding-replace-status">
+            <StatusMessage message={replaced} />
+          </div>
+        )}
+        {stale ? (
+          <div data-testid="onboarding-replace-stale">
+            <StatusMessage message={STALE_ASSOCIATION} />
+          </div>
+        ) : null}
         <StatusMessage message={ALREADY_COMPLETE} />
-        <ReadList rows={rows} edits links={links} paging={paging} />
+        <div id="existing-profile" className="grid min-w-0 gap-6" data-testid="profile-read-list">
+          {rows.currentUnavailable ? (
+            <div data-testid="onboarding-current-unavailable">
+              <StatusMessage message={CURRENT_UNAVAILABLE} />
+            </div>
+          ) : null}
+          {rows.rows.length === 0 ? (
+            <StatusMessage message={NO_READABLE} />
+          ) : rows.rows.some(usable) ? (
+            <form method="post" action={replaceAction} className="grid min-w-0 gap-6" data-testid="profile-existing-form">
+              <input type="hidden" name="csrf_token" value={r.csrfToken} />
+              <input type="hidden" name="mode" value="existing" />
+              {expected}
+              <FieldSet className="min-w-0">
+                <FieldLegend id="existing-profile-legend" variant="label">
+                  My Business Profiles
+                </FieldLegend>
+                <RadioGroup name="business_profile_id" required defaultValue={checked ?? undefined} aria-labelledby="existing-profile-legend">
+                  <ProfilePickRows rows={rows.rows} usable={usable} links={links} />
+                </RadioGroup>
+              </FieldSet>
+              <div className="flex flex-wrap items-center gap-6" data-testid="profile-existing-actions">
+                <PendingSubmit label="Attach profile" pendingLabel="Attaching the Business Profile…" />
+                {cancel}
+              </div>
+            </form>
+          ) : (
+            <>
+              <ProfilePickRows rows={rows.rows} usable={usable} links={links} />
+              <div data-testid="profile-existing-cancel">{cancel}</div>
+            </>
+          )}
+          {paging(rows.next)}
+        </div>
+        <section id="new-profile" aria-labelledby="new-profile-title" className={`${SECTION} mt-6`}>
+          <PageHeading level={2} scale="app" id="new-profile-title">
+            Create a new Business Profile
+          </PageHeading>
+          <StatusMessage message={refusal === undefined ? undefined : "A value was not in the accepted form, so nothing was changed."} />
+          <form method="post" action={replaceAction} aria-labelledby="new-profile-title" className="grid min-w-0 gap-8" data-testid="profile-new-form">
+            <input type="hidden" name="csrf_token" value={r.csrfToken} />
+            <input type="hidden" name="mode" value="new" />
+            {expected}
+            <ProfileFields error={refusal} />
+            <div className="flex flex-wrap items-center gap-6" data-testid="profile-new-actions">
+              <PendingSubmit label="Create and attach" pendingLabel="Creating the Business Profile…" />
+              {cancel}
+            </div>
+          </form>
+        </section>
         <div>
           <TextLink href={`/groups/${group.id}`}>Open the Workspace</TextLink>
         </div>
