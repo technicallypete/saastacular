@@ -961,10 +961,15 @@ test("[E-MEM-11] a Group-only manager's members page offers only the address for
   const csrf = await csrfOf(page);
   // Organization members outside research (research holds bob and dave): none of them may be named to bob.
   const outside = [ALICE_NAME, "Carol Example", "Frank Example"];
-  const addressOnly = async (path: string, label: string): Promise<string> => {
-    await page.goto(path);
+  // OS005 L4j2: the forms moved to the Invite page; the members page (open here) still names none of `outside`.
+  const membersHtml = await page.content();
+  for (const name of outside) expect(membersHtml.includes(name), `members page: ${name} is not disclosed`).toBe(false);
+  // path null: the Invite page reached through the members page's Invite entry.
+  const addressOnly = async (path: string | null, label: string): Promise<string> => {
+    if (path === null) await openInvite(page, membersOf(RESEARCH));
+    else await page.goto(path);
     await expect(page.getByTestId("invitation-form"), `${label}: no picker form`).toHaveCount(0);
-    await expect(page.getByLabel("Organization member"), `${label}: no Workspace member field`).toHaveCount(0);
+    await expect(page.getByLabel("Organization member"), `${label}: no Organization member field`).toHaveCount(0);
     await expect(page.locator('[name="intended_user_id"]'), `${label}: no user-id field`).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 2, name: "Invite by email address" }), label).toBeVisible();
     const form = page.getByTestId("invitation-address-form");
@@ -977,9 +982,9 @@ test("[E-MEM-11] a Group-only manager's members page offers only the address for
     for (const name of outside) expect(html.includes(name), `${label}: ${name} is not disclosed`).toBe(false);
     return form.innerText();
   };
-  const plain = await addressOnly(membersOf(RESEARCH), "members page");
+  const plain = await addressOnly(null, "Invite page");
   // A followed candidates cursor changes nothing: the page reads no candidates at all.
-  const cursored = await addressOnly(`${membersOf(RESEARCH)}?candidates_after=${ALICE_ID}`, "members page with a cursor");
+  const cursored = await addressOnly(`${membersOf(RESEARCH)}/invite?candidates_after=${ALICE_ID}`, "Invite page with a cursor");
   expect(cursored, "the cursor answers the same form").toBe(plain);
   // A forged issue by user id with bob's own valid token is refused before any recipient check: an Organization member's
   // id and a random id answer the same refusal, so the write path is no membership oracle either.
@@ -1003,7 +1008,7 @@ test("[E-MEM-11] a Group-only manager's members page offers only the address for
   const frank = await open(browser, testInfo);
   await signIn(frank.page, FRANK);
   const groupId = await createOwnGroup(frank.page, `Picker ${suffix(testInfo)}`);
-  await frank.page.goto(membersOf(groupId));
+  await openInvite(frank.page, membersOf(groupId));
   const form = frank.page.getByTestId("invitation-form");
   await expect(form).toBeVisible();
   await chooseOption(form.getByLabel("Organization member"), ALICE_NAME);
@@ -1015,7 +1020,7 @@ test("[E-MEM-12] a Group owner issues an address invitation by keyboard only; th
   const groupId = await createOwnGroup(page, `Address ${suffix(testInfo)}`);
   const address = `invitee-${suffix(testInfo)}@identity.test`;
   observe(address);
-  await page.goto(membersOf(groupId));
+  await openInvite(page, membersOf(groupId));
   await expect(page.getByTestId("invitation-form"), "no picker for a Group-only manager").toHaveCount(0);
   const form = page.getByTestId("invitation-address-form");
   await tabTo(page, form.getByLabel("Email address", { exact: true }), "the Email address field");
@@ -1162,15 +1167,17 @@ test("[E-MEM-15] an ordinary Group member reads the roster: every member's name 
   await alice.page.goto(membersOf(groupId));
   const main = alice.page.getByRole("main");
   await expect(main.getByTestId("roster-directory")).toBeVisible();
-  const roster = main.getByRole("table", { name: "Members" });
+  // OS005 L4i: the roster is a list (roster-table) labelled by its "Members" heading, no longer a table.
+  const roster = main.getByRole("list", { name: "Members" });
   await expect(roster).toBeVisible();
+  await expect(roster).toHaveAttribute("data-testid", "roster-table");
   const row = (name: string) => roster.getByTestId("roster-row").filter({ hasText: name });
   await expect(roster.getByTestId("roster-row")).toHaveCount(2);
   await expect(row("Bob Example").getByTestId("roster-role")).toContainText("Owner");
   await expect(row(ALICE_NAME).getByTestId("roster-role")).toContainText("Member");
   await expect(row(ALICE_NAME).getByTestId("roster-self")).toBeVisible();
   await expect(row("Bob Example").getByTestId("roster-self")).toHaveCount(0);
-  for (const id of ["invitation-address-form", "invitation-form", "invitation-row", "member-table"]) await expect(main.getByTestId(id), `alice: no ${id}`).toHaveCount(0);
+  for (const id of ["invitation-address-form", "invitation-form", "members-invite-entry", "invitation-row", "member-table"]) await expect(main.getByTestId(id), `alice: no ${id}`).toHaveCount(0);
   await expect(main.getByText("Invited by email"), "no pending invitation").toHaveCount(0);
   await expect(main.getByText("Pending", { exact: true }), "no pending invitation").toHaveCount(0);
   await expect(main.getByRole("button", { name: /^(Remove|Make|Change role|Revoke)/ }), "no manage controls").toHaveCount(0);
@@ -1198,7 +1205,7 @@ test("[S-MEM-A11Y] the address form and the read-only roster: keyboard reach, ax
   await signIn(page, BOB);
   const groupId = await createOwnGroup(page, `A11y ${suffix(testInfo)}`);
   const link = await inviteToGroupByAddress(page, groupId, ALICE, "Member");
-  await page.goto(membersOf(groupId));
+  await openInvite(page, membersOf(groupId));
   const form = page.getByTestId("invitation-address-form");
   await tabTo(page, form.getByLabel("Email address", { exact: true }), "Email address");
   await tabTo(page, form.getByLabel("Role"), "Role");
@@ -1208,7 +1215,7 @@ test("[S-MEM-A11Y] the address form and the read-only roster: keyboard reach, ax
   await signIn(alice.page, ALICE);
   await acceptByAddress(alice.page, link, ALICE, groupId);
   await alice.page.goto(membersOf(groupId));
-  await expect(alice.page.getByRole("table", { name: "Members" })).toBeVisible();
+  await expect(alice.page.getByRole("main").getByRole("list", { name: "Members" })).toBeVisible();
   await audit(alice.page, "roster");
 });
 

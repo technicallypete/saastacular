@@ -287,11 +287,17 @@ async function createOwnGroup(page: Page, name: string): Promise<string> {
 
 const membersOf = (groupId: string) => `/groups/${groupId}/members`;
 const memberRow = (page: Page, name: string) => page.getByTestId("member-row").filter({ hasText: name });
+// OS005 L4j2: the invite forms live only on the dedicated Invite view, reached from the members page's Invite entry.
+async function openInvite(page: Page, membersPath: string): Promise<void> {
+  await page.goto(membersPath);
+  await page.getByTestId("members-invite").click();
+  await page.waitForURL((u) => u.pathname === `${membersPath}/invite`);
+}
 
-// The candidate names of the invitation form's Workspace member picker (the kit Select's options), then closed.
+// The candidate names of the Invite page's Organization member picker (the kit Select's options), then closed.
 async function pickerNames(page: Page): Promise<string[]> {
   const popup = page.locator(SELECT_POPUP);
-  await page.getByTestId("invitation-form").getByLabel("Workspace member").click();
+  await page.getByTestId("invitation-form").getByLabel("Organization member").click();
   await expect(popup).toBeVisible();
   const names = (await popup.getByRole("option").allTextContents()).map((t) => t.trim());
   await page.keyboard.press("Escape");
@@ -310,12 +316,12 @@ async function inviteToGroupByAddress(page: Page, groupId: string, name: string)
   return link;
 }
 
-// OS009: a Group-only manager's members page (already open) has no Organization member picker and names none of
-// `hidden`; as the Group's owner and a current Organization member the caller has the address section instead.
+// OS009: a Group-only manager's Invite page (already open; OS005 L4j2) has no Organization member picker and names none
+// of `hidden`; as the Group's owner and a current Organization member the caller has the address section instead.
 async function expectNoPicker(page: Page, hidden: readonly string[], label: string) {
   await expect(page.getByTestId("invitation-address-form"), `${label}: the address form`).toBeVisible();
   await expect(page.getByTestId("invitation-form"), `${label}: no Organization member picker`).toHaveCount(0);
-  await expect(page.getByLabel("Workspace member"), `${label}: no Workspace member field`).toHaveCount(0);
+  await expect(page.getByLabel("Organization member"), `${label}: no Organization member field`).toHaveCount(0);
   const html = await page.content();
   for (const [i, name] of hidden.entries()) expect(html.includes(name), `${label}: hidden name ${i} is not disclosed`).toBe(false);
 }
@@ -552,8 +558,8 @@ test("[E-PRO-5] the invitation picker shows an edited name only to issuers who m
     const dave = await signedIn(browser, testInfo, DAVE);
     const x = await createOwnGroup(dave.page, `Picker X ${sfx}`);
     const y = await createOwnGroup(dave.page, `Picker Y ${sfx}`);
-    await dave.page.goto(membersOf(y));
-    // OS009 (Plan A6/I-14; Beginify G120): dave's members page has no Organization picker and, as a Group owner, only the
+    await openInvite(dave.page, membersOf(y));
+    // OS009 (Plan A6/I-14; Beginify G120): dave's Invite page has no Organization picker and, as a Group owner, only the
     // address section: neither of alice's names is disclosed to him.
     await expectNoPicker(dave.page, [ALICE_NAME, override], "unrelated");
     expect(await dave.page.content()).not.toContain(`/profiles/${ALICE_ID}/avatar`);
@@ -562,7 +568,7 @@ test("[E-PRO-5] the invitation picker shows an edited name only to issuers who m
     // the edited name, and the table her thumbnail.
     const frank = await signedIn(browser, testInfo, FRANK);
     const f = await createOwnGroup(frank.page, `Picker F ${sfx}`);
-    await frank.page.goto(membersOf(f));
+    await openInvite(frank.page, membersOf(f));
     const names = await pickerNames(frank.page);
     expect(names).toContain(override);
     expect(names).not.toContain(ALICE_NAME);
@@ -576,13 +582,13 @@ test("[E-PRO-5] the invitation picker shows an edited name only to issuers who m
     await accept(page, await inviteToGroupByAddress(dave.page, x, ALICE_NAME), x);
     await dave.page.goto(membersOf(x));
     await expect(memberRow(dave.page, override).getByTestId("member-avatar-image")).toBeVisible();
-    await dave.page.goto(membersOf(y));
+    await openInvite(dave.page, membersOf(y));
     await expectNoPicker(dave.page, [ALICE_NAME, override], "after joining X");
     const visible = await profileJSON(dave.context, ALICE_ID);
     expect([visible.status, visible.body.name, visible.body.avatar]).toEqual([200, override, { version: versionOf(aliceAvatar), content_type: "image/png" }]);
     // dave removes her from X: still no picker, and her profile is a 404 for him.
     await removeFromGroup(dave.page, x, override);
-    await dave.page.goto(membersOf(y));
+    await openInvite(dave.page, membersOf(y));
     await expectNoPicker(dave.page, [ALICE_NAME, override], "after removal");
     expect((await profileJSON(dave.context, ALICE_ID)).status).toBe(404);
   } finally {
