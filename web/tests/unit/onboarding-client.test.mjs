@@ -517,6 +517,87 @@ describe("picker return carrier", () => {
 
 // OS005 (Plan r4 §4.5; lane L5): a completed picker's read rows. The attached profile is the Group read's association:
 // marked in place when listed, otherwise read by id and pinned once; the page's rows, order and cursor stay core's.
+// OS005 (Plan r5 §7.1, E1; lane L5c; source G119 Plan r2 §4.2, §4.4): the completed picker's replace call. One PUT with
+// the documented fields only; malformed ids refused locally; a success must agree with the choice (still complete, the
+// chosen association for an existing profile, a different one for a new profile), otherwise it is malformed.
+describe("replace client", () => {
+  const input = { display_name: "Acme", legal_name: null, description: null, industry: null, website: null };
+  const attached = (profileId, extra = {}) => () => Response.json({ group: { ...G2, business_profile_id: profileId, ...extra } });
+
+  it("sends one PUT with origin, csrf_token, mode, the expected association and exactly one of business_profile_id or profile", async () => {
+    for (const [choice, body] of [
+      [{ mode: "existing", businessProfileId: ID(8) }, { origin: ORIGIN, csrf_token: CSRF, mode: "existing", expected_business_profile_id: ID(9), business_profile_id: ID(8) }],
+      [{ mode: "new", profile: input }, { origin: ORIGIN, csrf_token: CSRF, mode: "new", expected_business_profile_id: ID(9), profile: input }],
+    ]) {
+      calls = [];
+      reply = attached(choice.mode === "existing" ? ID(8) : ID(7));
+      const r = await onb.replaceBusinessProfile(CTX, SECRET, M, ID(2), ID(9), choice);
+      assert.equal(r.ok, true, choice.mode);
+      const c = only();
+      assert.equal(c.url, `${CORE}/internal/v1/groups/${ID(2)}/business-profile`);
+      assert.equal(c.init.method, "PUT");
+      assert.deepEqual(JSON.parse(c.init.body), body);
+      assert.deepEqual(headersOf(c.init), Object.fromEntries(Object.entries(WRITE_HEADERS).sort()));
+      assert.equal(c.init.redirect, "error");
+      assert.equal(c.init.cache, "no-store");
+    }
+  });
+  it("refuses a malformed path id as not_found and a malformed expected or chosen id as invalid_request, without calling core", async () => {
+    const existing = { mode: "existing", businessProfileId: ID(8) };
+    for (const id of ["x", UPPER, ""]) {
+      assert.deepEqual(await onb.replaceBusinessProfile(CTX, SECRET, M, id, ID(9), existing), { ok: false, error: "not_found" }, id);
+    }
+    for (const [expected, choice] of [
+      ["x", existing],
+      [UPPER, existing],
+      ["", { mode: "new", profile: input }],
+      [ID(9), { mode: "existing", businessProfileId: "x" }],
+      [ID(9), { mode: "existing", businessProfileId: UPPER }],
+    ]) {
+      assert.deepEqual(await onb.replaceBusinessProfile(CTX, SECRET, M, ID(2), expected, choice), { ok: false, error: "invalid_request" }, `${expected} ${JSON.stringify(choice)}`);
+    }
+    assert.equal(calls.length, 0);
+  });
+  it("accepts a success that agrees with the choice: the chosen profile, core's no-op, or a new association", async () => {
+    reply = attached(ID(8));
+    let r = await onb.replaceBusinessProfile(CTX, SECRET, M, ID(2), ID(9), { mode: "existing", businessProfileId: ID(8) });
+    assert.equal(r.ok && r.value.businessProfileId, ID(8));
+    reply = attached(ID(9));
+    r = await onb.replaceBusinessProfile(CTX, SECRET, M, ID(2), ID(9), { mode: "existing", businessProfileId: ID(9) });
+    assert.equal(r.ok && r.value.businessProfileId, ID(9));
+    reply = attached(ID(7));
+    r = await onb.replaceBusinessProfile(CTX, SECRET, M, ID(2), ID(9), { mode: "new", profile: input });
+    assert.equal(r.ok && r.value.complete, true);
+  });
+  it("treats an inconsistent success answer as malformed", async () => {
+    for (const [answer, choice] of [
+      [attached(ID(7)), { mode: "existing", businessProfileId: ID(8) }],
+      [attached(ID(9)), { mode: "new", profile: input }],
+      [attached(null, { complete: false }), { mode: "existing", businessProfileId: ID(8) }],
+      [() => Response.json({ group: { ...G2, id: ID(3), business_profile_id: ID(8) } }), { mode: "existing", businessProfileId: ID(8) }],
+      [() => Response.json({ group: { ...G2, business_profile_id: ID(8) } }, { status: 201 }), { mode: "existing", businessProfileId: ID(8) }],
+      [() => Response.json({ group: { ...G2, business_profile_id: ID(8) }, extra: true }), { mode: "existing", businessProfileId: ID(8) }],
+    ]) {
+      reply = answer;
+      assert.deepEqual(await onb.replaceBusinessProfile(CTX, SECRET, M, ID(2), ID(9), choice), { ok: false, error: "malformed" }, JSON.stringify(choice));
+    }
+  });
+  it("reduces core's refusals to closed outcomes: stale or missing association, authority and field refusals", async () => {
+    for (const [body, status, expected] of [
+      [{ error: "conflict", field: "association_changed" }, 409, { ok: false, error: "conflict", field: "association_changed" }],
+      [{ error: "conflict", field: "association_missing" }, 409, { ok: false, error: "conflict", field: "association_missing" }],
+      [{ error: "forbidden" }, 403, { ok: false, error: "forbidden" }],
+      [{ error: "not_found" }, 404, { ok: false, error: "not_found" }],
+      [{ error: "invalid_request", field: "invalid_id" }, 400, { ok: false, error: "invalid_request", field: "invalid_id" }],
+      [{ error: "csrf_failed" }, 403, { ok: false, error: "csrf_failed" }],
+      [{ error: "forbidden", field: "association_changed" }, 403, { ok: false, error: "malformed" }],
+    ]) {
+      reply = () => Response.json(body, { status });
+      assert.deepEqual(await onb.replaceBusinessProfile(CTX, SECRET, M, ID(2), ID(9), { mode: "existing", businessProfileId: ID(8) }), expected, JSON.stringify(body));
+    }
+  });
+});
+
 describe("completed picker read rows", () => {
   const row = (n, extra = {}) => ({ id: ID(n), displayName: `P${n}`, industry: n % 2 === 0 ? null : "Retail", canSelect: n % 3 === 0, canUpdate: n % 2 === 1, ...extra });
   const PAGE = { profiles: [row(3), row(4), row(5)], next: ID(5) };
