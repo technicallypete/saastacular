@@ -592,10 +592,13 @@ test("[S-LANDMARKS] Organization labels: one banner, Primary and Workspace areas
   await expect(page.getByRole("navigation", { name: "Workspace areas" })).toHaveCount(1);
   await expect(page.getByRole("main")).toHaveCount(1);
   await expect(page.getByRole("contentinfo")).toHaveCount(1);
-  const areas = page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link");
-  await expect(areas).toHaveText(["Groups", "Business Profiles", "Members"]);
-  const current = await areas.evaluateAll((as) => as.filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.getAttribute("href")));
-  expect(current).toEqual(["/organization/members"]);
+  // OS005: the Workspace shell's rail is the Workspace areas navigation. The Organization labels page selects no
+  // Workspace, so the rail draws the no-Workspace layout with no Workspace destination, and no rail link is the current page.
+  const areas = page.getByRole("navigation", { name: "Workspace areas" });
+  await expect(areas.getByTestId("workspace-none")).toHaveCount(1);
+  await expect(areas.locator("a[data-destination]")).toHaveCount(0);
+  const current = await areas.getByRole("link").evaluateAll((as) => as.filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.getAttribute("href")));
+  expect(current).toEqual([]);
   const levels = await page.locator("h1, h2, h3, h4, h5, h6").evaluateAll((hs) => hs.map((h) => Number(h.tagName[1])));
   expect(levels.filter((l) => l === 1)).toHaveLength(1);
   expect(levels[0]).toBe(1);

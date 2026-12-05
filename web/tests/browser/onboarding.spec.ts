@@ -19,8 +19,9 @@ import { contextAppearanceState } from "./support/appearance-seed";
 // Studio"; Organization B holds "Operations Partner". Both projects run against the same database one after the other,
 // so every Group a test creates carries a per-run suffix. Pages that answer an error status are reached only through
 // same-origin fetches from extra pages, so the default page's S-ERRORS check covers every page the user sees. Every
-// member tenant page carries the Workspace areas navigation (G018 decision (b)); the landmark and navigation checks
-// below include it. G060 (r1 C6, correction02 C02-4) adds E-ONB-8: carol (Organization A's owner) and frank read an
+// member tenant page drawn in the Workspace shell carries the Workspace areas navigation (OS005: a selected Workspace's
+// one Home destination; /account keeps the plain frame without it); the landmark and navigation checks below include
+// it. G060 (r1 C6, correction02 C02-4) adds E-ONB-8: carol (Organization A's owner) and frank read an
 // incomplete Group of alice's without onboarding it unless carol turns the Group-administration override on; the test
 // always ends with the override off. OS005 L5d adds E-ONB-9: a completed Workspace's manager replaces its Business
 // Profile on spec-created Workspaces and profiles only (the seeded associations are never changed).
@@ -723,14 +724,16 @@ test("[E-ONB-7] onboarding navigation leaves the member's MCP connections unchan
   };
   const before = await connections();
   expect(before.length).toBeGreaterThan(0);
-  await page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link", { name: "Groups" }).click();
-  await page.waitForURL((u) => u.pathname === "/groups");
+  // OS005: the connections page is the legacy frame (no Workspace rail), and dave's launcher lists his one Workspace with
+  // no All Workspaces row, so the Workspaces list opens by its address here.
+  await page.goto("/groups");
   expect(await groupNames(page)).toContain("Research");
   await page.goto(`/groups/${RESEARCH}`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Research");
   await page.getByTestId("group-profile").getByRole("link", { name: "View Business Profile" }).click();
   await page.waitForURL((u) => u.pathname === `/business-profiles/${RESEARCH_LABS}`);
-  await page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link", { name: "Business Profiles" }).click();
+  // The Business Profile's own All Business Profiles link (the rail has no Business Profiles destination).
+  await page.getByTestId("business-profiles-back-link").click();
   await page.waitForURL((u) => u.pathname === "/business-profiles");
   // Step 2 of New Group asks core for a suggested address only. dave creates no Group here: B-MCP-E2E, which runs
   // after this browser run, pins his selectable Groups of Organization A to research alone.
@@ -1038,32 +1041,45 @@ test("[E-ONB-9] a completed Workspace's manager replaces its Business Profile wi
   expect(get.status).toBe(405);
 });
 
-// --- member-page landmarks and navigation (S-LANDMARKS and S-NAV of the tenant shell with Workspace areas) ------------
+// --- member-page landmarks and navigation (S-LANDMARKS and S-NAV of the Workspace shell's rail) -----------------------
+// OS005: the Workspace shell's rail is the Workspace areas navigation. A selected Workspace has exactly one destination,
+// Home (/groups/{id}), current only on the Group page itself; a page without a selected Workspace has none. /account is
+// the legacy frame, which draws no areas navigation (components/layout/app-shell.tsx).
 
-const MEMBER_PAGES: readonly { path: string; area: "groups" | "business-profiles" | null }[] = [
-  { path: "/groups", area: "groups" },
-  { path: "/groups/new", area: "groups" },
-  { path: `/groups/${RESEARCH}`, area: "groups" },
-  { path: "/business-profiles", area: "business-profiles" },
-  { path: `/business-profiles/${RESEARCH_LABS}`, area: "business-profiles" },
-  { path: "/account", area: null },
+const MEMBER_PAGES: readonly { path: string; rail: boolean; home: boolean }[] = [
+  { path: "/groups", rail: true, home: false },
+  { path: "/groups/new", rail: true, home: false },
+  { path: `/groups/${RESEARCH}`, rail: true, home: true },
+  { path: "/business-profiles", rail: true, home: false },
+  { path: `/business-profiles/${RESEARCH_LABS}`, rail: true, home: false },
+  { path: "/account", rail: false, home: false },
 ];
 
 test("[S-LANDMARKS] member tenant pages: one banner, Primary and Workspace areas navigation, main and contentinfo; heading order", async ({ page }) => {
   await page.goto("/groups");
   await expect(page.getByRole("navigation", { name: "Workspace areas" })).toHaveCount(0);
   await signIn(page, BOB);
-  for (const { path, area } of MEMBER_PAGES) {
+  for (const { path, rail, home } of MEMBER_PAGES) {
     await page.goto(path);
     await expect(page.getByRole("banner"), path).toHaveCount(1);
     await expect(page.getByRole("navigation", { name: "Primary" }), path).toHaveCount(1);
-    await expect(page.getByRole("navigation", { name: "Workspace areas" }), path).toHaveCount(1);
+    await expect(page.getByRole("navigation", { name: "Workspace areas" }), path).toHaveCount(rail ? 1 : 0);
     await expect(page.getByRole("main"), path).toHaveCount(1);
     await expect(page.getByRole("contentinfo"), path).toHaveCount(1);
-    const areas = page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link");
-    await expect(areas, path).toHaveText(["Groups", "Business Profiles", "Members"]); // G019: Members is the third area
-    const current = await areas.evaluateAll((as) => as.filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.getAttribute("href")));
-    expect(current, path).toEqual(area === null ? [] : [`/${area}`]);
+    if (rail) {
+      const areas = page.getByRole("navigation", { name: "Workspace areas" });
+      const destinations = areas.locator("a[data-destination]");
+      const keys = await destinations.evaluateAll((as) => as.map((a) => a.getAttribute("data-destination")));
+      expect(keys.length <= 1 && keys.every((k) => k === "home"), `${path}: at most the one Home destination (${keys.join(",")})`).toBe(true);
+      const current = await areas.getByRole("link").evaluateAll((as) => as.filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.getAttribute("href")));
+      expect(current, path).toEqual(home ? [`/groups/${RESEARCH}`] : []);
+      if (home) {
+        await expect(areas.getByTestId("workspace-name"), path).toHaveText("Research");
+        await expect(destinations, path).toHaveCount(1);
+        await expect(destinations, path).toHaveText("Home");
+        await expect(destinations, path).toHaveAttribute("href", `/groups/${RESEARCH}`);
+      }
+    }
     const levels = await page.locator("h1, h2, h3, h4, h5, h6").evaluateAll((hs) => hs.map((h) => Number(h.tagName[1])));
     expect(levels.filter((l) => l === 1), path).toHaveLength(1);
     expect(levels[0], path).toBe(1);
@@ -1075,7 +1091,7 @@ test("[S-LANDMARKS] member tenant pages: one banner, Primary and Workspace areas
 
 test("[S-NAV] member tenant pages: Primary links reach their sections and Workspace areas links their pages, by keyboard", async ({ page }) => {
   await signIn(page, BOB);
-  for (const { path } of MEMBER_PAGES.filter((p) => p.area !== null)) {
+  for (const { path } of MEMBER_PAGES.filter((p) => p.rail)) {
     await page.goto(path);
     const links = page.getByRole("navigation", { name: "Primary" }).getByRole("link");
     const count = await links.count();
@@ -1089,13 +1105,23 @@ test("[S-NAV] member tenant pages: Primary links reach their sections and Worksp
       await expect(page.locator(`${href} h1, ${href} h2`).first(), `${path} ${href}`).toBeInViewport();
     }
   }
-  for (const [label, target] of [
-    ["Business Profiles", "/business-profiles"],
-    ["Groups", "/groups"],
-  ] as const) {
-    await page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link", { name: label }).focus();
-    await page.keyboard.press("Enter");
-    await page.waitForURL((u) => u.pathname === target);
-    await expect(page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link", { name: label })).toHaveAttribute("aria-current", "page");
-  }
+  // OS005: the rail's one destination, Home, by keyboard from the Group's Members page (Home shown, not current), then
+  // current on the Group page.
+  await page.goto(`/groups/${RESEARCH}/members`);
+  const home = () => page.getByRole("navigation", { name: "Workspace areas" }).locator('a[data-destination="home"]');
+  await expect(home()).toHaveCount(1);
+  await expect(home()).not.toHaveAttribute("aria-current", "page");
+  await home().focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL((u) => u.pathname === `/groups/${RESEARCH}`);
+  await expect(home()).toHaveAttribute("aria-current", "page");
+  // The Workspaces and Business Profiles lists by keyboard through the pages' own links: the Group page's All Workspaces,
+  // the Business Profile's All Business Profiles (the rail has no list destinations).
+  await page.getByRole("main").getByRole("link", { name: "All Workspaces", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL((u) => u.pathname === "/groups");
+  await page.goto(`/business-profiles/${RESEARCH_LABS}`);
+  await page.getByTestId("business-profiles-back-link").focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL((u) => u.pathname === "/business-profiles");
 });
