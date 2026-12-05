@@ -382,3 +382,98 @@ describe("signedOutPage", () => {
     assert.deepEqual(noteTones(body), ["info"]);
   });
 });
+
+// N8a (Plan r5 §10.2): the complete response contract of every GET path in one table (status, note tone, closed message,
+// the exact header list with the route's Set-Cookie values in their place, the cookie cleared on every path that has a
+// cookie profile), plus the renderer's header literal and append order and the route's cleared-cookie calls from source.
+const { readFileSync } = await import("node:fs");
+
+const FIXED_HEADERS = [
+  ["cache-control", "no-store"],
+  ["content-type", "text/html; charset=utf-8"],
+  ["referrer-policy", "no-referrer"],
+];
+const LAST_HEADER = ["x-content-type-options", "nosniff"];
+// Fetch Headers iteration sorts the names and lists each Set-Cookie value separately, in the order it was appended.
+const exactHeaders = (cookies) => [...FIXED_HEADERS, ...cookies.map((c) => ["set-cookie", c]), LAST_HEADER];
+
+describe("N8a: every GET path's status, tone, closed message and exact headers", () => {
+  const paths = [
+    ...Object.entries(OUTCOMES).map(([outcome, text]) => [
+      `outcome ${outcome}`,
+      () => {
+        reply = () => Response.json({ outcome });
+      },
+      logout(REF),
+      200,
+      OUTCOME_TONES[outcome],
+      text,
+      [CLEARED],
+    ]),
+    ["no reference", () => {}, undefined, 200, "info", NOTHING, [CLEARED]],
+    [
+      "core unavailable",
+      () => {
+        reply = () => Response.json({ error: "unavailable" }, { status: 503 });
+      },
+      logout(REF),
+      503,
+      "bad",
+      UNREADABLE,
+      [CLEARED],
+    ],
+    [
+      "no cookie profile",
+      () => {
+        process.env.IDENTITY_COOKIE_PROFILE = "bogus";
+      },
+      logout(REF),
+      503,
+      "bad",
+      NO_PROFILE,
+      [],
+    ],
+  ];
+  for (const [label, arrange, cookie, status, tone, message, cookies] of paths) {
+    it(`${label}: ${status}, tone ${tone}, its closed message, and exactly the fixed headers with its Set-Cookie values`, async () => {
+      arrange();
+      const response = await get(cookie);
+      const body = await response.text();
+      assert.equal(response.status, status);
+      assert.deepEqual(noteTones(body), [tone]);
+      assert.equal(firstMainParagraph(body), message);
+      assert.deepEqual(setCookies(response), cookies);
+      assert.deepEqual([...response.headers.entries()], exactHeaders(cookies));
+    });
+  }
+
+  it("signedOutPage: exactly the fixed headers, then each Set-Cookie value in the order given", () => {
+    const frame = { name: "Brand", logoVersion: null, productName: "Product" };
+    for (const cookies of [[], ["b=; Max-Age=0"], ["b=; Max-Age=0", "a=; Max-Age=0"]]) {
+      const response = signedOutPage(200, frame, "ok", "t", "m", ...cookies);
+      assert.deepEqual([...response.headers.entries()], exactHeaders(cookies));
+      assert.deepEqual(setCookies(response), cookies);
+    }
+  });
+
+  it("the renderer's header literal is the four fixed headers in order, and the cookies are appended after them", () => {
+    const src = readFileSync(new URL("../../app/auth/logout-return/signed-out-page.ts", import.meta.url), "utf8");
+    const literal = src.match(/const HEADERS: Readonly<Record<string, string>> = \{\n([\s\S]*?)\n\};/)?.[1] ?? "";
+    assert.deepEqual(
+      literal.split("\n").map((line) => line.trim()),
+      ['"Cache-Control": "no-store",', '"X-Content-Type-Options": "nosniff",', '"Referrer-Policy": "no-referrer",', '"Content-Type": "text/html; charset=utf-8",'],
+    );
+    assert.match(src, /const headers = new Headers\(HEADERS\);\n {2}for \(const cookie of cookies\) headers\.append\("Set-Cookie", cookie\);\n {2}return new Response\(body, \{ status, headers \}\);/);
+  });
+
+  it("the route passes the cleared cookie on every GET page except the one without a cookie profile", () => {
+    const src = readFileSync(new URL("../../app/auth/logout-return/route.ts", import.meta.url), "utf8");
+    const pages = [...src.matchAll(/signedOutPage\(([^;]*)\);/g)].map((m) => m[1]);
+    assert.equal(pages.length, 4);
+    assert.deepEqual(
+      pages.map((args) => args.endsWith(", cleared")),
+      [false, true, true, true],
+    );
+    assert.match(src, /if \(profile === undefined\) \{\s*return signedOutPage\(503, /);
+  });
+});
