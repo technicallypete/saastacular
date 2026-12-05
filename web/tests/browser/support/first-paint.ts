@@ -157,7 +157,8 @@ export async function evaluateTimeline(page: Page, stored: Stored | "blocked" | 
   };
 }
 
-// Every stored preference against both OS appearances, plus unavailable storage (System) against both.
+// Every stored preference against both OS appearances, plus unavailable storage (Dark since OS005 Plan r5 §3.1; System
+// before) against both. The unset preference (Dark) is its own appearance.spec.ts case, outside this shared list.
 export const FIRST_PAINT_CASES: { stored: Stored | "blocked"; os: Resolved }[] = [
   ...(["light", "dark", "system"] as const).flatMap((stored) => (["light", "dark"] as const).map((os) => ({ stored, os }))),
   { stored: "blocked", os: "light" },

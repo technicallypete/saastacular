@@ -22,7 +22,7 @@ import {
 import { computedColor, cssToRgba, distance, hex, over, rgb } from "./support/color";
 import { openReady } from "./support/fonts";
 import { expect, test } from "./support/page-errors";
-import { APPEARANCE_CONTROL, APPEARANCE_POPUP, parkPointer, resetFocus, waitForHydration } from "./support/modes";
+import { APPEARANCE_CONTROL, APPEARANCE_POPUP, parkPointer, resetFocus, storeMode, waitForHydration } from "./support/modes";
 import { pixelAt } from "./support/png";
 import { expectNegativeCases, expectNoFindings, inspectSpacing, MODAL_ITEMS, POPUP, SPACING_CSS, type SpacingItem, type SpacingState } from "./support/spacing";
 
@@ -83,6 +83,10 @@ async function kitInputFill(el: Locator): Promise<string> {
 // its brand motion), so each hover and focus state is read after its transitions settle.
 test("[S-CONTRAST] shell: rendered text and non-text contrast at rest, hover and focus", async ({ page }, testInfo) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // OS005 (Plan r5 §3.1): an unset preference is Dark whatever the OS (it was System before), so System is stored before
+  // load: the page keeps following the project's OS appearance, each palette measured in its own project as before, and
+  // the appearance control below shows the stored System. The unset Dark default is asserted in appearance.spec.ts.
+  await storeMode(page, "system");
   await openReady(page);
   await page.mouse.move(0, 0);
   const dark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
@@ -198,7 +202,8 @@ test("[S-CONTRAST] shell: rendered text and non-text contrast at rest, hover and
   await expect(appearancePopup).toBeVisible();
   await settled(appearancePopup);
   const options = appearancePopup.getByRole("option");
-  expect(await options.allTextContents()).toEqual(["Light", "Dark", "System"]);
+  // OS005 (Plan r5 §3.1): the options are listed Dark, Light, System (Light, Dark, System before).
+  expect(await options.allTextContents()).toEqual(["Dark", "Light", "System"]);
   // The popup's 16px corners are rounded: its ground is probed at the bottom centre, inside the group's padding.
   const apb = await box(appearancePopup);
   const appearancePopupBg = await pixelAt(page, apb.x + apb.width / 2, apb.y + apb.height - 2);
@@ -323,8 +328,9 @@ function shellItems(): SpacingItem[] {
     { name: "nav links", selector: 'nav[aria-label="Primary"] a', texts: ["Overview", "Getting around", "About"], kind: "control" },
     // Amendment 03 (kit Select since G069): the symbol trigger draws no text, only the chosen preference's visually
     // hidden label (its value for assistive technology); the option labels live in its popup, in the document body only
-    // while it is open.
-    { name: "appearance control", selector: APPEARANCE_CONTROL, texts: ["System"], kind: "icon" },
+    // while it is open. OS005 (Plan r5 §3.1): nothing is stored here, so the chosen preference is the Dark default (System
+    // before OS005).
+    { name: "appearance control", selector: APPEARANCE_CONTROL, texts: ["Dark"], kind: "icon" },
     // G067: the default variant is a rounded solid fill, no angled layer (only cta is angled): its label stays in its box.
     { name: "Keyboard help", selector: TRIGGER, texts: ["Keyboard help"], kind: "control" },
     { name: "kicker", selector: KICKER, texts: ["Platform foundation"] },

@@ -74,8 +74,8 @@ test("[S-FAILCLOSED] missing PRODUCT_NAME fails closed without leaking configura
   expect((await request.get("http://127.0.0.1:3002/api/health")).status()).toBe(200);
 });
 
-// The inline script next-themes itself renders for the provider props G069 S5 fixes (attribute class, System by default
-// and followed, the unchanged storage key, no color-scheme style), produced by the library, never copied. The served
+// The inline script next-themes itself renders for the provider props G069 S5 fixes (attribute class, Dark by default
+// since OS005 Plan r5 §3.1 (System before), System followed, the unchanged storage key, no color-scheme style), produced by the library, never copied. The served
 // text is `(<function>)(<arguments>)`: the arguments are built from the props at render time; the function's source text
 // is whatever the production bundler emitted, so it is compared by behaviour below and recorded, not required byte-equal.
 function libraryThemeScript(): string {
@@ -129,8 +129,8 @@ test("[S-HEAD-ORDER] the theme init is one classic inline script, first in <body
   }
   const library = libraryThemeScript();
   expect(argumentsOf(content), "served with next-themes' arguments for the S5 props").toBe(argumentsOf(library));
-  // Behaviour equals the library's own script: the stored preference (System: the OS) as the only appearance class,
-  // no attribute and no color-scheme style.
+  // Behaviour equals the library's own script: the stored preference (System: the OS; none stored: Dark whatever the OS,
+  // OS005 Plan r5 §3.1, where it was the OS before) as the only appearance class, no attribute and no color-scheme style.
   const behaviour: Record<string, unknown> = {};
   for (const stored of [null, "light", "dark", "system"]) {
     for (const os of ["light", "dark"] as const) {
@@ -138,7 +138,7 @@ test("[S-HEAD-ORDER] the theme init is one classic inline script, first in <body
       const own = runThemeScript(library, stored, os);
       behaviour[`${stored ?? "none"}/${os}`] = served;
       expect(served, `stored ${stored}, OS ${os}: the served script behaves as next-themes' own`).toEqual(own);
-      expect(served.classes, `stored ${stored}, OS ${os}: the resolved class`).toEqual([stored === "light" || stored === "dark" ? stored : os]);
+      expect(served.classes, `stored ${stored}, OS ${os}: the resolved class`).toEqual([stored === null ? "dark" : stored === "system" ? os : stored]);
       expect([served.attributes, served.colorScheme], `stored ${stored}, OS ${os}: nothing else written`).toEqual([{}, ""]);
     }
   }
