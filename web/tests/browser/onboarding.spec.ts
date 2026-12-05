@@ -19,8 +19,9 @@ import { contextAppearanceState } from "./support/appearance-seed";
 // Studio"; Organization B holds "Operations Partner". Both projects run against the same database one after the other,
 // so every Group a test creates carries a per-run suffix. Pages that answer an error status are reached only through
 // same-origin fetches from extra pages, so the default page's S-ERRORS check covers every page the user sees. Every
-// member tenant page carries the Workspace areas navigation (G018 decision (b)); the landmark and navigation checks
-// below include it. G060 (r1 C6, correction02 C02-4) adds E-ONB-8: carol (Organization A's owner) and frank read an
+// member tenant page drawn in the Workspace shell carries the Workspace areas navigation (OS005: a selected Workspace's
+// one Home destination; /account keeps the plain frame without it); the landmark and navigation checks below include
+// it. G060 (r1 C6, correction02 C02-4) adds E-ONB-8: carol (Organization A's owner) and frank read an
 // incomplete Group of alice's without onboarding it unless carol turns the Group-administration override on; the test
 // always ends with the override off. OS005 L5d adds E-ONB-9: a completed Workspace's manager replaces its Business
 // Profile on spec-created Workspaces and profiles only (the seeded associations are never changed).
