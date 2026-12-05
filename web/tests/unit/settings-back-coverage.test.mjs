@@ -57,6 +57,12 @@ describe("every Settings destination builds its Back from its one nav", () => {
     const page = read("../../app/groups/[id]/members/page.tsx");
     assert.match(page, /back=\{\{ href: settingsBack\(\{ workspace: id, pane: "workspace-members" \}\) as `\/\$\{string\}`, label: "Back to Settings" \}\}/);
   });
+
+  it("the Workspace members page draws no body Back to the Group link, keeping All Groups when the Workspace is unreadable", () => {
+    const page = read("../../app/groups/[id]/members/page.tsx");
+    assert.doesNotMatch(page, /Back to the Group/);
+    assert.match(page, /back: g\.ok \? undefined : <TextLink href="\/groups">All Groups<\/TextLink>,/);
+  });
 });
 
 // The page's admitted panes and fallback from its `const nav = readNav(<search>, <admitted>, <fallback>)`: an array or

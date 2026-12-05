@@ -55,7 +55,9 @@ export default async function GroupMembersPage({ params, searchParams }: { param
     path: `/groups/${id}/members`,
     search,
     subtitle: MEMBERS_SUBTITLE,
-    back: g.ok ? <TextLink href={`/groups/${id}`}>Back to the Group</TextLink> : <TextLink href="/groups">All Groups</TextLink>,
+    // OS005-J (owner): no body link back to the Workspace page; the shared Back to Settings bar returns from this Settings page.
+    // When the Workspace cannot be read (or after leaving) the body keeps its All Groups recovery link.
+    back: g.ok ? undefined : <TextLink href="/groups">All Groups</TextLink>,
     authority: g.ok
       ? {
           selfRole: g.value.selfRole,
