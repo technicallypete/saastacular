@@ -141,6 +141,30 @@ func TestNewOrganizationOpenEnrollmentMigration(t *testing.T) {
 		}
 		return s
 	}
+	// provisioning reads the exact provisioning catalog beside the object snapshot: the provisioning function's owner,
+	// definer flag, ACL, config and body digest; the enrollment_mode default; every app.organizations column grant
+	// (grantee, privilege, grant option); and the provision writer's enrollment_mode INSERT/UPDATE/SELECT and schema CREATE.
+	provisioning := func(t *testing.T) string {
+		t.Helper()
+		var s string
+		rolledBack(t, func(tx pgx.Tx) {
+			s = val(t, tx, `SELECT concat_ws('|',
+  coalesce((SELECT format('%s:%s:%s:%s:%s', p.proowner::regrole::text, p.prosecdef, coalesce(p.proacl::text, '-'),
+     coalesce(array_to_string(p.proconfig, ','), '-'), md5(p.prosrc)) FROM pg_proc p
+    WHERE p.oid = 'app.signup_provision_organization(bytea, text, text, text, bytea, bytea, text, timestamptz)'::regprocedure), '-'),
+  coalesce((SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+    WHERE d.adrelid = 'app.organizations'::regclass AND a.attname = 'enrollment_mode'), '-'),
+  (SELECT coalesce(string_agg(x.k, ';' ORDER BY x.k COLLATE "C"), '-') FROM (
+     SELECT a.attname || ':' || CASE e.grantee WHEN 0 THEN 'public' ELSE e.grantee::regrole::text END || ':' || e.privilege_type
+              || ':' || e.is_grantable::text AS k
+       FROM pg_attribute a CROSS JOIN LATERAL aclexplode(a.attacl) e
+      WHERE a.attrelid = 'app.organizations'::regclass AND a.attnum > 0 AND NOT a.attisdropped) x),
+  format('%s:%s:%s:%s', has_column_privilege($1::name, 'app.organizations', 'enrollment_mode', 'INSERT'),
+    has_column_privilege($1::name, 'app.organizations', 'enrollment_mode', 'UPDATE'),
+    has_column_privilege($1::name, 'app.organizations', 'enrollment_mode', 'SELECT'), has_schema_privilege($1::name, 'app', 'CREATE')))`, pw)
+		})
+		return s
+	}
 
 	// The template tip is 29, so 00029 (whose Down refuses only on Business Profile replace history, absent from the
 	// template copy) steps down first through a version-29 runner, and is applied again at the very end (registered
@@ -162,9 +186,14 @@ func TestNewOrganizationOpenEnrollmentMigration(t *testing.T) {
 		t.Fatalf("starting version %s, want the version-28 state", v)
 	}
 	s28 := snapshot(t, r)
+	prov28 := provisioning(t)
 	if out := run(t, "down", func(ctx context.Context, b *bytes.Buffer) error { return r.Down(ctx, b) }); out !=
 		"rolled_back\t00028_new_organization_open_enrollment.sql\ncurrent_version\t27\n" {
 		t.Fatalf("the real Down to 27: %q", out)
+	}
+	prov27 := provisioning(t)
+	if prov27 == prov28 {
+		t.Fatalf("the provisioning catalog did not change across the Down to 27: %s", prov27)
 	}
 
 	// Seeding at 27 through the setup superuser: the two users, one pending signup row, three pre-existing Organizations
@@ -217,6 +246,9 @@ VALUES ($1, $2, $3, $4, $5, 'noe-sid', now() + interval '25 minutes')`, noeRowSi
 				t.Errorf("provision writer enrollment_mode INSERT|UPDATE|SELECT %s, want true|false|false", got)
 			}
 		})
+		if got := provisioning(t); got != prov28 {
+			t.Errorf("the provisioning catalog after the Up 27 -> 28 differs from the version-28 state:\n%s\n---\n%s", got, prov28)
+		}
 	})
 
 	t.Run("NAO-PROVISION", func(t *testing.T) {
@@ -320,9 +352,15 @@ VALUES ($1, $2, $3, $4, $5, 'noe-sid', now() + interval '25 minutes')`, noeRowSi
 			}
 		}
 		refusesDrift(r.Down, "version-28 precondition: the provisioning body is not the reviewed open form")
+		if got := provisioning(t); got != prov28 {
+			t.Errorf("the provisioning catalog after the refused Down differs from the version-28 state:\n%s\n---\n%s", got, prov28)
+		}
 		if out := run(t, "down", func(ctx context.Context, b *bytes.Buffer) error { return r.Down(ctx, b) }); out !=
 			"rolled_back\t00028_new_organization_open_enrollment.sql\ncurrent_version\t27\n" {
 			t.Fatalf("Down 28 -> 27: %q", out)
+		}
+		if got := provisioning(t); got != prov27 {
+			t.Errorf("the provisioning catalog after the Down differs from the version-27 state:\n%s\n---\n%s", got, prov27)
 		}
 		rolledBack(t, func(tx pgx.Tx) {
 			if _, org := provision(t, tx, "noe-down"); policy(t, tx, org) != "invite_only|created_after_ledger|false" {
@@ -336,12 +374,18 @@ VALUES ($1, $2, $3, $4, $5, 'noe-sid', now() + interval '25 minutes')`, noeRowSi
 			}
 		})
 		refusesDrift(r.Up, "version-27 precondition: the provisioning body or the provision writer's enrollment_mode privileges differ")
+		if got := provisioning(t); got != prov27 {
+			t.Errorf("the provisioning catalog after the refused Up differs from the version-27 state:\n%s\n---\n%s", got, prov27)
+		}
 		if out := run(t, "up", func(ctx context.Context, b *bytes.Buffer) error { return r.Up(ctx, b) }); out !=
 			"applied\t00028_new_organization_open_enrollment.sql\ncurrent_version\t28\n" {
 			t.Fatalf("Up 27 -> 28 again: %q", out)
 		}
 		if got := snapshot(t, r); got != s28 {
 			t.Errorf("the object snapshot after the Up again differs from the version-28 state:\n%s\n---\n%s", got, s28)
+		}
+		if got := provisioning(t); got != prov28 {
+			t.Errorf("the provisioning catalog after the Up again differs from the version-28 state:\n%s\n---\n%s", got, prov28)
 		}
 		rolledBack(t, func(tx pgx.Tx) {
 			if _, org := provision(t, tx, "noe-again"); policy(t, tx, org) != "open|created_after_ledger|false" {

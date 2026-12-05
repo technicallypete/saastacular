@@ -12,7 +12,17 @@
 //	          path and the override path replace; the three override rows and the new access.denied operations append.
 //	CT-RPL-3  the Down: a drifted body, a replace-operation audit row and a replaced association of a still-attached
 //	          Workspace each refuse at the unchanged version 29; the clean Down restores version 28 exactly; the Up refuses
-//	          a drifted version-28 body and the Up again restores the version-29 catalog.
+//	          a drifted version-28 body and the Up again restores the version-29 catalog. Its children
+//	          drift-update-predicate, drift-update-roles and drift-acl each commit one drift of the update policy's
+//	          predicate, the update policy's roles or the association ACL (an extra runtime column UPDATE grant) and prove
+//	          the Down refuses it before any mutation (the exact catalog equals the drifted one, the version stays 29),
+//	          then restore the exact version-29 catalog.
+//
+// Every version-28/29 equality (after the Up, after the clean Down, after each refusal and after the Up again) compares
+// the exact catalog: the object snapshot and history, the touched bodies with their owner, definer, ACL and config, the
+// association policy digests, roles and permissiveness, the association ACL, the full trigger and constraint definitions
+// of the association and audit.events, both FORCE flags, and the 00028 provisioning state (function owner, definer, ACL
+// and body, the enrollment_mode default, the app.organizations column grants and the provision writer's privileges).
 //
 // Digests are cited from 00029's own pre- and postconditions. Values that 00029 itself marks for re-derivation keep the
 // marker here; the coordinator re-derives them on the stated version before the pins are accepted.
@@ -61,7 +71,18 @@ const (
 	// P1a′ re-derive on v27.
 	rpmTriggers28 = "audit_capture_delete:9;audit_capture_insert:5;group_business_profiles_keys_immutable:19"
 	rpmTriggers29 = "audit_capture_delete:9;audit_capture_insert:5;audit_capture_update:17;group_business_profiles_keys_immutable:19"
+	// Each association policy's permissiveness and roles (rt runtime, pr policy reader, ow owner): select (00006) and
+	// insert (00017) to the runtime and the owner, policy_reader (00014) to the policy reader; at 29 the 00029 update
+	// policy to the runtime and the owner. The values 00029's Down precondition requires.
+	rpmPolicyRoles28 = "group_business_profiles_insert:permissive:ow,rt;group_business_profiles_policy_reader:permissive:pr;group_business_profiles_select:permissive:ow,rt"
+	rpmPolicyRoles29 = rpmPolicyRoles28 + ";group_business_profiles_update:permissive:ow,rt"
+	// relrowsecurity and relforcerowsecurity of the association and audit.events, at both versions.
+	rpmForce = "app.group_business_profiles:true:true;audit.events:true:true"
 )
+
+// rpmCatalogKeys are the parts of the exact catalog every version-28/29 equality holds equal (see exact below).
+var rpmCatalogKeys = []string{"objects", "bodies", "functions", "policies", "policy_roles", "acl", "triggers", "constraints",
+	"force", "provisioning", "enrollment_default", "organizations_column_acl", "provision_writer"}
 
 func TestGroupBusinessProfileReplaceMigration(t *testing.T) {
 	cfg := itConfig(t)
@@ -70,6 +91,7 @@ func TestGroupBusinessProfileReplaceMigration(t *testing.T) {
 	rt := rlsRuntimeConn(t, cfg)
 	r := runnerFor(t, cfg, subsetFS(t, 29))
 	rtRole, prRole := cfg.RuntimeRole(), cfg.Database+"_policy_reader"
+	owRole, pwRole := cfg.OwnerRole(), cfg.Database+"_provision_writer"
 
 	val := func(t *testing.T, sql string, args ...any) string {
 		t.Helper()
@@ -238,17 +260,126 @@ FROM audit.events WHERE group_id = $1::uuid AND action IN ('business_profile.lin
 		err := r.Down(ctx, &b)
 		return b.String(), err
 	}
+	// qualified reads one value under the migration's fixed search_path (deparsed text qualifies every name).
+	qualified := func(t *testing.T, sql string, args ...any) string {
+		t.Helper()
+		tx, err := setup.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, `SET LOCAL search_path = pg_catalog`); err != nil {
+			t.Fatal(err)
+		}
+		var s *string
+		if err := tx.QueryRow(ctx, sql, args...).Scan(&s); err != nil {
+			t.Fatalf("catalog %s: %v", sql, err)
+		}
+		if s == nil {
+			return ""
+		}
+		return *s
+	}
+	// exact reads the exact catalog every version-28/29 equality holds equal (rpmCatalogKeys).
+	exact := func(t *testing.T) map[string]string {
+		t.Helper()
+		pol, acl, _ := catalogPins(t)
+		return map[string]string{
+			"objects": snapshot(t, r),
+			"bodies":  pins(t),
+			// The touched functions' owner, definer flag, ACL and config (bodies are in "bodies").
+			"functions": qualified(t, `SELECT string_agg(format('%s:%s:%s:%s:%s', p.oid::regprocedure::text, p.proowner::regrole::text, p.prosecdef,
+  coalesce(p.proacl::text, '-'), coalesce(array_to_string(p.proconfig, ','), '-')), ';' ORDER BY p.oid::regprocedure::text COLLATE "C")
+  FROM pg_proc p WHERE p.oid IN ('app.group_business_profiles_keys_immutable()'::regprocedure, 'audit.capture_group_business_profiles()'::regprocedure,
+  'audit.events_attribute()'::regprocedure, 'app.rls_profile_eligible(uuid)'::regprocedure)`),
+			"policies": pol,
+			// 00029's Down precondition query, with the owner resolved as ow.
+			"policy_roles": qualified(t, `SELECT string_agg(q.k, ';' ORDER BY q.k COLLATE "C") FROM (
+  SELECT p.polname || ':' || CASE WHEN p.polpermissive THEN 'permissive' ELSE 'restrictive' END || ':'
+           || string_agg(u.g, ',' ORDER BY u.g COLLATE "C") AS k
+    FROM pg_policy p CROSS JOIN LATERAL (
+           SELECT CASE ro.r WHEN 0 THEN 'public' ELSE CASE ro.r::regrole::text
+                    WHEN $1 THEN 'rt' WHEN $2 THEN 'pr' WHEN $3 THEN 'ow' ELSE ro.r::regrole::text END END AS g
+             FROM unnest(p.polroles) AS ro(r)) u
+   WHERE p.polrelid = 'app.group_business_profiles'::regclass GROUP BY p.oid, p.polname, p.polpermissive) q`, rtRole, prRole, owRole),
+			"acl": acl,
+			"triggers": qualified(t, `SELECT string_agg(t.tgrelid::regclass::text || '.' || t.tgname || ':' || t.tgenabled::text || ':' || pg_get_triggerdef(t.oid), ';'
+  ORDER BY t.tgrelid::regclass::text COLLATE "C", t.tgname::text COLLATE "C") FROM pg_trigger t
+ WHERE t.tgrelid IN ('app.group_business_profiles'::regclass, 'audit.events'::regclass) AND NOT t.tgisinternal`),
+			"constraints": qualified(t, `SELECT string_agg(c.conrelid::regclass::text || '.' || c.conname || ':' || pg_get_constraintdef(c.oid), ';'
+  ORDER BY c.conrelid::regclass::text COLLATE "C", c.conname::text COLLATE "C") FROM pg_constraint c
+ WHERE c.conrelid IN ('app.group_business_profiles'::regclass, 'audit.events'::regclass)`),
+			"force": qualified(t, `SELECT string_agg(c.oid::regclass::text || ':' || c.relrowsecurity::text || ':' || c.relforcerowsecurity::text, ';'
+  ORDER BY c.oid::regclass::text COLLATE "C") FROM pg_class c WHERE c.oid IN ('app.group_business_profiles'::regclass, 'audit.events'::regclass)`),
+			// The 00028 provisioning state this version must leave alone.
+			"provisioning": qualified(t, `SELECT format('%s:%s:%s:%s:%s', p.proowner::regrole::text, p.prosecdef, coalesce(p.proacl::text, '-'),
+  coalesce(array_to_string(p.proconfig, ','), '-'), md5(p.prosrc)) FROM pg_proc p
+ WHERE p.oid = 'app.signup_provision_organization(bytea, text, text, text, bytea, bytea, text, timestamptz)'::regprocedure`),
+			"enrollment_default": qualified(t, `SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d
+  JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+ WHERE d.adrelid = 'app.organizations'::regclass AND a.attname = 'enrollment_mode'`),
+			"organizations_column_acl": qualified(t, `SELECT coalesce(string_agg(x.k, ';' ORDER BY x.k COLLATE "C"), '-') FROM (
+  SELECT a.attname || ':' || CASE e.grantee WHEN 0 THEN 'public' ELSE e.grantee::regrole::text END || ':' || e.privilege_type
+           || ':' || e.is_grantable::text AS k
+    FROM pg_attribute a CROSS JOIN LATERAL aclexplode(a.attacl) e
+   WHERE a.attrelid = 'app.organizations'::regclass AND a.attnum > 0 AND NOT a.attisdropped) x`),
+			"provision_writer": qualified(t, `SELECT format('%s:%s:%s:%s', has_column_privilege($1::name, 'app.organizations', 'enrollment_mode', 'INSERT'),
+  has_column_privilege($1::name, 'app.organizations', 'enrollment_mode', 'UPDATE'),
+  has_column_privilege($1::name, 'app.organizations', 'enrollment_mode', 'SELECT'), has_schema_privilege($1::name, 'app', 'CREATE'))`, pwRole),
+		}
+	}
+	// sameCatalog compares the exact catalog with want, part by part.
+	sameCatalog := func(t *testing.T, what string, want map[string]string) {
+		t.Helper()
+		got := exact(t)
+		for _, k := range rpmCatalogKeys {
+			if got[k] != want[k] {
+				t.Errorf("%s: the exact catalog differs in %s:\n got %s\nwant %s", what, k, got[k], want[k])
+			}
+		}
+	}
+	// refusesCatalogDrift commits one catalog drift at version 29 (it must change the catalog part key), expects the Down
+	// to refuse it with want before any mutation (the exact catalog still equals the drifted one and the version stays
+	// 29), then restores the drift and expects the exact catalog from before it.
+	refusesCatalogDrift := func(t *testing.T, key string, drift, restore []string, want string) {
+		t.Helper()
+		if v := version(t); v != "29" {
+			t.Fatalf("drift %s at version %s, want 29", key, v)
+		}
+		before := exact(t)
+		for _, s := range drift {
+			exec(t, s)
+		}
+		drifted := exact(t)
+		if drifted[key] == before[key] {
+			t.Errorf("the drift did not change %s: %s", key, drifted[key])
+		}
+		out, err := down(t)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("down with a drifted %s: %q %v, want %q", key, out, err, want)
+		}
+		if v := version(t); v != "29" {
+			t.Errorf("the refused Down moved the version to %s", v)
+		}
+		sameCatalog(t, "after the refused Down (drifted "+key+")", drifted)
+		for _, s := range restore {
+			exec(t, s)
+		}
+		sameCatalog(t, "after restoring the "+key+" drift", before)
+	}
 
 	// The private version-29 template copy; the real Down to 28.
 	if v := version(t); v != "29" {
 		t.Fatalf("starting version %s, want the version-29 template copy", v)
 	}
 	s29 := snapshot(t, r)
+	c29 := exact(t)
 	if out := run(t, "down", func(ctx context.Context, b *bytes.Buffer) error { return r.Down(ctx, b) }); out !=
 		"rolled_back\t00029_group_business_profile_replace.sql\ncurrent_version\t28\n" {
 		t.Fatalf("the real Down to 28: %q", out)
 	}
 	s28 := snapshot(t, r)
+	c28 := exact(t)
 	pins28 := pins(t)
 	pol28, acl28, trg28 := catalogPins(t)
 
@@ -360,6 +491,24 @@ SET session_replication_role = origin`)
 		if got := snapshot(t, r); got != s29 {
 			t.Errorf("the object snapshot after the Up differs from the template's version 29")
 		}
+		// The policy roles and permissiveness and both FORCE flags at each version, then the exact catalog after the Up.
+		if c28["policy_roles"] != rpmPolicyRoles28 || c28["force"] != rpmForce {
+			t.Errorf("version-28 policy roles %s (want %s), FORCE %s (want %s)", c28["policy_roles"], rpmPolicyRoles28, c28["force"], rpmForce)
+		}
+		got := exact(t)
+		if got["policy_roles"] != rpmPolicyRoles29 || got["force"] != rpmForce {
+			t.Errorf("version-29 policy roles %s (want %s), FORCE %s (want %s)", got["policy_roles"], rpmPolicyRoles29, got["force"], rpmForce)
+		}
+		if c29["policy_roles"] != rpmPolicyRoles29 {
+			t.Errorf("template version-29 policy roles %s, want %s", c29["policy_roles"], rpmPolicyRoles29)
+		}
+		// The Up leaves the 00028 provisioning state alone.
+		for _, k := range []string{"provisioning", "enrollment_default", "organizations_column_acl", "provision_writer"} {
+			if c28[k] != c29[k] {
+				t.Errorf("the 00028 %s differs between versions 28 and 29:\n%s\n%s", k, c28[k], c29[k])
+			}
+		}
+		sameCatalog(t, "after the Up 28 -> 29", c29)
 	})
 
 	t.Run("CT-RPL-2", func(t *testing.T) {
@@ -400,6 +549,33 @@ SET session_replication_role = origin`)
 
 	t.Run("CT-RPL-3", func(t *testing.T) {
 		refusesDrift(t, r.Down, "version-29 precondition: keys_immutable is not the reviewed version-29 body")
+		sameCatalog(t, "after the refused Down (drifted key trigger body, restored)", c29)
+
+		// The version-29 Down precondition: each drift refuses before any mutation and is then restored.
+		t.Run("drift-update-predicate", func(t *testing.T) {
+			using := qualified(t, `SELECT pg_get_expr(p.polqual, p.polrelid) FROM pg_policy p
+ WHERE p.polrelid = 'app.group_business_profiles'::regclass AND p.polname = 'group_business_profiles_update'`)
+			if using == "" {
+				t.Fatal("the update policy has no USING expression")
+			}
+			refusesCatalogDrift(t, "policies",
+				[]string{`ALTER POLICY group_business_profiles_update ON app.group_business_profiles USING (false)`},
+				[]string{`ALTER POLICY group_business_profiles_update ON app.group_business_profiles USING (` + using + `)`},
+				"version-29 precondition: association policies are ")
+		})
+		t.Run("drift-update-roles", func(t *testing.T) {
+			refusesCatalogDrift(t, "policy_roles",
+				[]string{`ALTER POLICY group_business_profiles_update ON app.group_business_profiles TO ` + quote(rtRole)},
+				[]string{`ALTER POLICY group_business_profiles_update ON app.group_business_profiles TO ` + quote(rtRole) + `, ` + quote(owRole)},
+				"version-29 precondition: association policy roles are ")
+		})
+		t.Run("drift-acl", func(t *testing.T) {
+			refusesCatalogDrift(t, "acl",
+				[]string{`GRANT UPDATE (group_id) ON app.group_business_profiles TO ` + quote(rtRole)},
+				[]string{`REVOKE UPDATE (group_id) ON app.group_business_profiles FROM ` + quote(rtRole)},
+				"version-29 precondition: association ACL is ")
+		})
+		sameCatalog(t, "after the three drift refusals", c29)
 
 		// Refusal 1: a replace-operation audit row (planted with triggers suspended, then removed).
 		replica(t, `INSERT INTO audit.events (id, action, outcome, actor_kind, operation) VALUES ('`+rpmPlant+`', 'access.denied', 'denied', 'system',
@@ -434,6 +610,7 @@ DELETE FROM audit.events WHERE group_id = '`+rpmTarget+`' AND (action = 'busines
 		if got := snapshot(t, r); got != s29 {
 			t.Errorf("a refused down changed the version-29 catalog")
 		}
+		sameCatalog(t, "after the refused downs (history refusals)", c29)
 
 		// The clean Down: exactly version 28, the seeded rows untouched, the replace refused again.
 		if out, err := down(t); err != nil || out != "rolled_back\t00029_group_business_profile_replace.sql\ncurrent_version\t28\n" {
@@ -442,6 +619,7 @@ DELETE FROM audit.events WHERE group_id = '`+rpmTarget+`' AND (action = 'busines
 		if got := snapshot(t, r); got != s28 {
 			t.Errorf("the object snapshot after the clean Down differs from the version-28 state")
 		}
+		sameCatalog(t, "after the clean Down 29 -> 28", c28)
 		if got := pins(t); got != pins28 {
 			t.Errorf("version-28 bodies after the Down: %s, want %s", got, pins28)
 		}
@@ -465,5 +643,6 @@ DELETE FROM audit.events WHERE group_id = '`+rpmTarget+`' AND (action = 'busines
 		if got := snapshot(t, r); got != s29 {
 			t.Errorf("the object snapshot after the Up again differs from the template's version 29")
 		}
+		sameCatalog(t, "after the Up 28 -> 29 again", c29)
 	})
 }
