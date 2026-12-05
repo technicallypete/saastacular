@@ -21,7 +21,7 @@ This section records what the source does now where it differs from the proposal
 
 **Type and spacing (R9, R10, R25–R29)**
 
-- The application heading scale is opt-in: `PageHeading scale="app"` (`web/components/layout/page-heading.tsx`: 30px/700 title, 20px/600 section, 15px/600 subhead). The default `workspace` scale stays for pages that have not adopted it. Hosts that use it include the Account, Members, Invite, Business Profiles, Business Profile, Onboarding, Enrollment, Workspace administration and member profile pages.
+- The application heading scale is opt-in: `PageHeading scale="app"` (`web/components/layout/page-heading.tsx`: 30px/700 title, 20px/600 section, 15px/600 subhead). The default `workspace` scale stays for pages that have not adopted it. Hosts that use it include the Account, AI connections, Members, Invite, Business Profiles, Business Profile, Onboarding, Enrollment, Workspace administration and member profile pages.
 - Shipped tokens, on `:where(html)` in `web/app/globals.css`: `--spacing-bar` (56px), `--spacing-page-top` (24px), `--spacing-title` (32px), `--container-content` (880px), `--container-form` (720px), `--radius-sheet` (22px) and `--app-gutter`. The type, radius, control and other spacing tokens in [Tokens](#tokens) are deferred. `--app-title-size` and the other workspace type variables remain in use.
 - **Accepted exceptions (R27, R28).** The invitations inbox (`/invitations`) keeps its layout and has no page level. Some narrower inner forms are intentional.
 
@@ -121,7 +121,7 @@ Declared once in `web/app/globals.css` on `:where(html)` and exposed as Tailwind
 
 ### Type
 
-The sans face is the only face in app content. The condensed display face appears once, in the display title. The condensed label face stays in the sidebar only.
+The sans face is the only face in app content. The condensed label face stays in the sidebar only.
 
 | Token | Utility | Size | Weight | Line height | Use |
 | --- | --- | --- | --- | --- | --- |
@@ -133,8 +133,7 @@ The sans face is the only face in app content. The condensed display face appear
 | `--text-meta` | `text-meta` | 13px | 400 | 1.4 | Meta lines, field labels (at 500) |
 | `--text-caption` | `text-caption` | 12px | 400 | 1.5 | Helper text, row descriptions, badges (at 600) |
 | `--text-eyebrow` | `text-eyebrow` | 13px | 600 | 1.3, uppercase, tracking 2px | Eyebrow and group label |
-| `--text-hero` | `text-hero` | 36px | 700 | 1.05, uppercase | Workspace Home title only |
-| `--text-display` | `text-display` | 36px | 700 | 1, uppercase, condensed display face | Workspace picker title only |
+| `--text-hero` | `text-hero` | 36px | 700 | 1.05 | Workspace Home title only |
 
 Existing variables to retire into these: `--app-title-size` (a fluid clamp today), `--app-section-title-size`, `--app-card-title-size`.
 
@@ -253,10 +252,9 @@ The [route map](#route-map) assigns every route.
 
 | Style | Where | Note |
 | --- | --- | --- |
-| Hero | Workspace Home (`web/components/home/home-view.tsx`) | 36px at every width. |
-| Display | Workspace picker `/` (`web/app/page.tsx`) | The Organization name in the condensed display face. |
+| Hero | Workspace Home (`web/components/home/home-view.tsx`) | 36px. Today it rises to 38px from 640px, which R56 removes. |
 
-`/groups` and Workspace administration take the standard title.
+`/groups` and Workspace administration take the standard title. The entry pages outside the app frame, including `/`, keep their own headings.
 
 ## Components
 
@@ -383,7 +381,7 @@ In the action variant the row is not one big link. The title is the link when th
 
 | List | Form |
 | --- | --- |
-| Workspace picker, Settings index | Link rows |
+| Settings index | Link rows |
 | `/groups` (`web/app/groups/page.tsx`) | Link rows with a trailing badge |
 | Organization members, Workspace members (`web/components/membership/member-table.tsx`) | Action variant: avatar, name, role badge, menu |
 
@@ -490,7 +488,7 @@ Without scripting, a confirmation uses a native disclosure with a separate submi
 | `attention` | Needs someone to act | Pending, Incomplete, Needs review |
 | `stopped` | Ended or destructive | Stopped, Revoked, Expired |
 
-- **Blue is never a badge**, so blue always means an action. The primitive `Badge variant="default"` leaves `web/components/onboarding/state-badge.tsx`.
+- **Blue is never a badge**, so blue always means an action. The primitive `Badge variant="default"` leaves the onboarding page (`web/app/groups/[id]/onboarding/page.tsx`).
 - Replaced: `ROLE_PILL` (`web/components/membership/member-table.tsx`) and other local pill recipes.
 - The lime "active" tone merges into Positive. Removing `--d31-badge-active-*` needs the CI allowlist edited. Deferred: the lime tokens stay in `web/app/globals.css`.
 
@@ -533,7 +531,7 @@ A raw ID never reaches the screen. A record is named. Where its ID is needed, it
 - Sentence case for titles, headings, buttons, links, labels, menu items and badges.
 - These nouns are capitalized wherever they appear: Workspace, Organization, Business Profile.
 - Lowercase: member, label, invitation, connection.
-- Uppercase is applied in CSS and only for the eyebrow, the hero title and the display title.
+- Uppercase is applied in CSS and only for the eyebrow.
 
 Examples: Create Workspace, Invite member, Transfer ownership, Workspace labels.
 
@@ -574,7 +572,7 @@ Two breakpoints only: **640px**, where the gutter changes, and **1024px**, where
 | 6 | Panel openers in the header | Same slot on desktop, D4 | `DetailPanelToggle` in `web/components/layout/detail-panel.tsx` |
 | 7 | One bar build | Decided, D5 | `PageHeader`; `--spacing-bar` |
 | 8 | Title always present | Adopted | `PageHeading`; `web/components/settings/settings-view.tsx` |
-| 9 | One page-title component, named exceptions | Adopted; exceptions are Home and the picker. The app scale is opt-in per host (`scale="app"`) | `PageHeading`; `web/components/home/home-view.tsx`, `web/app/page.tsx` |
+| 9 | One page-title component, named exceptions | Adopted; the exception is Workspace Home. The app scale is opt-in per host (`scale="app"`) | `PageHeading`; `web/components/home/home-view.tsx` |
 | 10 | Section-heading scale | Decided, D6; applies where a host uses `scale="app"` | `PageHeading level={2,3} scale="app"` |
 | 11 | One eyebrow | Decided, D7 | `Kicker`, `Eyebrow` in `web/components/layout/typography.tsx` |
 | 12 | Action hierarchy | Decided, D8 | `APP_ACTION*` in `web/components/controls/app-action.ts`; `ButtonLink` |
@@ -626,7 +624,6 @@ Every page template in `web/app`, and the one route handler that draws a page. "
 
 | Route | Page |
 | --- | --- |
-| `/` | Workspace picker |
 | `/groups/[id]` | Workspace Home |
 | `/business-profiles` | Business Profiles (opted in) |
 | `/settings` | Settings index |
@@ -664,4 +661,4 @@ Every page template in `web/app`, and the one route handler that draws a page. "
 
 ### Outside the app frame
 
-`/sign-in`, `/signup`, `/signup/details`, `/join`, `/join/status`, `/join/invitations/[id]`, `/invitations`, `/invitations/[id]`, and the signed-out page drawn by `/auth/logout-return` (`web/app/auth/logout-return/signed-out-page.ts`). These use the entry frames. They take the tokens and nothing else from this document.
+`/` (the Organization entry page, or the platform landing page on the platform host), `/sign-in`, `/signup`, `/signup/details`, `/join`, `/join/status`, `/join/invitations/[id]`, `/invitations`, `/invitations/[id]`, and the signed-out page drawn by `/auth/logout-return` (`web/app/auth/logout-return/signed-out-page.ts`). These use the entry frames. They take the tokens and nothing else from this document.
