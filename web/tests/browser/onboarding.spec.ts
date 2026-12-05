@@ -20,7 +20,7 @@ import { contextAppearanceState } from "./support/appearance-seed";
 // so every Group a test creates carries a per-run suffix. Pages that answer an error status are reached only through
 // same-origin fetches from extra pages, so the default page's S-ERRORS check covers every page the user sees. Every
 // member tenant page drawn in the Workspace shell carries the Workspace areas navigation (OS005: a selected Workspace's
-// one Home destination; /account keeps the plain frame without it); the landmark and navigation checks below include
+// one Home destination; a member's /account is a Settings page in that frame, without in-page Primary links); the landmark and navigation checks below include
 // it. G060 (r1 C6, correction02 C02-4) adds E-ONB-8: carol (Organization A's owner) and frank read an
 // incomplete Group of alice's without onboarding it unless carol turns the Group-administration override on; the test
 // always ends with the override off. OS005 L5d adds E-ONB-9: a completed Workspace's manager replaces its Business
@@ -1185,26 +1185,27 @@ test("[E-ONB-9] a completed Workspace's manager replaces its Business Profile wi
 
 // --- member-page landmarks and navigation (S-LANDMARKS and S-NAV of the Workspace shell's rail) -----------------------
 // OS005: the Workspace shell's rail is the Workspace areas navigation. A selected Workspace has exactly one destination,
-// Home (/groups/{id}), current only on the Group page itself; a page without a selected Workspace has none. /account is
-// the legacy frame, which draws no areas navigation (components/layout/app-shell.tsx).
+// Home (/groups/{id}), current only on the Group page itself; a page without a selected Workspace has none. OS005 polish:
+// a member's /account is a Settings page in the Workspace-shell frame (the rail, Back to Settings), which draws no
+// in-page Primary navigation (its sections stay reachable by their ids).
 
-const MEMBER_PAGES: readonly { path: string; rail: boolean; home: boolean }[] = [
-  { path: "/groups", rail: true, home: false },
-  { path: "/groups/new", rail: true, home: false },
-  { path: `/groups/${RESEARCH}`, rail: true, home: true },
-  { path: "/business-profiles", rail: true, home: false },
-  { path: `/business-profiles/${RESEARCH_LABS}`, rail: true, home: false },
-  { path: "/account", rail: false, home: false },
+const MEMBER_PAGES: readonly { path: string; rail: boolean; home: boolean; primary: boolean }[] = [
+  { path: "/groups", rail: true, home: false, primary: true },
+  { path: "/groups/new", rail: true, home: false, primary: true },
+  { path: `/groups/${RESEARCH}`, rail: true, home: true, primary: true },
+  { path: "/business-profiles", rail: true, home: false, primary: true },
+  { path: `/business-profiles/${RESEARCH_LABS}`, rail: true, home: false, primary: true },
+  { path: "/account", rail: true, home: false, primary: false },
 ];
 
 test("[S-LANDMARKS] member tenant pages: one banner, Primary and Workspace areas navigation, main and contentinfo; heading order", async ({ page }) => {
   await page.goto("/groups");
   await expect(page.getByRole("navigation", { name: "Workspace areas" })).toHaveCount(0);
   await signIn(page, BOB);
-  for (const { path, rail, home } of MEMBER_PAGES) {
+  for (const { path, rail, home, primary } of MEMBER_PAGES) {
     await page.goto(path);
     await expect(page.getByRole("banner"), path).toHaveCount(1);
-    await expect(page.getByRole("navigation", { name: "Primary" }), path).toHaveCount(1);
+    await expect(page.getByRole("navigation", { name: "Primary" }), path).toHaveCount(primary ? 1 : 0);
     await expect(page.getByRole("navigation", { name: "Workspace areas" }), path).toHaveCount(rail ? 1 : 0);
     await expect(page.getByRole("main"), path).toHaveCount(1);
     await expect(page.getByRole("contentinfo"), path).toHaveCount(1);
@@ -1233,7 +1234,7 @@ test("[S-LANDMARKS] member tenant pages: one banner, Primary and Workspace areas
 
 test("[S-NAV] member tenant pages: Primary links reach their sections and Workspace areas links their pages, by keyboard", async ({ page }) => {
   await signIn(page, BOB);
-  for (const { path } of MEMBER_PAGES.filter((p) => p.rail)) {
+  for (const { path } of MEMBER_PAGES.filter((p) => p.rail && p.primary)) {
     await page.goto(path);
     const links = page.getByRole("navigation", { name: "Primary" }).getByRole("link");
     const count = await links.count();
@@ -1257,11 +1258,12 @@ test("[S-NAV] member tenant pages: Primary links reach their sections and Worksp
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => u.pathname === `/groups/${RESEARCH}`);
   await expect(home()).toHaveAttribute("aria-current", "page");
-  // The Workspaces and Business Profiles lists by keyboard through the pages' own links: the Group page's All Workspaces,
-  // the Business Profile's All Business Profiles (the rail has no list destinations).
-  await page.getByRole("main").getByRole("link", { name: "All Workspaces", exact: true }).focus();
-  await page.keyboard.press("Enter");
-  await page.waitForURL((u) => u.pathname === "/groups");
+  // OS005-P: the Group page has no All Workspaces shortcut (a picker destination), so its absence is asserted and the
+  // Workspaces list opens by its address; the Business Profile's All Business Profiles stays a keyboard link (the rail
+  // has no list destinations).
+  await expect(page.getByRole("main").getByRole("link", { name: "All Workspaces", exact: true })).toHaveCount(0);
+  await page.goto("/groups");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.goto(`/business-profiles/${RESEARCH_LABS}`);
   await page.getByTestId("business-profiles-back-link").focus();
   await page.keyboard.press("Enter");
