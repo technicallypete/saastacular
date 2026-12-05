@@ -4,7 +4,7 @@ This document gives the signed-in app one component for each job and one set of 
 
 - **Authority.** The `web/` package is the design source. The pinned UI kit in `web/src` stays unaltered, and themes change through tokens ([docs/foundation/WEB-SHELL.md](docs/foundation/WEB-SHELL.md)). An approved Work Spec governs any change to this guide and its exceptions.
 - **Scope.** The signed-in app, as an Organization owner or Workspace admin sees it. Signed-out entry pages (sign-in, signup, join, invitations) are covered by the tokens only.
-- **Rule numbers** (`R1`–`R57`) are stable. The [rule index](#rule-index) lists the rules this app applies. A missing number is a rule for a screen this app does not ship.
+- **Rule numbers** (`R1`–`R57`) are stable. The [rule index](#rule-index) lists the rules this app applies and the reusable rules it keeps for future screens (R19, R41–R44), each marked with what ships today. A missing number is a rule for a screen this app does not ship.
 - **Paths** are relative to the repository root.
 
 ## Current state
@@ -43,6 +43,13 @@ This section records what the source does now where it differs from the proposal
 - **R40.** The lime `--d31-badge-active-*` tokens stay in `web/app/globals.css`; the merge into Positive is deferred. `StatusBadge` exists.
 - **R51.** Visible "Organization" and "Workspace" are authored copy; canonical Organization and Group payloads and routes are unchanged (`web/lib/settings-model.ts`). Some older strings that say "Group" remain.
 
+**Label filters and dates (R19, R41–R44): kept for future screens**
+
+- **R19.** No list in this app filters by label yet. Labels are defined on `/organization/labels` and `/groups/[id]/labels`, and the Workspace page reads them, but no list takes a label filter, and `LabelFilter` and `FilterLink` do not exist. The rule and D13 apply to the first screen that filters a list by label.
+- **R41, R42.** No shared date module exists. The invitations list, the account page and AI connections each format with their own `en-GB` `Intl.DateTimeFormat` (`dateStyle: "medium"`, `timeStyle: "short"`, in UTC): `web/components/membership/invitation-list.tsx`, `web/components/account/account-sections.tsx`, `web/components/account/connection-manager.tsx`. These are the call sites a shared formatter replaces.
+- **R43.** No Workspace timezone setting or read exists. `expiresDisplay` (`web/components/membership/invitation-submit.ts`) already shows a local day and time with its zone beside the UTC time when it is given a zone. Both Invite pages pass none (`timeZone={null}`), so the invitation expiry shows in UTC only.
+- **R44.** No form enters a date, and no date input or `DatePick` exists.
+
 **Settings, not found and appearance (R48, R54, R55)**
 
 - **R55.** `/settings` opens the index at every width; a section opens beside it from 1024px.
@@ -67,6 +74,7 @@ Each row is an open rule and its resolution. Follow the governing Work Spec wher
 | D10 | R16 Labels | Create: **"Create {Noun}"** in full at every width. Edit: **"Save"**. A surface that saves nothing itself closes with **"Done"**. **"Cancel"** is on every form and overlay. | Removes variants such as "Save changes", "Save name" and phone-only "Create". |
 | D11 | R17 Primary placement | In the title block, at the trailing end of the title row. It wraps under the description when the row is too narrow. | One position at every width, with flex-wrap and no breakpoint. |
 | D12 | R18 Destructive | The opener is an outline pill with destructive-colored text (`APP_ACTION_DESTRUCTIVE`). The button that confirms is the solid destructive pill (`D31_DANGER_FILL`). | Solid red stays rare, so it reads as the point of no return. |
+| D13 | R19 Label filter | One bordered select in a GET form (`LabelFilter`). It applies on change. Without script it shows an "Apply filter" button. Choosing "Any label" clears it. Not built: no list filters by label yet (see [current state](#current-state)). | Labels are defined by each Organization and Workspace and grow without limit, which a select absorbs and a pill row does not. |
 | D14 | R20 Status filters | A **status filter** is the segmented pill track (`SegmentedFilter`), for a closed set of up to five states. Tabs and view switches use other shapes. | A tab is never mistaken for a filter. The segmented track keeps the one job it was written for. |
 | D15 | R23 List variants | `ListGroup` rows take a description line, a chips line, a leading avatar or icon, a trailing badge or text, and a trailing action in place of the chevron. Member lists use the trailing-action row, not a table. | A table breaks a name across several lines at 390px. A list opens a record per row, which the list group does well. |
 | D16 | R24 Empty state | `ReadState kind="empty"`: a bordered block with "No {Plural} yet", one sentence saying what the thing is for, and the create action when the viewer may create. | `ReadState` takes a title, detail and action for every read outcome. |
@@ -351,7 +359,8 @@ The class sets that hold the same recipes today, and fold into the components ab
 | Choose from a menu | `DropdownMenu`, or the row menu in `web/components/membership/row-menu.tsx` |
 | Inline help | A native disclosure |
 
-- **`SegmentedFilter`** is for a closed set of up to five states. It is not used for tabs, view switches or settings.
+- **Label filter** (R19, D13). For future screens; nothing ships it yet. A list filtered by label uses `LabelFilter`, one bordered select in a GET form on its own row above the list. Where the list also has a status filter, the status filter comes first and the two are separate controls. Like every filter (R57), it keeps a native GET link or form for direct visits and updates in place with script.
+- **`SegmentedFilter`** is for a closed set of up to five states. It is not used for tabs, view switches, label filters or settings.
 - **The disclosure does one job** (R22): inline help. A native `<details>` may also stay as the no-script form of a menu or popover.
 
 ### Update the current screen in place (R57)
@@ -492,6 +501,23 @@ Without scripting, a confirmation uses a native disclosure with a separate submi
 - Replaced: `ROLE_PILL` (`web/components/membership/member-table.tsx`) and other local pill recipes.
 - The lime "active" tone merges into Positive. Removing `--d31-badge-active-*` needs the CI allowlist edited. Deferred: the lime tokens stay in `web/app/globals.css`.
 
+### Dates and times (R41–R44)
+
+Reusable guidance for every screen that shows or enters a date. What ships today is in [current state](#current-state). A shared formatter, a Workspace timezone and a date picker do not exist yet; the first screen that needs one adds it under its own Work Spec, and this rule describes the target.
+
+One shared formatting module replaces the separate `Intl.DateTimeFormat` instances (R41). The formats (R42):
+
+| Kind | Format | Example |
+| --- | --- | --- |
+| Date | Short month and day; the year when it is not the current year | Nov 28 · Nov 28, 2025 |
+| Date and time | Date, time, zone | Nov 28, 5:27 PM EST |
+| Range | En dash; the year once when shared | Dec 1 – Dec 15, 2026 · Dec 1, 2026 – Jan 30, 2027 |
+| Recent activity, under a week | Relative, with the exact date on hover | 2 days ago |
+| Meta line | Verb and date | Added Nov 22 · Updated Nov 22 |
+
+- **Zone** (R43). By default, a moment in time is shown in the Workspace's local timezone. A calendar day, such as a planned date, has no zone and is not converted. "UTC" appears beside the local time only where an agreement or other commitment depends on an exact UTC instant, if a screen has one. `expiresDisplay` in `web/components/membership/invitation-submit.ts` already follows this shape when given a zone. Until a Workspace timezone can be read, a moment shows in UTC and says so.
+- **Entry** (R44). A date is entered with a calendar popover (`DatePick`, to be added with the first date field), never the browser's date input. The field shows `MM/DD/YYYY` and posts the ISO `YYYY-MM-DD` value. A time is a text field beside it.
+
 ### IDs (R45)
 
 A raw ID never reaches the screen. A record is named. Where its ID is needed, it is a row in the Details tab of the record panel (`PanelFacts` in `web/components/layout/detail-panel.tsx`) with a copy control. Two records with the same name are told apart by their created date. A record whose name cannot be read is "Untitled {Noun}".
@@ -582,6 +608,7 @@ Two breakpoints only: **640px**, where the gutter changes, and **1024px**, where
 | 16 | Save, Create, Done, Cancel | Decided, D10 | `PendingSubmit` |
 | 17 | Primary placement | Decided, D11 | `PageHeader` title block |
 | 18 | Destructive treatment | Decided, D12 | `APP_ACTION_DESTRUCTIVE`; `D31_DANGER_FILL` |
+| 19 | Label filter | Decided not the pill, D13; kept for future screens, not built | `LabelFilter` (to be added); GET form, updates in place (R57) |
 | 20 | Status filters | Decided, D14 | `SegmentedFilter` |
 | 21 | Switch and choice setting | Adopted | `SwitchField` (native POST form), `RadioChoice`; `web/components/enrollment/group-authority-card.tsx` |
 | 22 | Disclosure does one job | Adopted, with a no-script fallback | Native `<details>`; `web/components/membership/row-menu.tsx` |
@@ -603,6 +630,10 @@ Two breakpoints only: **640px**, where the gutter changes, and **1024px**, where
 | 38 | Success feedback | Decided, D21 | `StatusMessage` |
 | 39 | Return to where you started | Adopted, with a table | — |
 | 40 | Badge meanings | Adopted; the lime tokens stay | `StatusBadge` in `web/components/controls/status-badge.tsx` |
+| 41 | Friendly, month-first dates | Kept for future screens; not applied (separate `en-GB` formatters today) | A shared formatter (to be added); [Dates and times](#dates-and-times-r41r44) |
+| 42 | The four formats | Kept for future screens; not applied | A shared formatter (to be added) |
+| 43 | Workspace-local time; UTC only where an exact instant matters | Kept for future screens; partly in `expiresDisplay`, no Workspace timezone read yet | `web/components/membership/invitation-submit.ts` |
+| 44 | Calendar popover for dates | Kept for future screens; no date entry ships | `DatePick` (to be added) |
 | 45 | No raw IDs | Adopted | `PanelFacts` |
 | 46 | Settings rows and Back | Adopted | `sectionDirectHref`, `settingsBack` |
 | 47 | One template below Settings | Adopted; `CARD` deferred | `D31_PAGE`, `PAGE_COLUMN`, `PageHeader` |
