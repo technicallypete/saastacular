@@ -1219,6 +1219,200 @@ token_mock_check() {
   return 1
 }
 
+# MR !266 (Codex disposition A; revised by MR !275 for one fixed appearance script): the one /auth/logout-return renderer (a Route Handler cannot address the
+# app's compiled stylesheet) copies its Dark palette into a page-scoped <style>. Its colour-carrying custom properties
+# are exactly these, each "PAGE-PROPERTY SOURCE CANONICAL-PROPERTY": SOURCE kit = the kit's Dark rule of
+# web/src/styles/theme.css (var() aliases followed within that rule; the page's --gold is the kit gold token, whose
+# --color-gold alias in web/src/styles/vestive.css is var(--vx-gold)); SOURCE app = the app's Dark panel and note tones,
+# the TOKEN_MOCK_SELECTOR rule of web/app/globals.css. The expected value is always derived from that canonical file.
+SIGNED_OUT_PAGE_REL=app/auth/logout-return/signed-out-page.ts
+SIGNED_OUT_KIT_SELECTOR='.dark, [data-theme="dark"]'
+# MR !275 (supervisor revision of the !266 disposition, one fixed appearance script): the page also carries one Light
+# rule, "html.light{...}", whose colour-carrying properties are verified the same way. SOURCE kitl = the kit's Light rule
+# (":root, .light, [data-theme="light"]", var() aliases followed within it); SOURCE appg = the app's status-colour group
+# rule of web/app/globals.css (its multi-line selector read as one line), whose note expressions use the kit's green and
+# blue. A property may be declared once in each scope (the Dark ":root" rule and the Light rule) and nowhere else.
+SIGNED_OUT_KITL_SELECTOR=':root, .light, [data-theme="light"]'
+SIGNED_OUT_APPG_SELECTOR=':where(html), html:has(style[data-tenant-branding]:not(:empty)), [data-brand-preview]'
+SIGNED_OUT_PALETTE=(
+  "--background kit --background"
+  "--foreground kit --foreground"
+  "--muted-foreground kit --muted-foreground"
+  "--border kit --border"
+  "--primary kit --primary"
+  "--primary-foreground kit --primary-foreground"
+  "--ring kit --ring"
+  "--gold kit --vx-gold"
+  "--panel app --app-panel"
+  "--note-ok app --d31-note-ok"
+  "--note-info app --d31-note-info"
+  "--note-bad app --d31-note-bad"
+  "--background kitl --background"
+  "--foreground kitl --foreground"
+  "--muted-foreground kitl --muted-foreground"
+  "--border kitl --border"
+  "--primary kitl --primary"
+  "--primary-foreground kitl --primary-foreground"
+  "--ring kitl --ring"
+  "--gold kitl --vx-gold"
+  "--panel kitl --card"
+  "--vx-blue kitl --vx-blue"
+  "--vx-green kitl --vx-green"
+  "--note-ok appg --d31-note-ok"
+  "--note-info appg --d31-note-info"
+  "--note-bad kitl --destructive"
+)
+# css_join_selectors: stdin (uncommented CSS) with a top-level selector list written over several lines (each but the
+# last ending in a comma) joined into one line with single spaces, so a rule is addressed by its whole selector text.
+css_join_selectors() {
+  awk '{
+    t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t)
+    if (acc != "") { t = acc " " t; acc = "" }
+    if (depth == 0 && t ~ /,$/) { acc = t; next }
+    print t
+    o = gsub(/\{/, "{", t); c = gsub(/\}/, "}", t); depth += o - c; if (depth < 0) depth = 0
+  }'
+}
+# css_canon_value CSSFILE SELECTOR PROPERTY: the final value of PROPERTY in the single top-level SELECTOR rule, following
+# whole-value var(--x) aliases within that rule (at most four steps); fails when the rule is not exactly one, the
+# property is not declared exactly once there, or the alias chain does not end in a value.
+css_canon_value() {
+  local decls prop="$3" v i
+  decls="$(css_uncomment "$1" | css_join_selectors | css_rule_decls "$2")"
+  [[ "$(tail -n 1 <<<"$decls")" == "#RULES 1" ]] || return 1
+  for i in 1 2 3 4 5; do
+    [[ "$(grep -cE -- "^${prop}[[:space:]]*:" <<<"$decls")" == 1 ]] || return 1
+    v="$(grep -E -- "^${prop}[[:space:]]*:" <<<"$decls" | sed -E 's/^[^:]*:[[:space:]]*//; s/[[:space:]]*;$//')"
+    if [[ "$v" =~ ^var\((--[a-z0-9-]+)\)$ ]]; then prop="${BASH_REMATCH[1]}"; continue; fi
+    [[ -n "$v" ]] || return 1
+    printf '%s' "$v"
+    return 0
+  done
+  return 1
+}
+# signed_out_style PAGE: the stylesheet the logout-return renderer emits, on one line: its STYLE array (from
+# "const STYLE = [" to "].join("");") reduced to the contents of its string literals, joined as the renderer joins
+# them, without the code's // and /* */ comments, then with every CSS /* */ comment removed. A commented-out rule or
+# declaration is therefore absent here, whether it is a code comment or a CSS comment inside a literal.
+signed_out_style() {
+  sed -n '/^const STYLE = \[$/,/^]\.join("");$/p' "$1" | awk '
+    { line = $0; n = length(line); i = 1
+      while (i <= n) {
+        c = substr(line, i, 1); d = substr(line, i, 2)
+        if (st == 4) { if (d == "*/") { st = 0; i += 2 } else { i++ }; continue }
+        if (st == 0) {
+          if (d == "//") break
+          if (d == "/*") { st = 4; i += 2; continue }
+          if (c == "`") { st = 1 } else if (c == "\"") { st = 2 } else if (c == "\047") { st = 3 }
+          i++; continue
+        }
+        if (c == "\\") { out = out substr(line, i + 1, 1); i += 2; continue }
+        if ((st == 1 && c == "`") || (st == 2 && c == "\"") || (st == 3 && c == "\047")) { st = 0; i++; continue }
+        out = out c; i++
+      }
+      if (st == 1) out = out " "
+    }
+    END { print out }' | css_uncomment /dev/stdin
+}
+# signed_out_palette_check PAGE WEBROOT: the codes of the logout-return palette check. Each SIGNED_OUT_PALETTE entry
+# must resolve in its canonical file under WEBROOT (else SIGNED_OUT_CANON <property>). In the emitted stylesheet
+# (signed_out_style: comments removed; whitespace allowed around the colon, as CSS allows; custom property names are
+# case-sensitive) the property must be declared exactly once, with the canonical value; in PAGE's source the exact text
+# "<property>:<canonical value>" must appear once and no other bounded "<property>:" (whitespace allowed before the
+# colon); else SIGNED_OUT_DECL <property> (missing, commented out, duplicated, overridden or changed). Only those
+# verified declarations are removed; the rest of PAGE, and the rest of the emitted stylesheet (a literal assembled from
+# adjacent strings is whole only there), must carry no colour literal (else SIGNED_OUT_LITERAL), with the same literal
+# expression as the app-owned scan. In the emitted stylesheet one whole declaration, delimited by { ; }, is removed per
+# verified entry.
+signed_out_palette_check() {
+  local page="$1" web="$2" lit='#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab)\(' e name src cprop want css sel decl occ content style residual scope label
+  local rules light_style dark_style src_all light_src dark_src scope_style scope_src
+  local -a codes=()
+  content="$(cat "$page")"
+  style="$(signed_out_style "$page")"
+  residual="$(tr '{};' '\n\n\n' <<<"$style" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/^(--[A-Za-z0-9_-]+)[[:space:]]*:[[:space:]]*/\1:/')"
+  # MR !275: the Light palette is exactly one "html.light{...}" rule; every other declaration is the Dark scope. In the emitted
+  # stylesheet and in PAGE's source alike the Light scope is that rule's body and the Dark scope the rest, so a property is
+  # declared once per scope. No Light rule, or more than one, leaves the Light scope empty (every Light entry fails).
+  rules="$(grep -oE 'html\.light\{[^}]*\}' <<<"$style" || true)"
+  if [[ -n "$rules" && "$(wc -l <<<"$rules")" == 1 ]]; then
+    light_style="${rules#html.light\{}"; light_style="${light_style%\}}"; dark_style="${style/"$rules"/}"
+  else
+    light_style=""; dark_style="$style"
+  fi
+  src_all="$content"
+  if [[ "$src_all" == *'html.light{'* ]]; then
+    light_src="${src_all#*html.light\{}"; light_src="${light_src%%\}*}"; dark_src="${src_all/"html.light{$light_src}"/}"
+  else
+    light_src=""; dark_src="$src_all"
+  fi
+  for e in "${SIGNED_OUT_PALETTE[@]}"; do
+    read -r name src cprop <<<"$e"
+    case "$src" in
+      kit) css="$web/src/styles/theme.css" sel="$SIGNED_OUT_KIT_SELECTOR" scope=dark ;;
+      kitl) css="$web/src/styles/theme.css" sel="$SIGNED_OUT_KITL_SELECTOR" scope=light ;;
+      appg) css="$web/app/globals.css" sel="$SIGNED_OUT_APPG_SELECTOR" scope=light ;;
+      *) css="$web/app/globals.css" sel="$TOKEN_MOCK_SELECTOR" scope=dark ;;
+    esac
+    label="$name"; [[ "$scope" == light ]] && label="$name light"
+    want="$(css_canon_value "$css" "$sel" "$cprop")" || { codes+=("SIGNED_OUT_CANON $label"); continue; }
+    decl="$name:$want"
+    if [[ "$scope" == light ]]; then scope_style="$light_style" scope_src="$light_src"; else scope_style="$dark_style" scope_src="$dark_src"; fi
+    # Every bounded declaration of the property (not a suffix of a longer name) in the scope's emitted stylesheet,
+    # normalized around the colon: exactly the canonical one. In the scope's source: one bounded occurrence, the exact
+    # canonical text.
+    occ="$(grep -oE -- "(^|[^A-Za-z0-9_-])${name}[[:space:]]*:[^;}]*" <<<"$scope_style" | sed -E 's/^[^-]//; s/[[:space:]]*:[[:space:]]*/:/; s/[[:space:]]+$//' || true)"
+    if [[ "$occ" != "$decl" || "$(grep -oE -- "(^|[^A-Za-z0-9_-])${name}[[:space:]]*:" <<<"$scope_src" | wc -l)" != 1 || "$(grep -oF -- "$decl" <<<"$scope_src" | wc -l)" != 1 ]]; then
+      codes+=("SIGNED_OUT_DECL $label"); continue
+    fi
+    content="${content//"$decl"/}"
+    residual="$(D="$decl" awk '!done && $0 == ENVIRON["D"] { done = 1; next } { print }' <<<"$residual")"
+  done
+  { grep -qE -- "$lit" <<<"$content" || grep -qE -- "$lit" <<<"$residual"; } && codes+=("SIGNED_OUT_LITERAL")
+  [[ ${#codes[@]} -eq 0 ]] && return 0
+  printf '%s\n' "${codes[@]}" | LC_ALL=C sort -u
+  return 1
+}
+# MR !266 (supervisor disposition): the logout-return renderer is the one file besides web/app/globals.css that may
+# declare @font-face, and only these three bundled faces, each "ID FONT-URL FAMILY". Its canonical rule is the single
+# @font-face rule of web/app/globals.css whose src is that same-origin pinned URL and whose family is FAMILY.
+SIGNED_OUT_FONTS=(
+  "oswald /fonts/oswald/oswald-wght.ttf Oswald"
+  "barlow-condensed-600 /fonts/barlow-condensed/barlow-condensed-600.ttf Barlow Condensed"
+  "geist /fonts/geist/geist-wght.ttf Geist"
+)
+# css_font_faces CSSFILE: each @font-face rule of CSSFILE (comments removed; the at-keyword in any case, as CSS matches
+# it), one per line, in compact spelling: runs of whitespace collapsed, whitespace around { } ; : removed and the final ;
+# before } dropped. The at-keyword keeps its spelling, so only a lower-case rule can equal a canonical one.
+css_font_faces() {
+  css_uncomment "$1" | tr '\n' ' ' | grep -oiE '@font-face[[:space:]]*\{[^}]*\}' | sed -E 's/[[:space:]]+/ /g; s/ ?([{};:]) ?/\1/g; s/;\}/}/'
+}
+# signed_out_font_check PAGE WEBROOT: the codes of the logout-return font check. Each SIGNED_OUT_FONTS entry must have
+# exactly one canonical rule in WEBROOT/app/globals.css (else SIGNED_OUT_FONT_CANON <id>), and the stylesheet PAGE emits
+# (signed_out_style: a commented-out face is absent) must carry that rule's compact text as exactly one of its faces
+# (else SIGNED_OUT_FONT_DECL <id>: missing, commented out, duplicated or changed). PAGE's whole source, code, comments
+# and stylesheet, and the emitted stylesheet (an at-keyword assembled from adjacent strings is whole only there), must
+# each spell @font-face (in any case) exactly as many times as faces were verified; anything else (an extra, changed,
+# duplicated, upper-case or commented-out face) is FONT_FACE <page>.
+signed_out_font_check() {
+  local page="$1" web="$2" e id url family want faces style pfaces n=0
+  local -a codes=()
+  faces="$(css_font_faces "$web/app/globals.css" || true)"
+  style="$(signed_out_style "$page")"
+  pfaces="$(css_font_faces <(printf '%s\n' "$style") || true)"
+  for e in "${SIGNED_OUT_FONTS[@]}"; do
+    read -r id url family <<<"$e"
+    want="$(grep -F -- "src:url(\"$url\")" <<<"$faces" | grep -F -- "font-family:\"$family\";" || true)"
+    [[ -n "$want" && "$(wc -l <<<"$want")" == 1 ]] || { codes+=("SIGNED_OUT_FONT_CANON $id"); continue; }
+    [[ "$(grep -cxF -- "$want" <<<"$pfaces" || true)" == 1 ]] || { codes+=("SIGNED_OUT_FONT_DECL $id"); continue; }
+    n=$((n + 1))
+  done
+  [[ "$(grep -oiF -- '@font-face' "$page" | wc -l)" == "$n" && "$(grep -oiF -- '@font-face' <<<"$style" | wc -l)" == "$n" ]] || codes+=("FONT_FACE web/$SIGNED_OUT_PAGE_REL")
+  [[ ${#codes[@]} -eq 0 ]] && return 0
+  printf '%s\n' "${codes[@]}" | LC_ALL=C sort -u
+  return 1
+}
+
 static_web_tokens() {
   local ok=1 W="$REPO/web" css="$REPO/web/app/globals.css" T="$WORK/tokens" hits want f
   mkdir -p "$T"
@@ -1243,9 +1437,16 @@ static_web_tokens() {
   # tests/fixtures are outside this scan).
   local -a prod
   mapfile -t prod < <(find "$W/components" "$W/lib" "$W/app" -type f \( -name '*.ts' -o -name '*.tsx' \))
-  local lit='#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab)\('
-  hits="$(grep -nHE -- "$lit" "${prod[@]}" || true)"
+  local lit='#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab)\(' scodes
+  local -a scan=()
+  # MR !266: the logout-return renderer alone is scanned by signed_out_palette_check (its exactly named, canonically
+  # derived palette declarations removed, then this same literal expression); every other app-owned file is scanned here.
+  for f in "${prod[@]}"; do [[ "$f" == "$W/$SIGNED_OUT_PAGE_REL" ]] || scan+=("$f"); done
+  hits="$(grep -nHE -- "$lit" "${scan[@]}" || true)"
   [[ -z "$hits" ]] || { ok=0; log "colour literal in app-owned code: $hits"; }
+  if [[ -f "$W/$SIGNED_OUT_PAGE_REL" ]]; then
+    scodes="$(signed_out_palette_check "$W/$SIGNED_OUT_PAGE_REL" "$W")" || { ok=0; log "web/$SIGNED_OUT_PAGE_REL palette: ${scodes//$'\n'/; }"; }
+  fi
   # app.css: the one owned exact-mock palette rule is checked against its explicit allowlist; everything else is scanned.
   local tcodes
   tcodes="$(token_mock_check "$css")" || { ok=0; log "web/app/globals.css exact-mock palette: ${tcodes//$'\n'/; }"; }
@@ -1262,7 +1463,7 @@ static_web_tokens() {
   # (utility names only: the tenant emitter's --accent-foreground custom property is not a utility).
   hits="$(grep -nHE -- '(^|[^-[:alnum:]_])((bg|from|via|to|fill)-accent\b|[a-z][a-z-]*-accent-foreground\b)' "${prod[@]}" || true)"
   [[ -z "$hits" ]] || { ok=0; log "accent used as a surface or with accent-foreground: $hits"; }
-  [[ $ok == 1 ]] && record B-WEB-TOKENS PASS "palette source = the kit's web/src/styles/theme.css (its manifest SHA-256); web/app/globals.css first statement @import \"../src/globals.css\"; no top-level :root,.light or .dark correction rule (G069 exact-kit owner decision); SEMANTIC_COLOR_TOKENS exactly the 15 saved-branding names, TokenOverrides keyed by them, no role or non-colour token exports; no colour literal in app.css or app-owned code; no palette utility in app-owned components, app or lib (the one S15 landing focus-visible:outline-white); no accent surface or accent-foreground utility" || record B-WEB-TOKENS FAIL "token contract"
+  [[ $ok == 1 ]] && record B-WEB-TOKENS PASS "palette source = the kit's web/src/styles/theme.css (its manifest SHA-256); web/app/globals.css first statement @import \"../src/globals.css\"; no top-level :root,.light or .dark correction rule (G069 exact-kit owner decision); SEMANTIC_COLOR_TOKENS exactly the 15 saved-branding names, TokenOverrides keyed by them, no role or non-colour token exports; no colour literal in app.css or app-owned code, except that web/app/auth/logout-return/signed-out-page.ts (MR !266 renderer, MR !275 one fixed appearance script) declares exactly once per scope each of its 12 named Dark palette properties (--background, --foreground, --muted-foreground, --border, --primary, --primary-foreground, --ring, --gold from the kit's Dark rule in web/src/styles/theme.css, var() aliases followed; --panel, --note-ok, --note-info, --note-bad from the app's Dark rule in web/app/globals.css) and, inside its single html.light rule, its 14 named Light properties (the same names plus --vx-blue and --vx-green; kit :root/.light rule in theme.css, --panel from the kit --card, --note-* from the app's :where(html) status-colour group) each with the value derived from that canonical rule, and carries no other colour literal; no palette utility in app-owned components, app or lib (the one S15 landing focus-visible:outline-white); no accent surface or accent-foreground utility" || record B-WEB-TOKENS FAIL "token contract"
 }
 
 # web_files ROOT: web files (NUL-separated, absolute; no node_modules, build output or lockfile). The real
@@ -1358,7 +1559,7 @@ static_web_components() {
 # web_design_check ROOT (G048 Plan §8.2, §11.5): prints the sorted reason codes of web's design inputs under
 # ROOT and fails when there are any. The kit reference data (REF_KIT_MANIFEST, REF_BRAND_HASHES) is ROOT's own.
 web_design_check() {
-  local root="$1" f rel ent path svg el attr id tok label n urls text sha p
+  local root="$1" f rel ent path svg el attr id tok label n urls text sha p fcodes
   local lpat='vestive|vitruvian|interlock|restruct|strategic advisor|principal engineer|associate architect|book a free assessment|\$2,000|\$5,000|\$8,000'
   local -a src
   local -A asset=() pins=() seen=() count=() kit=()
@@ -1371,7 +1572,13 @@ web_design_check() {
     # bounded by the exact inventory and the SVG rules below).
     if [[ "$rel" != web/public/* ]]; then
       grep -qiE -- 'fonts\.(googleapis|gstatic)|@import[[:space:]]+url\(|url\([[:space:]]*["'\'']?https?://|(src|href)=["'\''{`]+https?://' "$f" && ucodes+=("DESIGN_REMOTE $rel")
-      [[ "$rel" != web/app/globals.css ]] && grep -qF '@font-face' "$f" && ucodes+=("FONT_FACE $rel")
+      # MR !266: the logout-return renderer alone may carry its three canonical globals.css faces, verified by
+      # signed_out_font_check.
+      if [[ "$rel" == "web/$SIGNED_OUT_PAGE_REL" ]]; then
+        fcodes="$(signed_out_font_check "$f" "$root/web")" || while IFS= read -r p; do ucodes+=("$p"); done <<<"$fcodes"
+      elif [[ "$rel" != web/app/globals.css ]] && grep -qiF '@font-face' "$f"; then
+        ucodes+=("FONT_FACE $rel")
+      fi
     fi
   done
   # globals.css: exactly the five bundled faces (G067), and web CSS url() targets exactly the fonts and the drawing.
@@ -1452,7 +1659,7 @@ web_design_check() {
 static_web_design() {
   local codes
   if codes="$(web_design_check "$REPO")"; then
-    record B-WEB-DESIGN PASS "no remote font or asset URL in web code or styles; @font-face only in globals.css, exactly 5, and web CSS url() targets exactly the 5 bundled fonts and /blueprint/overview.svg; no web file byte-identical to a design-kit asset; no kit identity or marketing literal (G069 S17: except in the web/src files byte-equal to their kit manifest row and in import lines of @/components/vestive modules; and in $REF_KIT_MANIFEST only while its SHA-256 is REF_KIT_MANIFEST_SHA); web/public exactly the ${#WEB_PUBLIC_PINS[@]} pinned files; overview.svg parses with the SVG root and viewBox, has no unsafe byte pattern, only allow-listed elements and attributes, at most 40960 bytes, and the construction, dimensions and structure motifs"
+    record B-WEB-DESIGN PASS "no remote font or asset URL in web code or styles; @font-face only in globals.css, exactly 5, except that web/app/auth/logout-return/signed-out-page.ts (MR !266 script-free renderer) declares exactly once each of the Oswald, Barlow Condensed 600 and Geist faces, each equal (compact spelling) to its canonical globals.css rule with the same pinned same-origin /fonts URL, and no other @font-face; web CSS url() targets exactly the 5 bundled fonts and /blueprint/overview.svg; no web file byte-identical to a design-kit asset; no kit identity or marketing literal (G069 S17: except in the web/src files byte-equal to their kit manifest row and in import lines of @/components/vestive modules; and in $REF_KIT_MANIFEST only while its SHA-256 is REF_KIT_MANIFEST_SHA); web/public exactly the ${#WEB_PUBLIC_PINS[@]} pinned files; overview.svg parses with the SVG root and viewBox, has no unsafe byte pattern, only allow-listed elements and attributes, at most 40960 bytes, and the construction, dimensions and structure motifs"
   else
     log "web design: ${codes//$'\n'/; }"; record B-WEB-DESIGN FAIL "design inputs"
   fi
@@ -1557,8 +1764,110 @@ static_web_asset_controls() {
   d="$(fresh T5)"; sed -i 's/^  --d31-note-ok: #86efac;$/  --d31-note-ok: rgb(134 239 172);/' "$d/web/app/globals.css"
   token_case T5 "TOKEN_MOCK_DECLS" "$d/web/app/globals.css"
   token_case T0 "" "$REPO/web/app/globals.css"
+  # MR !266 (Codex disposition A): the logout-return palette matcher (signed_out_palette_check) on mutated copies. A
+  # declaration that fails verification is not removed, so its own literal also yields SIGNED_OUT_LITERAL.
+  signed_case() {
+    local id="$1" want="$2" web="$3" got verdict=pass
+    got="$(signed_out_palette_check "$web/$SIGNED_OUT_PAGE_REL" "$web" || true)"
+    [[ "$got" == "$want" ]] || { verdict=FAIL; ok=0; log "token control $id: expected {${want//$'\n'/; }}, got {${got//$'\n'/; }}"; }
+    printf '%s\t%s\t%s\t%s\n' "$id" "${want//$'\n'/;}" "${got//$'\n'/;}" "$verdict" >>"$WORK/asset-controls.tsv"
+  }
+  local sp="web/$SIGNED_OUT_PAGE_REL"
+  d="$(fresh T7)"; sed -i 's/--panel:#16120f;/--panel:#16120e;/' "$d/$sp"
+  signed_case T7 $'SIGNED_OUT_DECL --panel\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T8)"; sed -i 's/--panel:#16120f;/--panel:#16120f;--panel:#16120f;/' "$d/$sp"
+  signed_case T8 $'SIGNED_OUT_DECL --panel\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T9)"; printf '%s\n' 'export const g266Control = "#123456";' >>"$d/$sp"
+  signed_case T9 "SIGNED_OUT_LITERAL" "$d/web"
+  d="$(fresh T10)"; sed -i 's|--muted-foreground: oklch(0.714 0.014 41.2);|--muted-foreground: oklch(0.714 0.014 41.3);|' "$d/web/src/styles/theme.css"
+  signed_case T10 $'SIGNED_OUT_DECL --muted-foreground\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T11)"; sed -i 's/^  --vx-gold: #f8ce8a;$/  --vx-gold: #f8ce8b;/' "$d/web/src/styles/theme.css"
+  signed_case T11 $'SIGNED_OUT_DECL --gold\nSIGNED_OUT_DECL --ring\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T12)"; sed -i 's/^  --d31-note-bad: #fca5a5;$/  --d31-note-bad: #fca5a6;/' "$d/web/app/globals.css"
+  signed_case T12 $'SIGNED_OUT_DECL --note-bad\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T13)"; sed -i 's/--note-info:#93c5fd;//' "$d/$sp"
+  signed_case T13 "SIGNED_OUT_DECL --note-info" "$d/web"
+  # MR !266 review: the emitted stylesheet, not the raw source text. A later override with whitespace (T14) or a comment
+  # (T16) before the colon, and a declaration only present inside a CSS comment (T15), each produce SIGNED_OUT_DECL.
+  d="$(fresh T14)"; sed -i 's|{:root{--section-y:56px}}|{:root{--section-y:56px;--panel :var(--background)}}|' "$d/$sp"
+  signed_case T14 $'SIGNED_OUT_DECL --panel\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T15)"; sed -i 's|--note-info:#93c5fd;|/*--note-info:#93c5fd;*/|' "$d/$sp"
+  signed_case T15 $'SIGNED_OUT_DECL --note-info\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T16)"; sed -i 's|{:root{--section-y:56px}}|{:root{--section-y:56px;--panel/*x*/:var(--background)}}|' "$d/$sp"
+  signed_case T16 $'SIGNED_OUT_DECL --panel\nSIGNED_OUT_LITERAL' "$d/web"
+  # An extra colour literal that is whole only in the emitted stylesheet: a hex value split by + (T17) and a colour
+  # function name split across two STYLE elements (T18).
+  d="$(fresh T17)"; sed -i '/^  `main{display:block}`,$/a\  ".g266{color:#12" + "3456}",' "$d/$sp"
+  signed_case T17 "SIGNED_OUT_LITERAL" "$d/web"
+  d="$(fresh T18)"; sed -i '/^  `main{display:block}`,$/a\  ".g266{color:rg",\n  "b(1 2 3)}",' "$d/$sp"
+  signed_case T18 "SIGNED_OUT_LITERAL" "$d/web"
+  # MR !275 (supervisor revision, one fixed appearance script): the Light palette rule (html.light) is verified like the Dark
+  # one, against the kit's Light rule and the app's status-colour group. A changed (T19) or duplicated (T23) Light
+  # declaration, a drifted kit Light value (T20, with its --ring alias) and a drifted app Light note expression (T21) produce
+  # SIGNED_OUT_DECL for the Light entry (labelled "light"), the first, second and third with the unverified literal; a
+  # missing Light declaration (T22) produces SIGNED_OUT_DECL alone; an extra literal inside the Light rule (T24) produces
+  # SIGNED_OUT_LITERAL. The Dark entries are untouched by every one of them.
+  d="$(fresh T19)"; sed -i 's/--background:oklch(1 0 0);--foreground/--background:oklch(0.99 0 0);--foreground/' "$d/$sp"
+  signed_case T19 $'SIGNED_OUT_DECL --background light\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T20)"; sed -i 's/^  --vx-gold: #8a5a00;$/  --vx-gold: #8a5a01;/' "$d/web/src/styles/theme.css"
+  signed_case T20 $'SIGNED_OUT_DECL --gold light\nSIGNED_OUT_DECL --ring light\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T21)"; sed -i 's/^  --d31-note-ok: color-mix(in oklab, var(--vx-green) 70%, var(--foreground));$/  --d31-note-ok: color-mix(in oklab, var(--vx-green) 60%, var(--foreground));/' "$d/web/app/globals.css"
+  signed_case T21 "SIGNED_OUT_DECL --note-ok light" "$d/web"
+  d="$(fresh T22)"; sed -i 's/--note-info:color-mix(in oklab, var(--vx-blue) 80%, var(--foreground));//' "$d/$sp"
+  signed_case T22 "SIGNED_OUT_DECL --note-info light" "$d/web"
+  d="$(fresh T23)"; sed -i 's/--gold:#8a5a00;--panel/--gold:#8a5a00;--gold:#8a5a00;--panel/' "$d/$sp"
+  signed_case T23 $'SIGNED_OUT_DECL --gold light\nSIGNED_OUT_LITERAL' "$d/web"
+  d="$(fresh T24)"; sed -i 's/--gold:#8a5a00;--panel/--gold:#8a5a00;--g275:#123456;--panel/' "$d/$sp"
+  signed_case T24 "SIGNED_OUT_LITERAL" "$d/web"
+  signed_case T6 "" "$REPO/web"
+  # MR !266 (supervisor disposition): the logout-return font allowance (signed_out_font_check inside web_design_check).
+  # F2, F5, F6 and F8 run the whole component and design checks on mutated copies, which proves the matcher is wired in;
+  # every other F case runs the matcher alone, as its codes are the matcher's own and each whole-check run costs the fast
+  # job about 19 s. F0 reads the real inputs. A page face that is not verified leaves its @font-face spelling unaccounted
+  # for, so it also yields FONT_FACE for the page.
+  font_case() {
+    local id="$1" want="$2" web="$3" got verdict=pass
+    got="$(signed_out_font_check "$web/$SIGNED_OUT_PAGE_REL" "$web" || true)"
+    [[ "$got" == "$want" ]] || { verdict=FAIL; ok=0; log "font control $id: expected {${want//$'\n'/; }}, got {${got//$'\n'/; }}"; }
+    printf '%s\t%s\t%s\t%s\n' "$id" "${want//$'\n'/;}" "${got//$'\n'/;}" "$verdict" >>"$WORK/asset-controls.tsv"
+  }
+  font_case F0 "" "$REPO/web"
+  d="$(fresh F1)"; sed -i '/@font-face{font-family:"Geist";/d' "$d/$sp"
+  font_case F1 "SIGNED_OUT_FONT_DECL geist" "$d/web"
+  d="$(fresh F2)"; sed -i 's/font-weight:200 700;/font-weight:300 700;/' "$d/$sp"
+  asset_case F2 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_DECL oswald' "$d"
+  d="$(fresh F3)"; sed -i 's#/fonts/barlow-condensed/barlow-condensed-600.ttf#/fonts/barlow-condensed/barlow-condensed-400.ttf#' "$d/$sp"
+  font_case F3 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_DECL barlow-condensed-600' "$d/web"
+  d="$(fresh F4)"; sed -i '/@font-face{font-family:"Geist";/p' "$d/$sp"
+  font_case F4 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_DECL geist' "$d/web"
+  d="$(fresh F5)"; printf '%s\n' 'export const g266Font = `@font-face{font-family:"Geist Mono";src:url("/fonts/geist-mono/geist-mono-wght.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}`;' >>"$d/$sp"
+  asset_case F5 "FONT_FACE web/app/auth/logout-return/signed-out-page.ts" "$d"
+  d="$(fresh F6)"; sed -i 's/font-weight: 200 700;/font-weight: 200 600;/' "$d/web/app/globals.css"
+  asset_case F6 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_DECL oswald' "$d"
+  d="$(fresh F7)"; sed -i 's/font-family: "Geist"; src/font-family: "Geist Sans"; src/' "$d/web/app/globals.css"
+  font_case F7 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_CANON geist' "$d/web"
+  d="$(fresh F8)"; printf '%s\n' 'export const g266Font = `@font-face{font-family:"Oswald";src:url("/fonts/oswald/oswald-wght.ttf") format("truetype");font-weight:200 700;font-style:normal;font-display:swap}`;' >>"$d/web/app/sign-in/page.tsx"
+  asset_case F8 "FONT_FACE web/app/sign-in/page.tsx" "$d"
+  # MR !266 review: faces are read from the emitted stylesheet and @font-face is matched in any case. The Geist face only
+  # inside a CSS comment (F9) or a code comment (F10) is missing, and its text yields FONT_FACE; an extra upper-case
+  # @FONT-FACE copy of an allowed face (F11) and a later override with whitespace before the colon inside a face (F12)
+  # are rejected.
+  d="$(fresh F9)"; sed -i 's|^  `\(@font-face{font-family:"Geist";.*}\)`,$|  `/*\1*/`,|' "$d/$sp"
+  font_case F9 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_DECL geist' "$d/web"
+  d="$(fresh F10)"; sed -i 's|^  `@font-face{font-family:"Geist";|  // `@font-face{font-family:"Geist";|' "$d/$sp"
+  font_case F10 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_DECL geist' "$d/web"
+  d="$(fresh F11)"; sed -i '/@font-face{font-family:"Geist";/{p;s/@font-face/@FONT-FACE/}' "$d/$sp"
+  font_case F11 "FONT_FACE web/app/auth/logout-return/signed-out-page.ts" "$d/web"
+  d="$(fresh F12)"; sed -i '/@font-face{font-family:"Geist";/s|font-display:swap}`,$|font-display:swap;font-family :"Geist Mono"}`,|' "$d/$sp"
+  font_case F12 $'FONT_FACE web/app/auth/logout-return/signed-out-page.ts\nSIGNED_OUT_FONT_DECL geist' "$d/web"
+  # An extra face whose at-keyword is split between adjacent strings (F13 by +, F14 upper-case across two STYLE
+  # elements) is whole only in the emitted stylesheet.
+  d="$(fresh F13)"; sed -i '/^  `main{display:block}`,$/a\  "@font-" + "face{font-family:G266}",' "$d/$sp"
+  font_case F13 "FONT_FACE web/app/auth/logout-return/signed-out-page.ts" "$d/web"
+  d="$(fresh F14)"; sed -i '/^  `main{display:block}`,$/a\  "@FONT-",\n  "FACE{font-family:G266}",' "$d/$sp"
+  font_case F14 "FONT_FACE web/app/auth/logout-return/signed-out-page.ts" "$d/web"
   asset_case A13 "" "$REPO"
-  [[ $ok == 1 ]] && record B-WEB-ASSET-CONTROLS PASS "A1-A12 (G069: a byte-altered kit file at its web/src path; asset copies, extra or altered public files, a remote and a misplaced @font-face, unsafe, oversized and motif-less SVGs, a Radix import in a test; A12b a Base UI import in an app-owned module) and A14-A19 (G049, retargeted by G067: another literal in the ESLint configuration; a duplicated, changed or missing reviewed G067 line; a literal in unrelated hidden web code; a literal in another file beside the kit reference data) and A20-A23 (G069: an altered kit file loses the literal exemption; a non-import line naming the kit modules; a CTA variant on the tenant-served sign-in page; placeholder text) and A24-A25 (the kit reference data: tampered bytes lose the literal exemption; an altered row fails the row set and that file's fidelity) each produce exactly their expected codes; A13 (the real inputs) produces none; see asset-controls.tsv" || record B-WEB-ASSET-CONTROLS FAIL "an asset control did not produce exactly its expected code set"
+  [[ $ok == 1 ]] && record B-WEB-ASSET-CONTROLS PASS "A1-A12 (G069: a byte-altered kit file at its web/src path; asset copies, extra or altered public files, a remote and a misplaced @font-face, unsafe, oversized and motif-less SVGs, a Radix import in a test; A12b a Base UI import in an app-owned module) and A14-A19 (G049, retargeted by G067: another literal in the ESLint configuration; a duplicated, changed or missing reviewed G067 line; a literal in unrelated hidden web code; a literal in another file beside the kit reference data) and A20-A23 (G069: an altered kit file loses the literal exemption; a non-import line naming the kit modules; a CTA variant on the tenant-served sign-in page; placeholder text) and A24-A25 (the kit reference data: tampered bytes lose the literal exemption; an altered row fails the row set and that file's fidelity) and T0-T5 (G115 exact-mock palette allowlist on globals.css copies: the real file produces none; a changed value, an extra declaration and an rgb() spelling each produce TOKEN_MOCK_DECLS; a literal rule and the palette entry repeated outside the owned rule each produce TOKEN_LITERAL) and T19-T24 (MR !275 Light palette of the same renderer: a changed Light declaration (T19) produces SIGNED_OUT_DECL for it with SIGNED_OUT_LITERAL; a drifted kit Light alias target --vx-gold (T20, --gold and --ring) produces SIGNED_OUT_DECL for both with SIGNED_OUT_LITERAL; a drifted app Light note expression (T21) and a missing Light declaration (T22) each produce SIGNED_OUT_DECL alone; a duplicated Light declaration (T23) produces SIGNED_OUT_DECL with SIGNED_OUT_LITERAL; an extra Light literal (T24) produces SIGNED_OUT_LITERAL) and T6-T18 (MR !266 logout-return palette matcher on copies of web, read from the source and the emitted stylesheet: T6 the real signed-out-page.ts produces none; a changed (T7) or duplicated (T8) page declaration produces SIGNED_OUT_DECL for it with SIGNED_OUT_LITERAL; an extra colour literal (T9) produces SIGNED_OUT_LITERAL; a drifted canonical kit Dark value (T10), a drifted kit alias target --vx-gold (T11, both --gold and --ring) and a drifted app note tone in globals.css (T12) produce SIGNED_OUT_DECL for the affected entries with SIGNED_OUT_LITERAL; a missing declaration (T13) produces SIGNED_OUT_DECL alone; a later override with whitespace (T14) or a comment (T16) before the colon and a declaration only inside a CSS comment (T15) produce SIGNED_OUT_DECL for it with SIGNED_OUT_LITERAL; an extra literal assembled from adjacent strings, a hex value split by + (T17) or a colour function name split across two STYLE elements (T18), produces SIGNED_OUT_LITERAL) and F0-F14 (MR !266 logout-return font allowance, read from the emitted stylesheet with @font-face in any case; F2, F5, F6 and F8 through the whole component and design checks, the others through the font matcher alone: F0 the real signed-out-page.ts faces produce none; a missing face (F1) produces SIGNED_OUT_FONT_DECL alone; an altered descriptor (F2), an altered URL (F3) and a duplicated face (F4) produce SIGNED_OUT_FONT_DECL for it with FONT_FACE for the page; an extra face (F5) produces FONT_FACE for the page; a drifted canonical globals.css rule (F6) produces SIGNED_OUT_FONT_DECL with FONT_FACE for the page and a missing canonical rule (F7) SIGNED_OUT_FONT_CANON with it; the same allowed face in another app file (F8) produces FONT_FACE for that file; a face only inside a CSS comment (F9) or a code comment (F10) produces SIGNED_OUT_FONT_DECL with FONT_FACE for the page; an extra upper-case @FONT-FACE copy of an allowed face (F11) produces FONT_FACE for the page; a later override with whitespace before the colon inside a face (F12) produces SIGNED_OUT_FONT_DECL with FONT_FACE for the page; an extra face whose at-keyword is split between adjacent strings, by + (F13) or upper-case across two STYLE elements (F14), produces FONT_FACE for the page) each produce exactly their expected codes; A13 (the real inputs) produces none; see asset-controls.tsv" || record B-WEB-ASSET-CONTROLS FAIL "an asset control did not produce exactly its expected code set"
 }
 
 # B-MCP-SOURCE (G014 successor; Plan r8 §7, r1 §7.1): the server links the MCP SDK (exactly its pinned closure),
