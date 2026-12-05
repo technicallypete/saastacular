@@ -1838,6 +1838,24 @@ UI_KIT_FILES=69
 UI_KIT_DIGEST=597f2aac251987be26050108dc6affe3a39a5594e7bfc7e2744de2fb5829a6ee
 # data-slot values app-owned code (web/{app,components,lib}) may write besides the kit's own: the ButtonLink <a>.
 UI_APP_SLOTS=(button field-select-chevron form-frame form-frame-status read-state-notice segmented-filter status-badge switch-field task-sheet-footer)
+# G115 (Codex disposition on MR !240): the one owned exact-mock palette. Its location is the single top-level rule of
+# web/app/globals.css with exactly this selector (the default Dark appearance); its declarations must equal this set
+# exactly: the check compares the sorted key/value lines, so CSS order is immaterial, while a missing, extra, duplicate or
+# changed declaration fails; no other rule or file may carry a colour literal (B-WEB-TOKENS).
+TOKEN_MOCK_SELECTOR=':where(html.dark, html[data-theme="dark"])'
+TOKEN_MOCK_DECLS=(
+  '--app-panel: #16120f;'
+  '--d31-badge-active-bg: #2b3511;'
+  '--d31-badge-active-fg: #d4e26a;'
+  '--d31-badge-warn-bg: #3a2210;'
+  '--d31-badge-warn-fg: #fdba74;'
+  '--d31-badge-ok-bg: #1c3324;'
+  '--d31-badge-ok-fg: #86efac;'
+  '--d31-note-bad: #fca5a5;'
+  '--d31-note-warn: #fdba74;'
+  '--d31-note-info: #93c5fd;'
+  '--d31-note-ok: #86efac;'
+)
 # web/public: exactly these files, each with its intake SHA-256 (WEB-SHELL.md records the upstream blob SHA-1s;
 # G067: Geist and Geist Mono from google/fonts 9e25e2ba265e5298f70f6182dd4e8a3ebf1b9123, Roboto removed). OS002: the
 # default product mark and the favicon web/app/icon.png (the same bytes), 192 px raster derivatives of the approved master

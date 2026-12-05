@@ -1183,6 +1183,41 @@ css_rule_props() {
     { o = gsub(/\{/, "{", l); c = gsub(/\}/, "}", l); depth += o - c; if (depth <= 0) { depth = 0; inb = 0 } }
     END { print "#RULES " n + 0 }'
 }
+# css_rule_decls SELECTOR: on stdin (uncommented CSS), the trimmed declaration lines directly in each top-level rule whose
+# selector is exactly SELECTOR, then "#RULES <n>".
+css_rule_decls() {
+  awk -v sel="$1" '
+    { l = $0; gsub(/^[ \t]+|[ \t]+$/, "", l); s = l; sub(/[ \t]*\{$/, "{", s) }
+    depth == 0 && s == sel "{" { inb = 1; n++; depth = 1; next }
+    inb && depth == 1 && l ~ /^-?-?[a-z][a-z0-9-]*[ \t]*:/ { print l }
+    { o = gsub(/\{/, "{", l); c = gsub(/\}/, "}", l); depth += o - c; if (depth <= 0) { depth = 0; inb = 0 } }
+    END { print "#RULES " n + 0 }'
+}
+# css_strip_rule SELECTOR: stdin (uncommented CSS) without each top-level rule whose selector is exactly SELECTOR.
+css_strip_rule() {
+  awk -v sel="$1" '
+    { l = $0; gsub(/^[ \t]+|[ \t]+$/, "", l); s = l; sub(/[ \t]*\{$/, "{", s) }
+    depth == 0 && s == sel "{" { skip = 1 }
+    { o = gsub(/\{/, "{", l); c = gsub(/\}/, "}", l); if (!skip) print $0; depth += o - c; if (depth <= 0) { depth = 0; skip = 0 } }'
+}
+# token_mock_check CSSFILE: the codes of the exact-mock palette rule (see TOKEN_MOCK_*): exactly one such rule, its
+# declarations exactly TOKEN_MOCK_DECLS, and no colour literal in the stylesheet once that rule is removed.
+token_mock_check() {
+  local css="$1" T="$WORK/token-mock" want got lit='#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab)\(' rest
+  local -a codes=()
+  mkdir -p "$T"
+  css_uncomment "$css" >"$T/u.css"
+  css_rule_decls "$TOKEN_MOCK_SELECTOR" <"$T/u.css" >"$T/decls"
+  [[ "$(tail -n 1 "$T/decls")" == "#RULES 1" ]] || codes+=("TOKEN_MOCK_RULE")
+  want="$(printf '%s\n' "${TOKEN_MOCK_DECLS[@]}" | LC_ALL=C sort)"
+  got="$(grep -v '^#RULES' "$T/decls" | LC_ALL=C sort)"
+  [[ "$got" == "$want" ]] || codes+=("TOKEN_MOCK_DECLS")
+  rest="$(css_strip_rule "$TOKEN_MOCK_SELECTOR" <"$T/u.css" | grep -nE -- "$lit" || true)"
+  [[ -z "$rest" ]] || codes+=("TOKEN_LITERAL")
+  [[ ${#codes[@]} -eq 0 ]] && return 0
+  printf '%s\n' "${codes[@]}" | LC_ALL=C sort -u
+  return 1
+}
 
 static_web_tokens() {
   local ok=1 W="$REPO/web" css="$REPO/web/app/globals.css" T="$WORK/tokens" hits want f
@@ -1210,8 +1245,10 @@ static_web_tokens() {
   mapfile -t prod < <(find "$W/components" "$W/lib" "$W/app" -type f \( -name '*.ts' -o -name '*.tsx' \))
   local lit='#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab)\('
   hits="$(grep -nHE -- "$lit" "${prod[@]}" || true)"
-  hits+="$(grep -nE -- "$lit" "$T/app.css" || true)"
   [[ -z "$hits" ]] || { ok=0; log "colour literal in app-owned code: $hits"; }
+  # app.css: the one owned exact-mock palette rule is checked against its explicit allowlist; everything else is scanned.
+  local tcodes
+  tcodes="$(token_mock_check "$css")" || { ok=0; log "web/app/globals.css exact-mock palette: ${tcodes//$'\n'/; }"; }
   # Palette utilities in app-owned code only (kit files are exempt). One recorded exception (S15): the literal
   # focus-visible:outline-white on the landing CTA, the kit CtaButton's own fixed label colour.
   local pal='(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]{2,3}|(black|white)\b'
@@ -1502,6 +1539,24 @@ static_web_asset_controls() {
   asset_case A24 "DESIGN_LITERAL $REF_KIT_MANIFEST" "$d"
   d="$(fresh A25)"; sed -i -E 's#^[0-9a-f]{64}(  kit/src/components/ui/accordion\.tsx)$#0000000000000000000000000000000000000000000000000000000000000000\1#' "$d/$REF_KIT_MANIFEST"
   asset_case A25 $'DESIGN_LITERAL web/tests/reference/kit-source.sha256\nUI_FIDELITY web/src/components/ui/accordion.tsx\nUI_SET' "$d"
+  # G115 (MR !240): the exact-mock palette allowlist matcher (token_mock_check) on mutated copies of globals.css.
+  token_case() {
+    local id="$1" want="$2" css="$3" got verdict=pass
+    got="$(token_mock_check "$css" || true)"
+    [[ "$got" == "$want" ]] || { verdict=FAIL; ok=0; log "token control $id: expected {${want//$'\n'/; }}, got {${got//$'\n'/; }}"; }
+    printf '%s\t%s\t%s\t%s\n' "$id" "${want//$'\n'/;}" "${got//$'\n'/;}" "$verdict" >>"$WORK/asset-controls.tsv"
+  }
+  d="$(fresh T1)"; sed -i 's/--app-panel: #16120f;/--app-panel: #16120e;/' "$d/web/app/globals.css"
+  token_case T1 "TOKEN_MOCK_DECLS" "$d/web/app/globals.css"
+  d="$(fresh T2)"; sed -i 's/^  --app-panel: #16120f;$/  --app-panel: #16120f;\n  --d31-extra: #123456;/' "$d/web/app/globals.css"
+  token_case T2 "TOKEN_MOCK_DECLS" "$d/web/app/globals.css"
+  d="$(fresh T3)"; printf '%s\n' '.g115-control { color: #123456; }' >>"$d/web/app/globals.css"
+  token_case T3 "TOKEN_LITERAL" "$d/web/app/globals.css"
+  d="$(fresh T4)"; printf '%s\n' 'html { --app-panel: #16120f; }' >>"$d/web/app/globals.css"
+  token_case T4 "TOKEN_LITERAL" "$d/web/app/globals.css"
+  d="$(fresh T5)"; sed -i 's/^  --d31-note-ok: #86efac;$/  --d31-note-ok: rgb(134 239 172);/' "$d/web/app/globals.css"
+  token_case T5 "TOKEN_MOCK_DECLS" "$d/web/app/globals.css"
+  token_case T0 "" "$REPO/web/app/globals.css"
   asset_case A13 "" "$REPO"
   [[ $ok == 1 ]] && record B-WEB-ASSET-CONTROLS PASS "A1-A12 (G069: a byte-altered kit file at its web/src path; asset copies, extra or altered public files, a remote and a misplaced @font-face, unsafe, oversized and motif-less SVGs, a Radix import in a test; A12b a Base UI import in an app-owned module) and A14-A19 (G049, retargeted by G067: another literal in the ESLint configuration; a duplicated, changed or missing reviewed G067 line; a literal in unrelated hidden web code; a literal in another file beside the kit reference data) and A20-A23 (G069: an altered kit file loses the literal exemption; a non-import line naming the kit modules; a CTA variant on the tenant-served sign-in page; placeholder text) and A24-A25 (the kit reference data: tampered bytes lose the literal exemption; an altered row fails the row set and that file's fidelity) each produce exactly their expected codes; A13 (the real inputs) produces none; see asset-controls.tsv" || record B-WEB-ASSET-CONTROLS FAIL "an asset control did not produce exactly its expected code set"
 }
