@@ -317,15 +317,24 @@ const GROUP_AUTHORITY = "/organization/group-authority";
 const OVERRIDE_ON = "Group administration by Organization staff is now on.";
 const OVERRIDE_OFF = "Group administration by Organization staff is now off. Organization owners and admins keep only the Group roles they actually hold.";
 
-// carol sets the G060 Group-administration override through the settings form and sees core's state.
+// The setting's on/off Switch (OS005 L3 GroupAuthorityCard: one SwitchField, test id group-authority-form, whose single
+// role="switch" button posts the opposite state and is named by its visible label).
+const OVERRIDE_SWITCH = "Organization owners and admins manage every Workspace";
+
+// carol sets the G060 Group-administration override through the settings switch and sees core's state. The switch is
+// pressed only when core's current state differs (a press always asks for the other state); the route's answer then
+// carries the status sentence, and the switch reports core's state either way.
 async function setOverride(owner: Page, state: "on" | "off") {
   await owner.goto(GROUP_AUTHORITY);
-  const form = owner.getByTestId("group-authority-form");
-  await form.getByTestId(`group-authority-${state}`).check();
-  await form.getByRole("button", { name: "Save" }).click();
-  await owner.waitForURL((u) => u.pathname === GROUP_AUTHORITY && u.searchParams.get("status") === (state === "on" ? "enabled" : "disabled"));
-  await expect(owner.getByText(state === "on" ? OVERRIDE_ON : OVERRIDE_OFF, { exact: true })).toBeVisible();
-  await expect(owner.getByTestId(`group-authority-${state}`)).toBeChecked();
+  const toggle = owner.getByTestId("group-authority-form").getByRole("switch", { name: OVERRIDE_SWITCH, exact: true });
+  await expect(toggle).toBeVisible();
+  const checked = state === "on" ? "true" : "false";
+  if ((await toggle.getAttribute("aria-checked")) !== checked) {
+    await toggle.click();
+    await owner.waitForURL((u) => u.pathname === GROUP_AUTHORITY && u.searchParams.get("status") === (state === "on" ? "enabled" : "disabled"));
+    await expect(owner.getByText(state === "on" ? OVERRIDE_ON : OVERRIDE_OFF, { exact: true })).toBeVisible();
+  }
+  await expect(toggle).toHaveAttribute("aria-checked", checked);
 }
 
 // A forged label write with the writer's own valid CSRF token, following the form route's answer.

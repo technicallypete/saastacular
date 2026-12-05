@@ -6,6 +6,7 @@ import { type Browser, type BrowserContext, type Locator, type Page, type TestIn
 
 import { expectAxeClean } from "./support/contrast";
 import { expectRadioOptions } from "./support/form-controls";
+import { issuedAddressLink } from "./support/invitation-link";
 import { chooseOption } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
@@ -350,11 +351,11 @@ test("[E-ENR-3] invite-only A: no join form; the owner's Organization invitation
   await chooseOption(form.getByLabel("Role"), "Member");
   await form.getByRole("button", { name: "Create invitation" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invitation created");
-  const m = JOIN_LINK.exec(await page.locator("main").innerText());
-  expect(m, "the Organization invitation link on the enrollment entry").not.toBeNull();
-  const [link, id, token] = m as RegExpExecArray;
+  // OS005 L4m4: the Created view draws the link masked; issuedAddressLink reads the full link from the manual-copy field
+  // its Show link reveals (no clipboard grant), with the secret's shape, observe, title and empty-hash checks.
+  const { link, id, token } = await issuedAddressLink(page);
+  expect(JOIN_LINK.test(link), "the Organization invitation link on the enrollment entry").toBe(true);
   expect(token).toMatch(SECRET);
-  observe(token);
   expect(await page.title()).not.toContain(token);
   // The recipient's traffic never carries the token in a URL or a Location header.
   const leaks: string[] = [];

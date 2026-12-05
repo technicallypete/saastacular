@@ -32,15 +32,33 @@ export function seededRecipient(displayName: string): AddressRecipient {
   return { email: found.email, password: found.password };
 }
 
-// Reads the one-time address link from the invitation result ("Invitation created", the destination's direct result
-// page) and registers its token with the sanitizer.
+// The Created view's sentence after a Copy link press the clipboard refused (invitation-submit-form.tsx useInviteSubmission).
+const COPY_FAILED = "The link could not be copied automatically. Use Show link to copy it by hand.";
+
+// Reads the one-time address link from the invitation result ("Invitation created") and registers its token with the
+// sanitizer. OS005 L4m4: the Created view draws the link masked only (invitation-link-masked); the full link is drawn only
+// in the read-only manual-copy field (invitation-link-manual) that the person's own Show link reveals, and Show link is
+// offered only after Copy link fails. No clipboard permission is granted: before the Copy link press this document's
+// clipboard write is made to refuse (navigator.clipboard.writeText rejects; an absent clipboard already fails), so every
+// browser takes the drawn fallback: the failure sentence, Show link, then the manual field.
 export async function issuedAddressLink(page: Page): Promise<IssuedAddressLink> {
   await expect(page.getByRole("heading", { name: "Invitation created" })).toBeVisible();
-  const m = ADDRESS_LINK.exec(await page.locator("main").innerText());
+  const created = page.getByTestId("invitation-created");
+  await page.evaluate(() => {
+    const refuse = () => Promise.reject(new DOMException("The clipboard write was refused.", "NotAllowedError"));
+    if (navigator.clipboard) Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: refuse });
+  });
+  await created.getByRole("button", { name: "Copy link", exact: true }).click();
+  await expect(created.getByTestId("invitation-copy-status")).toHaveText(COPY_FAILED);
+  await created.getByRole("button", { name: "Show link", exact: true }).click();
+  const manual = created.getByTestId("invitation-link-manual");
+  await expect(manual).toBeVisible();
+  const m = ADDRESS_LINK.exec(await manual.inputValue());
   expect(m !== null, "the one-time address invitation link").toBe(true);
   const [link, id, token] = m as RegExpExecArray;
   expect(SECRET.test(token), "the invitation secret's shape").toBe(true);
   observe(token);
+  expect((await created.getByTestId("invitation-link-masked").innerText()).includes(token), "the masked link does not show the token").toBe(false);
   expect((await page.title()).includes(token), "the token is not in the title").toBe(false);
   expect(new URL(page.url()).hash).toBe("");
   return { id, link, token };

@@ -158,13 +158,26 @@ const notice = (page: Page, message: string) => expect(page.getByTestId("labels-
 
 // --- the Group-administration override (G060), always restored to off -------------------------------------------------
 const GROUP_AUTHORITY = "/organization/group-authority";
+// OS005 L4m4: the setting is the on/off Switch (L3 GroupAuthorityCard: one SwitchField, test id group-authority-form,
+// whose single role="switch" button posts the opposite state and is named by its visible label). It is pressed only
+// when core's current state differs; the route's answer then carries the status sentence (GROUP_AUTHORITY_STATUS), and
+// the switch reports core's state either way.
+const OVERRIDE_SWITCH = "Organization owners and admins manage every Workspace";
+const OVERRIDE_STATUS = {
+  on: "Group administration by Organization staff is now on.",
+  off: "Group administration by Organization staff is now off. Organization owners and admins keep only the Group roles they actually hold.",
+} as const;
 async function setOverride(owner: Page, state: "on" | "off") {
   await owner.goto(GROUP_AUTHORITY);
-  const form = owner.getByTestId("group-authority-form");
-  await form.getByTestId(`group-authority-${state}`).check();
-  await form.getByRole("button", { name: "Save" }).click();
-  await owner.waitForURL((u) => u.pathname === GROUP_AUTHORITY && u.searchParams.get("status") === (state === "on" ? "enabled" : "disabled"));
-  await expect(owner.getByTestId(`group-authority-${state}`)).toBeChecked();
+  const toggle = owner.getByTestId("group-authority-form").getByRole("switch", { name: OVERRIDE_SWITCH, exact: true });
+  await expect(toggle).toBeVisible();
+  const checked = state === "on" ? "true" : "false";
+  if ((await toggle.getAttribute("aria-checked")) !== checked) {
+    await toggle.click();
+    await owner.waitForURL((u) => u.pathname === GROUP_AUTHORITY && u.searchParams.get("status") === (state === "on" ? "enabled" : "disabled"));
+    await expect(owner.getByText(OVERRIDE_STATUS[state], { exact: true })).toBeVisible();
+  }
+  await expect(toggle).toHaveAttribute("aria-checked", checked);
 }
 
 // --- label steps ---------------------------------------------------------------------------------------------------------
