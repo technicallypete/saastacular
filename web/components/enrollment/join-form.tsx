@@ -95,6 +95,20 @@ export function HaveAccessSignIn({ className = "" }: { className?: string }) {
   );
 }
 
+// OS005-J (Beginify 18696f8 parity): /join's invite-only and enrollment-unavailable bodies, whose header draws no Sign
+// in. The same "Already have access?" line with a plain link to the ordinary /sign-in page (no form, no enrollment
+// intent): an existing member keeps the sign-in reach, and no way of joining is added.
+export function InviteOnlySignIn() {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-2">
+      <Text className="text-sm leading-normal text-muted-foreground">{TENANT_LANDING.haveAccess}</Text>
+      <ButtonLink href="/sign-in" variant="link" className={SIGN_IN_INLINE} data-testid="join-invite-sign-in">
+        Sign in
+      </ButtonLink>
+    </div>
+  );
+}
+
 // The tenant landing's join card ("Work with <name>"). mode is the public enrollment mode read for this request, or
 // undefined when the read failed (then no join action and no mode text: nothing is claimed). The join action is the
 // existing link to /join (entry-join) for open and request-access modes; the sign-in stays the existing guarded

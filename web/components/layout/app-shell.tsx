@@ -51,6 +51,12 @@ type AppShellProps = {
   // indicator; from sm up only the wordmark (those controls are drawn in the phone menu only), and no footer. Needs a
   // tenant brand. Never derived from the pathname; unset = unchanged.
   recipientEntry?: boolean;
+  // OS005-J (Beginify 18696f8 /join parity): set explicitly, together with entryChrome, only by the tenant /join page.
+  // One bar on every width with no phone menu, no visible Primary link and no header Sign in (the body carries the
+  // page's sign-in): the wordmark column at the left (it wraps inside its column), the quiet Primary link, then the
+  // appearance control at the right; a signed-in viewer's indicator follows it. No footer. Needs a tenant brand and is
+  // ignored with recipientEntry. Never derived from the pathname; unset = unchanged.
+  joinEntry?: boolean;
   // Set explicitly by the generic public landing only: a public page in the standard chrome (Keyboard help kept) whose
   // main region is not an application page, so its last section keeps its band (globals.css, data-app-main). Never
   // derived from the pathname; unset = unchanged.
@@ -70,6 +76,10 @@ const FOOTER_TEXT = "font-sans text-xs leading-normal";
 // bar is 80px with the wordmark 64px from the left edge (no container cap).
 const ENTRY_BAR = "flex min-h-[72px] flex-wrap items-center gap-x-3 gap-y-2 py-3 max-sm:min-h-[62px] max-sm:py-2";
 const RECIPIENT_BAR = "sm:min-h-0 sm:max-w-none sm:px-16 sm:pt-[50px] sm:pb-0.5";
+
+// The /join bar's brand column: it takes the row's free width and may shrink, so a long label or a logo wraps inside it
+// while the appearance control keeps its place at the right of the same row.
+const ENTRY_BRAND_COLUMN = "flex min-w-0 flex-1 items-center";
 
 // The shell's solid 2px focus outline on its links (the kit's links draw no focus indicator of their own).
 const FOCUS_OUTLINE = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid";
@@ -94,11 +104,14 @@ function markFor(brand: ShellBrand | undefined): string | null {
   return productIdentity ? productMark() : null;
 }
 
-export function AppShell({ productName, platformBaseDomain, nav, brand, quietPrimary, entryChrome, recipientEntry, publicBands, children }: AppShellProps) {
+export function AppShell({ productName, platformBaseDomain, nav, brand, quietPrimary, entryChrome, recipientEntry, joinEntry, publicBands, children }: AppShellProps) {
   const name = brand?.label ?? productName;
   const mark = markFor(brand);
   // The opt-in recipient bar needs a tenant brand (the depicted frames are tenant-host pages).
   const recipient = recipientEntry === true && brand !== undefined;
+  const joinBar = joinEntry === true && brand !== undefined && !recipient;
+  // Both opt-in entry bars draw no footer.
+  const footerless = recipient || joinBar;
   const quiet = quietPrimary === true;
   return (
     <div className="flex min-h-screen flex-col">
@@ -108,7 +121,27 @@ export function AppShell({ productName, platformBaseDomain, nav, brand, quietPri
       >
         Skip to main content
       </TextLink>
-      {recipient ? (
+      {joinBar ? (
+        // The /join bar: one row with a hairline on a phone only; no menu button and no header Sign in.
+        <header data-slot="site-header" data-entry-variant="mock" className="relative bg-background max-sm:border-b max-sm:border-border">
+          <Container className={ENTRY_BAR}>
+            <div data-testid="entry-brand-column" className={ENTRY_BRAND_COLUMN}>
+              <BrandMark name={name} logoVersion={brand.logo?.version ?? null} mark={mark} />
+            </div>
+            <nav aria-label="Primary" className="flex font-sans text-sm font-medium">
+              {nav.map((l) => (
+                <a key={l.href} href={l.href} className={`inline-flex min-h-8 items-center text-foreground/80 no-underline transition-colors hover:text-gold ${FOCUS_OUTLINE} ${QUIET_LINK}`}>
+                  {l.label}
+                </a>
+              ))}
+            </nav>
+            <div data-testid="entry-utilities" data-entry-utilities="join" className="ml-auto flex flex-wrap items-center justify-end gap-4">
+              <AppearanceControl />
+              {brand.indicator.kind === "anonymous" ? null : <ContextIndicator indicator={brand.indicator} />}
+            </div>
+          </Container>
+        </header>
+      ) : recipient ? (
         // The recipient entry bar. One row; hairline on a phone only (the desktop frames draw none).
         <header data-slot="site-header" data-entry-variant="mock" className="relative bg-background max-sm:border-b max-sm:border-border">
           <Container className={`${ENTRY_BAR} ${RECIPIENT_BAR}`}>
@@ -168,11 +201,11 @@ export function AppShell({ productName, platformBaseDomain, nav, brand, quietPri
       )}
       {/* An inner application page (not an entry or onboarding frame) marks its main region, so its last root page
           section draws no trailing rule (globals.css, data-app-main); entry and public pages keep their bands. */}
-      <main id="main" tabIndex={-1} data-app-main={entryChrome === true || quiet || recipient || publicBands === true ? undefined : ""} className="flex-1 outline-none">
+      <main id="main" tabIndex={-1} data-app-main={entryChrome === true || quiet || footerless || publicBands === true ? undefined : ""} className="flex-1 outline-none">
         {children}
       </main>
-      {/* The recipient entry frames draw no footer, so the attribution is not rendered there only. */}
-      {recipient ? null : (
+      {/* The recipient and /join entry frames draw no footer, so the attribution is not rendered there only. */}
+      {footerless ? null : (
         <footer className="border-t border-border">
           {/* The footer line in the reference body sans at 12px, not the kit's condensed meta face; muted-foreground colour
               unchanged. */}
