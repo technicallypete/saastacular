@@ -344,11 +344,23 @@ test("[E-ONB-2] a Group owner resumes an incomplete Group and selects an existin
   await expect(page.getByTestId("status-message")).toHaveText("Onboarding is complete: the Business Profile is attached to this Group.");
   await expect(page.getByTestId("group-profile").getByRole("heading", { level: 2 })).toHaveText("Research Labs");
   await expect(page.getByRole("link", { name: "Edit Business Profile" })).toHaveAttribute("href", `/business-profiles/${RESEARCH_LABS}`);
-  // A completed Group's onboarding page shows its state and no forms.
+  // A completed Group's onboarding page shows its state and, for its manager (OS005 L5c), the replace picker: both forms
+  // post to the replace route with core's attached profile checked and expected, Read-only rows draw no radio, Cancel
+  // returns to the Workspace, and there is no Skip and no first-use action.
   await page.goto(`/groups/${id}/onboarding`);
   await expect(page.getByText("This Workspace's onboarding is already complete: it has a Business Profile.")).toBeVisible();
   // Scoped to the picker (the shell's own sign-out form is not the picker's).
-  await expect(page.locator("#business-profile form")).toHaveCount(0);
+  await expect(page.locator("#business-profile form")).toHaveCount(2);
+  const replace = page.getByTestId("profile-existing-form");
+  await expect(replace).toHaveAttribute("action", `/groups/${id}/onboarding/replace`);
+  await expect(replace.getByRole("radio", { name: /Research Labs/ })).toBeChecked();
+  await expect(replace.locator('input[name="expected_business_profile_id"]')).toHaveValue(RESEARCH_LABS);
+  await expect(replace.getByTestId("profile-row-read-only").getByRole("radio")).toHaveCount(0);
+  await expect(replace.getByTestId("profile-existing-actions").getByRole("button", { name: "Attach profile" })).toBeVisible();
+  await expect(replace.getByTestId("profile-existing-actions").getByRole("link", { name: "Cancel" })).toHaveAttribute("href", `/groups/${id}`);
+  await expect(newProfileForm(page)).toHaveAttribute("action", `/groups/${id}/onboarding/replace`);
+  await expect(newProfileForm(page).locator('input[name="expected_business_profile_id"]')).toHaveValue(RESEARCH_LABS);
+  await expect(page.getByRole("button", { name: "Attach selected" })).toHaveCount(0);
   await expect(page.getByTestId("onboarding-skip")).toHaveCount(0);
 });
 
@@ -434,17 +446,24 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
   await page.waitForURL(
     (u) => u.pathname === `/groups/${RESEARCH}/onboarding` && u.searchParams.get("status") === "profile_updated" && u.searchParams.getAll("workspace").join() === RESEARCH,
   );
-  // OS005 (Plan r4 §4.5): the completed Workspace's picker for its manager (bob owns research), opened from Settings:
-  // the closed save status, the Settings Back, no form, and the read list with core's attached profile marked Current
-  // whose Open and Edit links carry the picker carrier with the Settings pane.
+  // OS005 (Plan r4 §4.5; L5c): the completed Workspace's picker for its manager (bob owns research), opened from Settings:
+  // the closed save status, the Settings Back, and the replace form (both forms and Cancel keep the Settings carrier)
+  // whose row of core's attached profile is checked, expected and marked Current, and whose Open and Edit links carry the
+  // picker carrier with the Settings pane.
   await expect(page.getByTestId("onboarding-profile-updated")).toHaveText("The Business Profile was saved.");
   await expect(page.getByTestId("onboarding-settings-back").getByRole("link", { name: "Back to Settings" })).toHaveAttribute(
     "href",
     `/settings?workspace=${RESEARCH}&section=workspace`,
   );
-  await expect(page.locator("#business-profile form")).toHaveCount(0);
-  const researchRow = page.getByTestId("profile-read-list").getByTestId("profile-row-read-only").filter({ hasText: "Research Labs" });
+  const replace = page.getByTestId("profile-read-list").getByTestId("profile-existing-form");
+  await expect(replace).toHaveAttribute("action", `/groups/${RESEARCH}/onboarding/replace?workspace=${RESEARCH}`);
+  await expect(page.getByTestId("profile-new-form")).toHaveAttribute("action", `/groups/${RESEARCH}/onboarding/replace?workspace=${RESEARCH}`);
+  await expect(replace.locator('input[name="expected_business_profile_id"]')).toHaveValue(RESEARCH_LABS);
+  await expect(replace.getByTestId("profile-existing-actions").getByRole("link", { name: "Cancel" })).toHaveAttribute("href", `/settings?workspace=${RESEARCH}&section=workspace`);
+  await expect(replace.getByTestId("profile-row-read-only").getByRole("radio")).toHaveCount(0);
+  const researchRow = replace.getByTestId("profile-rows").locator(":scope > div").filter({ hasText: "Research Labs" });
   await expect(researchRow).toHaveCount(1);
+  await expect(researchRow.getByRole("radio", { name: /Research Labs/ })).toBeChecked();
   await expect(researchRow.getByTestId("profile-row-current")).toHaveText("Current");
   await expect(researchRow.getByTestId("profile-read-only")).toHaveCount(0);
   await expect(researchRow.getByRole("link", { name: "Open Research Labs" })).toHaveAttribute("href", `${profilePath}?workspace=${RESEARCH}&pane=workspace&via=picker`);
