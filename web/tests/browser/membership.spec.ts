@@ -949,8 +949,8 @@ test("[E-MEM-10] a wrong account, a nonexistent and a malformed invitation id sh
 
 // --- OS009 (Plan r3 §6.2; errata E2): Group address invitations, the read-only roster and invite directory privacy -----
 // membership-dark is the focused project. Each case acts on a Group it creates, except E-MEM-11, which only reads
-// research and is refused a forged write. The destination renders the picker and the address form inline on the members
-// page (no separate invite view and no phone Back), and the issued link on the "Invitation created" page.
+// research and is refused a forged write. OS005: the picker and the address form render on the Group's Invite page,
+// reached from the members page's Invite entry, and the issued link on its "Invitation created" view.
 
 test("[E-MEM-11] a Group-only manager's members page offers only the address form, reads no Organization directory and cannot issue by user id; an Organization admin keeps the picker", async ({ page, browser }, testInfo) => {
   // bob: a plain member of Organization A and the seeded owner of research (infra/identity/mcp-seed.sql).
@@ -1028,7 +1028,7 @@ test("[E-MEM-12] a Group owner issues an address invitation by keyboard only; th
   await expect(form.getByLabel("Role")).toHaveText(/Member/);
   await tabTo(page, form.getByRole("button", { name: "Create invitation" }), "Create invitation");
   await page.keyboard.press("Enter");
-  // The destination shows the link once on the "Invitation created" page (no clipboard or in-place panel).
+  // The "Invitation created" view masks the link; issuedAddressLink reads it through Show link (OS005).
   const { link, token } = await issuedAddressLink(page);
   expect(SECRET.test(token), "the token has the one-time shape").toBe(true);
   expect(ORGANIZATION_LINK.test(link), "an address invitation opens the enrollment entry").toBe(true);

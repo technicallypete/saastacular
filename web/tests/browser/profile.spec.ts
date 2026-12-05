@@ -336,7 +336,14 @@ async function accept(page: Page, link: string, groupId: string) {
 
 async function removeFromGroup(page: Page, groupId: string, name: string) {
   await page.goto(membersOf(groupId));
-  await memberRow(page, name).getByRole("button", { name: `Remove ${name}` }).click();
+  // OS005: Remove sits in the row menu; once hydrated its opener asks first in the TaskSheet alertdialog.
+  const row = memberRow(page, name);
+  await row.getByTestId("row-menu-trigger").click();
+  await expect(row.getByTestId("row-menu-panel")).toBeVisible();
+  const opener = row.getByRole("button", { name: `Remove ${name}` });
+  await expect(opener).toHaveAttribute("data-state", "ready");
+  await opener.click();
+  await page.getByTestId("member-remove-submit").click();
   await page.waitForURL((u) => u.pathname === membersOf(groupId) && u.searchParams.get("status") === "removed");
   await expect(memberRow(page, name)).toHaveCount(0);
 }

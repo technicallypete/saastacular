@@ -7,8 +7,8 @@ import { observe } from "./sanitize";
 
 // OS009 (Plan r3 §6.3; the port of Beginify G120 support/invitation-link.ts, adapted to the destination's members page). A
 // Group-only manager (a Group owner or admin with no Organization management role) has no Organization member picker
-// after the invite directory privacy change; such issuers invite by address through the Group members page's address
-// section (W4: data-testid invitation-address-form, label "Email address", button "Create invitation"). An address
+// after the invite directory privacy change; such issuers invite by address on the Group's Invite page, reached from the
+// members page's Invite entry since OS005 (W4: data-testid invitation-address-form, label "Email address", button "Create invitation"). An address
 // invitation's link opens the enrollment entry /join/invitations/<id>#<token>, not the picker invitation's
 // /invitations/<id>. Every check on the secret-bearing text is a Boolean or a pattern match: a failure message never
 // echoes the link, token or page text; the token is registered with the report sanitizer.
