@@ -39,10 +39,10 @@ function useHydrated(): boolean {
 // and the kit popup opens above the row with 44px rows, a 20px radius and a gold selected check. Provided only by
 // workspace-launcher.tsx around its ProfileMenu; every other consumer (the AppShell utility bar) keeps "default". No new
 // storage, read or theme behaviour: the same provider preference and setTheme.
-// In Dark both popup variants are the raised kit secondary surface (one step above the rail's surface, like the launcher
-// card), consumer-scoped with no kit change. The kit item's focus fill equals that surface in Dark, so the focused
+// In Dark both popup variants are the raised muted surface with the foreground ink (one step above the rail's surface,
+// like the launcher card; OS005-J: never the brandable secondary action colour), consumer-scoped with no kit change. The kit item's focus fill equals that surface in Dark, so the focused
 // option takes 8% foreground over it; the selected option keeps its check. Light is unchanged.
-const RAISED_CONTENT = "dark:bg-secondary dark:text-secondary-foreground";
+const RAISED_CONTENT = "dark:bg-muted dark:text-foreground";
 const RAISED_ITEM = "dark:focus:bg-foreground/[0.08]";
 export type AppearanceControlStyle = "default" | "menu";
 const AppearanceStyleContext = React.createContext<AppearanceControlStyle>("default");

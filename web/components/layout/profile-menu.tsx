@@ -62,7 +62,7 @@ const OPTIONS_TRIGGER =
 // nested-layer depth. Each choice is its own native form to an existing route with this render's csrf_token and the
 // existing PendingSubmit; the visible caption describes the button (aria-describedby). The button covers the whole choice
 // (label line plus caption), and the caption passes pointer events through to it.
-const OPTIONS_CONTENT = `w-[min(300px,calc(100vw-1.5rem))] gap-0.5 rounded-[20px] p-1.5 dark:bg-secondary dark:text-secondary-foreground ${NESTED_POPUP}`;
+const OPTIONS_CONTENT = `w-[min(300px,calc(100vw-1.5rem))] gap-0.5 rounded-[20px] p-1.5 dark:bg-muted dark:text-foreground ${NESTED_POPUP}`;
 const CHOICE_FORM = "relative flex flex-col px-3 pt-[30px] pb-2.5";
 const CHOICE_BUTTON =
   `absolute inset-0 h-auto items-start justify-start rounded-2xl px-3 pt-2 text-left text-[15px] font-medium text-foreground hover:bg-muted hover:text-foreground dark:hover:bg-foreground/[0.08] ${FOCUS}`;

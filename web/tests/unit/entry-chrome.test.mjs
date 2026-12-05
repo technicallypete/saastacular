@@ -47,18 +47,22 @@ describe("recipient entry chrome", () => {
 });
 
 describe("tenant /join and the landing join card", () => {
-  it("/join keeps the visible Join label and names its card band by its title; the CTAs read Sign in to join or request access", () => {
+  it("/join keeps the visible gold Join label and names its card band by its screen-reader-only title; the CTAs read Sign in to join or request access", () => {
     const join = read("app/join/page.tsx");
     assert.match(join, /<EntryFrame id="join" labelledBy="join-title" layout="card">/);
     assert.match(join, /<Kicker className="text-\[13px\]">Join<\/Kicker>/);
-    assert.match(join, /<Heading level=\{1\} id="join-title" className="[^"]*">\s*\{`Join \$\{name\}`\}\s*<\/Heading>/);
+    // OS005-J: the one h1 stays (it names the band) but is screen-reader only; no visible repeat of the bar's name.
+    assert.match(join, /<h1 id="join-title" className="sr-only">\{`Join \$\{name\}`\}<\/h1>/);
+    assert.doesNotMatch(join, /<Heading\b/);
     assert.match(join, /<JoinForm label="Sign in to join" testId="join-start" className="" \/>/);
     assert.match(join, /<JoinForm label="Sign in to request access" request testId="join-start" className="" \/>/);
   });
 
-  it("the Sign in beside a join action is its own guarded /auth/login form with no enrollment field; /join itself offers none", () => {
+  it("the Sign in beside a join action is its own guarded /auth/login form with no enrollment field; /join offers it under the open CTA", () => {
     const join = read("app/join/page.tsx");
-    assert.doesNotMatch(join, /<HaveAccessSignIn\b/);
+    // OS005-J: open mode only, after the CTA and a decorative hairline.
+    assert.equal(join.match(/<HaveAccessSignIn \/>/g)?.length, 1);
+    assert.match(join, /<JoinForm label="Sign in to join" testId="join-start" className="" \/>\s*\{\/\*[\s\S]*?\*\/\}\s*<div aria-hidden="true" className="border-t border-foreground\/10" \/>\s*<HaveAccessSignIn \/>/);
     const form = read("components/enrollment/join-form.tsx");
     const start = form.indexOf("export function HaveAccessSignIn");
     assert.ok(start > 0);
@@ -67,6 +71,41 @@ describe("tenant /join and the landing join card", () => {
     assert.match(block, /<form method="post" action="\/auth\/login">\n\s*<PendingSubmit label="Sign in" pendingLabel="Signing in…" className=\{SIGN_IN_INLINE\} data-testid="entry-sign-in" \/>\n\s*<\/form>/);
     assert.doesNotMatch(block, /join\/start|<input\b|name="request"/);
     assert.match(block, /\{TENANT_LANDING\.haveAccess\}/);
+  });
+
+  it("/join's invite-only and unavailable bodies offer only a plain /sign-in link, never a form; every notice code has a tone", () => {
+    const join = read("app/join/page.tsx");
+    assert.equal(join.match(/<InviteOnlySignIn \/>/g)?.length, 2);
+    const form = read("components/enrollment/join-form.tsx");
+    const start = form.indexOf("export function InviteOnlySignIn");
+    assert.ok(start > 0);
+    const block = form.slice(start, form.indexOf("\n}\n", start) + 3);
+    assert.match(block, /<ButtonLink href="\/sign-in" variant="link" className=\{SIGN_IN_INLINE\} data-testid="join-invite-sign-in">/);
+    assert.doesNotMatch(block, /<form\b|join\/start|<input\b/);
+    // Every closed notice code has an explicit tone (nothing relies on the fallback).
+    const toneBlock = join.slice(join.indexOf("const NOTICE_TONE"), join.indexOf("};", join.indexOf("const NOTICE_TONE")));
+    const toned = [...toneBlock.matchAll(/^  ([a-z_]+): "(ok|warn|info|bad)",$/gm)].map((m) => m[1]);
+    const notices = read("lib/enrollment-client.ts");
+    const map = notices.slice(notices.indexOf("export const JOIN_NOTICES"), notices.indexOf("};", notices.indexOf("export const JOIN_NOTICES")));
+    const mapped = [...map.matchAll(/^  ([a-z_]+): /gm)].map((m) => m[1]);
+    assert.deepEqual([...toned].sort(), [...mapped].sort());
+  });
+
+  it("AppShell's joinEntry is set only by /join, on top of entryChrome", () => {
+    // (The onboarding frame's own joinEntry option is a different, frame-local switch and never reaches AppShell.)
+    const all = [...sources("app/"), ...sources("components/")].filter((s) => s.path !== "components/layout/app-shell.tsx");
+    assert.deepEqual(all.filter((s) => /<AppShell\b[^>]*\bjoinEntry\b/.test(s.text)).map((s) => s.path), ["app/join/page.tsx"]);
+    assert.doesNotMatch(read("components/onboarding/onboarding-frame.tsx"), /<AppShell\b[^>]*\bjoinEntry\b|joinEntry=\{/);
+    assert.match(read("app/join/page.tsx"), /<AppShell\b[^>]*\bentryChrome joinEntry>/);
+    const shell = read("components/layout/app-shell.tsx");
+    // No phone menu and no header Sign in in the /join bar: brand column, quiet Primary, utilities at the right.
+    const bar = shell.slice(shell.indexOf("{joinBar ? ("), shell.indexOf(") : recipient ? ("));
+    assert.match(bar, /data-testid="entry-brand-column"/);
+    assert.match(bar, /\$\{QUIET_LINK\}/);
+    assert.match(bar, /data-testid="entry-utilities" data-entry-utilities="join" className="ml-auto /);
+    assert.doesNotMatch(bar, /EntryPhoneMenu|ShellHelpDialog|auth\/login|ButtonLink/);
+    assert.match(shell, /const joinBar = joinEntry === true && brand !== undefined && !recipient;/);
+    assert.match(shell, /\{footerless \? null : \(/);
   });
 
   it("the landing card's join action is the /join link for open and request access; otherwise the guarded Sign in is the card's CTA", () => {
@@ -81,14 +120,14 @@ describe("tenant /join and the landing join card", () => {
     assert.doesNotMatch(card, /<input\b|action="\/join\/start"/);
   });
 
-  it("invite-only body: membership by invitation, never a join form; the enrollment-unavailable body offers no form either", () => {
+  it("invite-only body: membership by invitation, never a join form; the enrollment-unavailable body offers no form either (OS005-J: each keeps a plain Sign in link)", () => {
     const join = read("app/join/page.tsx");
     const invite = join.slice(join.indexOf("} else {\n"), join.indexOf("// Presentation:"));
     assert.match(invite, /<p className=\{BODY\} data-testid="join-invite-only">/);
     assert.doesNotMatch(invite, /<JoinForm|<HaveAccessSignIn|<form/);
     assert.equal(join.match(/<JoinForm\b/g)?.length, 2);
     const unavailable = join.slice(join.indexOf("if (!pub.ok) {\n"), join.indexOf('} else if (pub.value.mode === "open")'));
-    assert.match(unavailable, /<StatusMessage message="Joining is unavailable right now\. Please try again later\." \/>/);
+    assert.match(unavailable, /<StatusMessage message="Joining is unavailable right now\. Please try again later\." tone="bad" \/>/);
     assert.doesNotMatch(unavailable, /<JoinForm|<HaveAccessSignIn|<form/);
     assert.match(join, /if \(!pub\.ok && pub\.error === "unknown_host"\) notFound\(\);/);
   });

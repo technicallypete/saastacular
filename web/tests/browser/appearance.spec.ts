@@ -333,10 +333,10 @@ for (const os of ["light", "dark"] as const) {
     const item = await items.nth(1).evaluate((el) => ({ color: getComputedStyle(el).color, font: getComputedStyle(el).fontFamily }));
     expect(item.font, "item face").toMatch(SANS);
     // OS005 (L2d1, appearance-control.tsx RAISED_CONTENT): nothing is stored, so the page resolves to Dark whatever the OS,
-    // and the raised popup takes the Dark secondary surface and its ink.
-    await expectNearColor(page, surface.background, SOURCES.dark.secondary, `${os}: popup ground (dark secondary)`);
-    await expectNearColor(page, surface.color, SOURCES.dark["secondary-foreground"], `${os}: popup ink (dark secondary-foreground)`);
-    await expectNearColor(page, item.color, SOURCES.dark["secondary-foreground"], `${os}: item ink (dark secondary-foreground)`);
+    // and the raised popup takes the Dark muted surface with the foreground ink (OS005-J: never the brand secondary).
+    await expectNearColor(page, surface.background, SOURCES.dark.muted, `${os}: popup ground (dark muted)`);
+    await expectNearColor(page, surface.color, SOURCES.dark.foreground, `${os}: popup ink (dark foreground)`);
+    await expectNearColor(page, item.color, SOURCES.dark.foreground, `${os}: item ink (dark foreground)`);
     // Escape closes the list and returns focus to the trigger; Enter and Space reopen it.
     await page.keyboard.press("Escape");
     await expect(popup).toBeHidden();
