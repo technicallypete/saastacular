@@ -14,7 +14,7 @@
 // html.light rule carries the Light values: the kit's (that file's `:root, .light, [data-theme="light"]`, aliases resolved
 // the same way; the panel is the kit card and the bad note the kit destructive), the kit blue and green, and the app's
 // Light ok and info note expressions (app/globals.css, its status-colour group rule), which use them. No other colour is
-// declared; every rule below reads these names. The three @font-face rules are app/globals.css's Oswald, Barlow Condensed
+// declared; every rule below reads these names. The three font-face rules are app/globals.css's Oswald, Barlow Condensed
 // 600 and Geist rules. The harness's signed-out palette and font checks verify each copy against its canonical rule.
 //
 // Every text is fixed by the route from a closed set and escaped; nothing from the request reaches the markup or the
@@ -40,7 +40,7 @@ const ICON: Readonly<Record<SignedOutTone, string>> = {
 };
 
 const STYLE = [
-  // app/globals.css @font-face rules (Oswald, Barlow Condensed 600, Geist).
+  // app/globals.css font-face rules (Oswald, Barlow Condensed 600, Geist).
   `@font-face{font-family:"Oswald";src:url("/fonts/oswald/oswald-wght.ttf") format("truetype");font-weight:200 700;font-style:normal;font-display:swap}`,
   `@font-face{font-family:"Barlow Condensed";src:url("/fonts/barlow-condensed/barlow-condensed-600.ttf") format("truetype");font-weight:600;font-style:normal;font-display:swap}`,
   `@font-face{font-family:"Geist";src:url("/fonts/geist/geist-wght.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}`,
