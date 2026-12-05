@@ -25,7 +25,7 @@ DECLARE
   pw text := current_database() || '_provision_writer';
   fn regprocedure;
   -- md5(prosrc) of the version-28 provisioning body, read from the target catalog (upgrade and bootstrap states).
-  pin_body constant text := 'e2e5b29acb8e4385382a3eee4aa20a6a';  -- P1b′ re-derive on v28
+  pin_body constant text := '781dd51b5fe381141dcf01ea82dc6c00';  -- P1b′ derived from the exact Up literal (prosrc is stored verbatim)
   actual text;
 BEGIN
   IF to_regrole(pw) IS NULL THEN
@@ -153,7 +153,7 @@ DECLARE
   pw text := current_database() || '_provision_writer';
   fn regprocedure := 'app.signup_provision_organization(bytea, text, text, text, bytea, bytea, text, timestamptz)'::regprocedure;
   -- md5(prosrc) of the version-28 provisioning body, read from the target catalog (upgrade and bootstrap states).
-  pin_body constant text := 'e2e5b29acb8e4385382a3eee4aa20a6a';  -- P1b′ re-derive on v28
+  pin_body constant text := '781dd51b5fe381141dcf01ea82dc6c00';  -- P1b′ derived from the exact Up literal (prosrc is stored verbatim)
   actual text := (SELECT md5(prosrc) FROM pg_proc WHERE oid = fn);
 BEGIN
   IF actual IS DISTINCT FROM pin_body THEN

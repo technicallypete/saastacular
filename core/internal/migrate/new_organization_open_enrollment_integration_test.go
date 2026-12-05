@@ -18,8 +18,8 @@
 //	               Up again restores the open form. Each direction first refuses a drifted body, changing nothing.
 //
 // The clean Up and Down steps here pass only when 00028's own body pins hold: the version-27 body
-// b92e32a8936f2b04b5b649a5a60613d9 (P1a′ re-derive on v27) and the version-28 body e2e5b29acb8e4385382a3eee4aa20a6a
-// (P1b′ re-derive on v28/v29). This file pins no further digest.
+// b92e32a8936f2b04b5b649a5a60613d9 (P1a′ re-derive on v27) and the version-28 body 781dd51b5fe381141dcf01ea82dc6c00
+// (P1b′ derived from the exact 00028 Up literal). This file pins no further digest.
 package migrate
 
 import (

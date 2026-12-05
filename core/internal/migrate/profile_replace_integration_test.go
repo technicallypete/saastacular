@@ -48,9 +48,9 @@ const (
 	rpmCap28  = "57adad683961a1e335525c75f88f6d32" // capture_group_business_profiles() body; P1a′ re-derive on v27
 	rpmCap29  = "16aa9c7fbf54bbbb2259935ae3902f6f" // P1b′ re-derive on v28/v29
 	rpmAttr28 = "18b71bdefeedc7b473a0e721567d2d64" // events_attribute() body (00029 precondition, unmarked there)
-	rpmAttr29 = "067c1810236a25fddc65a9094924a0c1" // P1b′ re-derive on v28/v29
-	rpmOps28  = "eed6934b7507df6fd19ba6bd2447d69d" // events_operation_valid definition; P1a′ re-derive on v27
-	rpmOps29  = "6144d7d0b5543170e092dc37be42f329" // P1b′ re-derive on v28/v29
+	rpmAttr29 = "06d7a9d6acac1cd4ba9b95b3b7aae409" // P1b′ derived from the attested v27 body
+	rpmOps28  = "9f93b0cb0ff9e9e024b717764d91b287" // events_operation_valid definition; P1a′ attested on v27
+	rpmOps29  = "66e14396e384aa4b53e675ed96a954e5" // P1b′ derived from the attested v27 deparse
 	// P1a′ re-derive on v27 (insert, policy_reader and select digests).
 	rpmPolicies28 = "group_business_profiles_insert:a:72e50c2af0b4c815cc66ec91474b0110;group_business_profiles_policy_reader:r:e953fe0b64f0ff0ed79d1dda04b42db5;group_business_profiles_select:r:f7a350940fa1662dec4ddfde9b719361"
 	// P1b′ re-derive on v28/v29 (the update policy digest).
