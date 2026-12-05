@@ -1388,3 +1388,286 @@ test("[E-MEM-J4] an aborted and a 503 invite answer show Outcome unknown and no 
   await page.goto(membersOf(groupId));
   await expect(pendingInvitations(page), "no invitation was created").toHaveCount(0);
 });
+
+// What the browser kept: the address, history.state, both storages and the drawn HTML (compared in Node, so no check echoes
+// them).
+async function traces(page: Page): Promise<Record<string, string>> {
+  return page.evaluate(() => {
+    const all = (s: Storage) =>
+      Array.from({ length: s.length }, (_, i) => {
+        const k = s.key(i) ?? "";
+        return `${k}=${s.getItem(k) ?? ""}`;
+      }).join("\n");
+    return { url: location.href, state: JSON.stringify(history.state) ?? "", localStorage: all(localStorage), sessionStorage: all(sessionStorage), html: document.documentElement.outerHTML };
+  });
+}
+
+// No trace of a one-time link: neither its token nor any full link is in the kept places (the drawn HTML is skipped while
+// the Created view itself shows the link).
+async function expectNoLinkTrace(page: Page, token: string, where: string, withHtml = true): Promise<void> {
+  for (const [name, text] of Object.entries(await traces(page))) {
+    if (name === "html" && !withHtml) continue;
+    expect(text.includes(token), `${where}: the token is not in ${name}`).toBe(false);
+    expect(FULL_LINK.test(text), `${where}: no full link in ${name}`).toBe(false);
+  }
+}
+
+test("[E-MEM-J3] after Done, leaving and back-forward restoration, the one-time link is not shown again and nothing kept it", async ({ page }, testInfo) => {
+  await signIn(page, BOB);
+  const groupId = await createOwnGroup(page, `Once ${suffix(testInfo)}`);
+  const invitePath = `${membersOf(groupId)}/invite`;
+  const gone = async (where: string) => {
+    for (const id of ["invitation-created", "invitation-link-masked", "invitation-link-manual"]) await expect(page.getByTestId(id), `${where}: no ${id}`).toHaveCount(0);
+  };
+  const first = `once-${suffix(testInfo)}@identity.test`;
+  const second = `once-left-${suffix(testInfo)}@identity.test`;
+  observe(first);
+  observe(second);
+  // Done: the Created view hands over to the members page; the link was kept nowhere, not even while it was shown.
+  const form = await addressForm(page, groupId, first);
+  await form.getByRole("button", { name: "Create invitation" }).click();
+  const done = await issuedAddressLink(page);
+  expect(new URL(page.url()).pathname, "the Created view keeps the Invite page's address").toBe(invitePath);
+  await expectNoLinkTrace(page, done.token, "while Created is shown", false);
+  await page.getByTestId("invitation-done").click();
+  await page.waitForURL((u) => u.pathname === membersOf(groupId));
+  await gone("after Done");
+  await expectNoLinkTrace(page, done.token, "after Done");
+  // Away and back to the members page, back again to the Invite page's form, then forward to the members page.
+  await page.goto("/account");
+  await page.goBack();
+  await page.waitForURL((u) => u.pathname === membersOf(groupId));
+  await gone("back to the members page");
+  await expectNoLinkTrace(page, done.token, "back to the members page");
+  await page.goBack();
+  await page.waitForURL((u) => u.pathname === invitePath);
+  await expect(page.getByTestId("invite-view"), "back on the Invite page: its form").toBeVisible();
+  await gone("back on the Invite page");
+  await expectNoLinkTrace(page, done.token, "back on the Invite page");
+  await page.goForward();
+  await page.waitForURL((u) => u.pathname === membersOf(groupId));
+  await gone("forward to the members page");
+  await expectNoLinkTrace(page, done.token, "forward to the members page");
+  // Leaving while the Created view is shown: the restored Invite page shows its form, never the Created view again.
+  const again = await addressForm(page, groupId, second);
+  await again.getByRole("button", { name: "Create invitation" }).click();
+  const left = await issuedAddressLink(page);
+  await page.goto("/account");
+  await page.goBack();
+  await page.waitForURL((u) => u.pathname === invitePath);
+  await expect(page.getByTestId("invite-view"), "the restored Invite page shows its form").toBeVisible();
+  await gone("restored after leaving the Created view");
+  await expectNoLinkTrace(page, left.token, "restored after leaving the Created view");
+  await expectNoLinkTrace(page, done.token, "restored after leaving the Created view (the first link)");
+  await page.goto(membersOf(groupId));
+  await expect(pendingInvitations(page), "both invitations are pending").toHaveCount(2);
+  await expectNoLinkTrace(page, left.token, "the members page");
+});
+
+test("[E-MEM-J5] without script the same Invite form posts natively and the direct Invitation created page prints the link once", async ({ page, browser }, testInfo) => {
+  await signIn(page, BOB);
+  const groupId = await createOwnGroup(page, `No script ${suffix(testInfo)}`);
+  const address = `noscript-${suffix(testInfo)}@identity.test`;
+  observe(address);
+  const bare = await openNoScript(browser, testInfo, page.context());
+  const form = await addressForm(bare.page, groupId, address);
+  await expect(form, "the form posts").toHaveAttribute("method", /^post$/i);
+  await expect(form, "to the members action route").toHaveAttribute("action", new RegExp(`${actionOf(groupId)}$`));
+  const answered = actionPost(bare.page, groupId);
+  await form.getByRole("button", { name: "Create invitation" }).click();
+  const direct = await answered;
+  expect(direct.request().isNavigationRequest(), "a native form navigation").toBe(true);
+  expect(direct.request().headers()["content-type"] ?? "", "a native form body").toMatch(/^application\/x-www-form-urlencoded/);
+  const sent = new URLSearchParams(direct.request().postData() ?? "");
+  expect(sent.get("action"), "the invite action").toBe("invite");
+  expect(sent.get("intended_address") === address, "the typed address is sent").toBe(true);
+  expect(direct.status(), "the direct page's status").toBe(200);
+  await bare.page.waitForURL((u) => u.pathname === actionOf(groupId));
+  // issuedAddressLink takes its direct-page path: no Created view, the link printed in main.
+  const issued = await issuedAddressLink(bare.page);
+  await expect(bare.page.getByTestId("invitation-created"), "no scripted Created view").toHaveCount(0);
+  expect(FULL_LINK.test(issued.link), "the one-time address link").toBe(true);
+  const text = await bare.page.locator("main").innerText();
+  expect(text.split(issued.token).length - 1, "the link is printed once").toBe(1);
+  await page.goto(membersOf(groupId));
+  await expect(pendingInvitations(page), "the invitation is pending").toHaveCount(1);
+});
+
+test("[E-MEM-J6] a forged role and an unreadable invite form get the closed refused answer with its status; the form returns with the sentence and nothing is created", async ({ page, browser }, testInfo) => {
+  await signIn(page, BOB);
+  const groupId = await createOwnGroup(page, `Refused ${suffix(testInfo)}`);
+  const bob = await open(browser, testInfo);
+  await signIn(bob.page, BOB);
+  const isAction = (u: URL) => u.pathname === actionOf(groupId);
+  const UNREADABLE = "This request could not be read. Nothing was changed.";
+  // readMemberAction reads the invite's shape only: an owner role is no ordinary role and a lifetime that is no offered
+  // number is no action; both are answered as the closed bad_request refusal (400) before core is asked.
+  const cases = [
+    {
+      name: "forged role",
+      forge: (b: URLSearchParams) => {
+        b.set("role", "group_owner");
+      },
+    },
+    {
+      name: "unreadable form",
+      forge: (b: URLSearchParams) => {
+        b.set("expires_in_hours", "soon");
+      },
+    },
+  ];
+  for (const { name, forge } of cases) {
+    const address = `refused-${name.split(" ")[0]}-${suffix(testInfo)}@identity.test`;
+    observe(address);
+    let posts = 0;
+    const handler = async (route: Route) => {
+      const request = route.request();
+      if (request.method() !== "POST") return route.continue();
+      posts += 1;
+      const body = new URLSearchParams(request.postData() ?? "");
+      forge(body);
+      return route.continue({ postData: body.toString() });
+    };
+    await bob.page.route(isAction, handler);
+    const form = await addressForm(bob.page, groupId, address);
+    const answered = actionPost(bob.page, groupId);
+    await form.getByRole("button", { name: "Create invitation" }).click();
+    const answer = await answered;
+    const body = (await answer.json()) as { outcome?: unknown; status?: unknown; message?: unknown };
+    expect(Object.keys(body).sort(), `${name}: the closed refused object`).toEqual(["message", "outcome", "status"]);
+    expect(body.outcome, name).toBe("refused");
+    expect(answer.status(), `${name}: refused as unreadable`).toBe(400);
+    expect(body.status, `${name}: the body carries the response status`).toBe(answer.status());
+    expect(body.message, name).toBe(UNREADABLE);
+    expect(answer.headers()["cache-control"] ?? "", `${name}: no-store`).toMatch(NO_STORE);
+    expect(answer.headers()["location"], `${name}: no Location`).toBeUndefined();
+    // The view returns to the same form with the fixed sentence; no Created view, no unknown outcome, no link.
+    await expect(bob.page.getByTestId("invite-view"), name).toBeVisible();
+    const refused = bob.page.getByTestId("invitation-address-form").getByTestId("invitation-refused");
+    await expect(refused, name).toHaveText(UNREADABLE);
+    await expect(refused, name).toHaveAttribute("role", "alert");
+    for (const id of ["invitation-created", "invitation-unknown", "invitation-link-manual"]) await expect(bob.page.getByTestId(id), `${name}: no ${id}`).toHaveCount(0);
+    expect(FULL_LINK.test(await bob.page.content()), `${name}: no link in the page`).toBe(false);
+    expect(posts, `${name}: one POST`).toBe(1);
+    await bob.page.unroute(isAction, handler);
+  }
+  await page.goto(membersOf(groupId));
+  await expect(pendingInvitations(page), "no refused invitation was created").toHaveCount(0);
+});
+
+// --- OS005 r5 (Plan §10.2 N5): Invite sections by hint, Transfer with and without Leave after, the ordinary member -------
+
+// A context of the same signed-in user at a fixed viewport (the desktop rail or the phone drawer).
+async function openSized(browser: Browser, testInfo: TestInfo, from: BrowserContext, viewport: { width: number; height: number }): Promise<Page> {
+  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport, storageState: await from.storageState() });
+  track(context);
+  tracking.contexts.push(context);
+  return context.newPage();
+}
+
+// Core's two hints (http_test; access/policy.go inviteOrganizationMembers and sponsorByAddress): the picker needs an
+// Organization owner or admin who may manage the Group's members; the address section needs the caller's own Group owner
+// or admin binding. A caller who may manage members has one of the two (his own binding, or the override, which needs an
+// Organization owner or admin), so the fourth combination is reached by a caller who may not manage members: the Invite
+// page then states that only the administrators invite, with neither form.
+test("[E-MEM-N5a] the Group Invite page offers exactly the sections the two hints allow", async ({ page, browser }, testInfo) => {
+  const sections = async (p: Page, where: string, picker: boolean, address: boolean) => {
+    await expect(p.getByRole("heading", { level: 1 }), where).toBeVisible();
+    await expect(p.getByTestId("invitation-form"), `${where}: the member picker`).toHaveCount(picker ? 1 : 0);
+    await expect(p.getByTestId("invite-address-section"), `${where}: the address section`).toHaveCount(address ? 1 : 0);
+    await expect(p.getByTestId("invitation-address-form"), `${where}: the address form`).toHaveCount(address ? 1 : 0);
+  };
+  // Both: frank, an Organization admin, in a Group he owns.
+  await signIn(page, FRANK);
+  const franks = await createOwnGroup(page, `Hints both ${suffix(testInfo)}`);
+  await openInvite(page, membersOf(franks));
+  await sections(page, "frank in his own Group", true, true);
+  // Address only: bob, a plain Organization member, in a Group he owns.
+  const bob = await open(browser, testInfo);
+  await signIn(bob.page, BOB);
+  const bobs = await createOwnGroup(bob.page, `Hints address ${suffix(testInfo)}`);
+  await openInvite(bob.page, membersOf(bobs));
+  await sections(bob.page, "bob in his own Group", false, true);
+  // Neither: dave, an ordinary member of research, may not manage its members.
+  const dave = await open(browser, testInfo);
+  await signIn(dave.page, DAVE);
+  await dave.page.goto(`${membersOf(RESEARCH)}/invite`);
+  await expect(dave.page.getByTestId("invite-not-administered")).toContainText("can invite members.");
+  await sections(dave.page, "dave in research", false, false);
+  // Picker only: frank administers bob's Group through the Organization override, with no Group role of his own.
+  const carol = await open(browser, testInfo);
+  await signIn(carol.page, CAROL);
+  try {
+    await setOverride(carol.page, "on");
+    await openInvite(page, membersOf(bobs));
+    await sections(page, "frank through the override", true, false);
+  } finally {
+    await setOverride(carol.page, "off");
+  }
+});
+
+test("[E-MEM-N5b] Transfer without Leave after: the owner stays as Admin by default and the new owner leads", async ({ page, browser }, testInfo) => {
+  const { groupId, alice } = await groupWithAdmin(page, browser, testInfo, "Stay");
+  await page.getByTestId("self-card").getByTestId("transfer-open").click();
+  await page.waitForURL((u) => u.pathname === `${membersOf(groupId)}/transfer`);
+  const transfer = page.getByTestId("transfer-form");
+  await transfer.getByRole("radio", { name: ALICE_NAME }).check();
+  await expect(transfer.getByLabel("Leave after the transfer")).not.toBeChecked();
+  await expect(page.getByTestId("transfer-former")).toBeVisible();
+  await expect(transfer.getByRole("group", { name: "Stay as" }).getByRole("radio", { name: "Admin" })).toBeChecked();
+  await expect(page.getByTestId("transfer-summary-stay")).toBeVisible();
+  await expect(page.getByTestId("transfer-summary-leave")).toBeHidden();
+  await transfer.getByRole("button", { name: "Transfer ownership" }).click();
+  await page.getByTestId("transfer-confirm-submit").click();
+  await page.waitForURL((u) => u.pathname === membersOf(groupId) && u.searchParams.get("status") === "transferred");
+  await status(page, "Ownership was transferred.");
+  await expect(page.getByTestId("self-card")).toContainText("Your role in this Group: Admin");
+  await alice.goto(membersOf(groupId));
+  await expect(roleCell(alice, ALICE_NAME)).toHaveText("Owner");
+});
+
+test("[E-MEM-N5c] Transfer with Leave after: the staying choice is hidden, the summary says the owner leaves, and he is no longer a member", async ({ page, browser }, testInfo) => {
+  const { groupId, alice } = await groupWithAdmin(page, browser, testInfo, "Leave");
+  await page.getByTestId("self-card").getByTestId("transfer-open").click();
+  await page.waitForURL((u) => u.pathname === `${membersOf(groupId)}/transfer`);
+  const transfer = page.getByTestId("transfer-form");
+  await transfer.getByRole("radio", { name: ALICE_NAME }).check();
+  await transfer.getByLabel("Leave after the transfer").check();
+  await expect(page.getByTestId("transfer-former"), "Stay as is hidden while leaving").toBeHidden();
+  await expect(page.getByTestId("transfer-summary-leave")).toContainText("after the transfer.");
+  await expect(page.getByTestId("transfer-summary-stay")).toBeHidden();
+  await transfer.getByRole("button", { name: "Transfer ownership" }).click();
+  await page.getByTestId("transfer-confirm-submit").click();
+  await page.waitForURL((u) => !u.pathname.endsWith("/transfer") && !u.pathname.endsWith("/action"));
+  await alice.goto(membersOf(groupId));
+  await expect(roleCell(alice, ALICE_NAME)).toHaveText("Owner");
+  await expect(alice.getByTestId("member-row"), "the former owner left after the transfer").toHaveCount(1);
+  await page.goto(membersOf(groupId));
+  await expect(page.getByTestId("self-card"), "frank is no longer a member").toHaveCount(0);
+});
+
+test("[E-MEM-N5d] an ordinary member reads the read-only roster, and the rail and drawer offer Home only, with no Invite Consultant", async ({ page, browser }, testInfo) => {
+  await signIn(page, DAVE);
+  await page.goto(membersOf(RESEARCH));
+  const main = page.getByRole("main");
+  await expect(main.getByTestId("roster-directory")).toBeVisible();
+  await expect(main.getByTestId("roster-self")).toHaveCount(1);
+  for (const id of ["members-invite-entry", "member-table", "invitation-form", "invitation-address-form", "invitation-row", "transfer-entry", "transfer-open"]) {
+    await expect(main.getByTestId(id), `dave: no ${id}`).toHaveCount(0);
+  }
+  await expect(main.getByRole("button", { name: /^Make .+ an owner$/ })).toHaveCount(0);
+  for (const [name, viewport] of [
+    ["desktop rail", { width: 1280, height: 800 }],
+    ["phone drawer", { width: 390, height: 844 }],
+  ] as const) {
+    const sized = await openSized(browser, testInfo, page.context(), viewport);
+    await sized.goto(membersOf(RESEARCH));
+    if (name === "phone drawer") await sized.getByTestId("workspace-drawer-toggle").click();
+    const nav = sized.getByTestId(name === "phone drawer" ? "workspace-drawer-body" : "workspace-rail-body");
+    await expect(nav, name).toBeVisible();
+    await expect(nav.locator("[data-destination]"), `${name}: one destination`).toHaveCount(1);
+    await expect(nav.locator("[data-destination]"), `${name}: Home`).toHaveAttribute("data-destination", "home");
+    await expect(nav.getByText(/invite consultant/i), `${name}: no Invite Consultant`).toHaveCount(0);
+    await expect(nav.getByRole("link", { name: /invite/i }), `${name}: no invite link`).toHaveCount(0);
+  }
+});
