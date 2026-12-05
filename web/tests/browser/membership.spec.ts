@@ -414,7 +414,8 @@ test("[E-MEM-2] a Group owner invites a co-member who accepts through the link a
   // The stale pending form submits the duplicate: nothing changes and the closed already_member status is shown.
   await stale.getByRole("button", { name: "Accept invitation" }).click();
   await stale.waitForURL((u) => u.pathname === `/groups/${groupId}` && u.searchParams.get("status") === "already_member");
-  await expect(stale.getByText("You already have this role or a higher one in this Group, so nothing was changed.")).toBeVisible();
+  // OS005 (groups/[id]/page.tsx STATUS): the status names the Workspace.
+  await expect(stale.getByText("You already have this role or a higher one in this Workspace, so nothing was changed.")).toBeVisible();
   await stale.close();
   await page.reload();
   await expect(roleCell(page, ALICE_NAME)).toHaveText("Member");
@@ -688,22 +689,28 @@ test("[S-SELECT-KIT] the role dropdown is the kit Select: labelled trigger, inse
   // OS005 L4i: the role dropdown sits in the row's menu; it draws (and shows its label) once that menu is open.
   await openRowMenu(page, ALICE_NAME);
   await expect(trigger, "the closed trigger shows the chosen label").toHaveText("Member", { useInnerText: true });
-  // The kit trigger exactly: its 1px border transparent (border-transparent) and its fill the input token at 50 % mixed
-  // in oklab with transparent (bg-input/50), as the browser computes that expression beside the trigger.
+  // OS005 (G115 owner decision 2026-11-23; components/controls/field-variants.ts FIELD, through the kit trigger's own
+  // className merge): the app field replaces the kit's border-transparent and bg-input/50 with a 1px border of the
+  // foreground at 18 % (border-foreground/[0.18]) and the page fill (bg-background), each computed by the browser beside
+  // the trigger from the same expression.
   const closed = await trigger.evaluate((el) => {
     const probe = document.createElement("span");
     el.parentElement!.append(probe);
-    probe.style.backgroundColor = "color-mix(in oklab, var(--input) 50%, transparent)";
-    const kitFill = getComputedStyle(probe).backgroundColor;
+    probe.style.backgroundColor = "color-mix(in oklab, var(--foreground) 18%, transparent)";
+    const fieldBorder = getComputedStyle(probe).backgroundColor;
+    probe.style.backgroundColor = "var(--background)";
+    const fieldFill = getComputedStyle(probe).backgroundColor;
     probe.remove();
     const c = getComputedStyle(el);
-    return { border: c.borderTopColor, width: c.borderTopWidth, fill: c.backgroundColor, kitFill };
+    return { border: c.borderTopColor, width: c.borderTopWidth, fill: c.backgroundColor, fieldBorder, fieldFill };
   });
-  expect((await cssToRgba(page, closed.border))[3], `closed trigger: the kit's transparent border (${closed.border})`).toBe(0);
-  expect(closed.width, "closed trigger: the kit's 1px border").toBe("1px");
-  const [fill, kitFill] = [await cssToRgba(page, closed.fill), await cssToRgba(page, closed.kitFill)];
-  expect(distance(rgb(fill), rgb(kitFill)), `closed trigger: the kit's bg-input/50 fill (${closed.fill} vs ${closed.kitFill})`).toBeLessThanOrEqual(1);
-  expect(Math.abs(fill[3] - kitFill[3]), `closed trigger: the fill's alpha (${closed.fill} vs ${closed.kitFill})`).toBeLessThanOrEqual(1);
+  const [border, fieldBorder] = [await cssToRgba(page, closed.border), await cssToRgba(page, closed.fieldBorder)];
+  expect(distance(rgb(border), rgb(fieldBorder)), `closed trigger: the field's foreground/18 border (${closed.border} vs ${closed.fieldBorder})`).toBeLessThanOrEqual(1);
+  expect(Math.abs(border[3] - fieldBorder[3]), `closed trigger: the border's alpha (${closed.border} vs ${closed.fieldBorder})`).toBeLessThanOrEqual(1);
+  expect(closed.width, "closed trigger: the 1px border").toBe("1px");
+  const [fill, fieldFill] = [await cssToRgba(page, closed.fill), await cssToRgba(page, closed.fieldFill)];
+  expect(distance(rgb(fill), rgb(fieldFill)), `closed trigger: the field's page fill (${closed.fill} vs ${closed.fieldFill})`).toBeLessThanOrEqual(1);
+  expect(Math.abs(fill[3] - fieldFill[3]), `closed trigger: the fill's alpha (${closed.fill} vs ${closed.fieldFill})`).toBeLessThanOrEqual(1);
   // The hidden input the kit posts: name=role with the chosen role's value.
   const posted = () => form.evaluate((f) => String(new FormData(f as HTMLFormElement).get("role")));
   expect(await posted(), "the default choice").toBe("group_member");
