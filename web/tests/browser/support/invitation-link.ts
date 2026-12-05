@@ -44,10 +44,7 @@ const COPY_FAILED = "The link could not be copied automatically. Use Show link t
 export async function issuedAddressLink(page: Page): Promise<IssuedAddressLink> {
   await expect(page.getByRole("heading", { name: "Invitation created" })).toBeVisible();
   const created = page.getByTestId("invitation-created");
-  // OS005 r5 (Plan §5.6 J5): without script the native POST is answered by the direct no-store "Invitation created" page,
-  // which has no Created view and prints the link once in its main text (the scripted view's heading and section render
-  // together, so the count is settled once the heading shows).
-  if ((await created.count()) === 0) return directAddressLink(page);
+  await expect(created, "the hydrated Created view (the direct page is read by directAddressLink)").toBeVisible();
   await page.evaluate(() => {
     const refuse = () => Promise.reject(new DOMException("The clipboard write was refused.", "NotAllowedError"));
     if (navigator.clipboard) Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: refuse });
@@ -68,9 +65,12 @@ export async function issuedAddressLink(page: Page): Promise<IssuedAddressLink> 
   return { id, link, token };
 }
 
-// The direct page's path of issuedAddressLink: the same Boolean and pattern checks on the one printed link.
-async function directAddressLink(page: Page): Promise<IssuedAddressLink> {
+// OS005 r5 (Plan §5.6 J5; Codex 44aeb36a): the direct no-script receipt. Without script the native POST is answered by the
+// direct no-store "Invitation created" page, which has no Created view and prints the link once in its main text. Kept
+// separate from issuedAddressLink (the hydrated receipt) so each proof names the path it reads.
+export async function directAddressLink(page: Page): Promise<IssuedAddressLink> {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invitation created");
+  await expect(page.getByTestId("invitation-created"), "the direct page has no hydrated Created view").toHaveCount(0);
   const m = ADDRESS_LINK.exec(await page.locator("main").innerText());
   expect(m !== null, "the one-time address invitation link on the direct page").toBe(true);
   const [link, id, token] = m as RegExpExecArray;
@@ -79,6 +79,31 @@ async function directAddressLink(page: Page): Promise<IssuedAddressLink> {
   expect((await page.title()).includes(token), "the token is not in the title").toBe(false);
   expect(new URL(page.url()).hash).toBe("");
   return { id, link, token };
+}
+
+// OS005 r5 (Codex 44aeb36a): the exact Copy link success path, separate from issuedAddressLink's simulated denial. The
+// document's clipboard write is made to succeed and keep the written text in the page; the status reads "Link copied.",
+// the link stays masked with no Show link offered, and the written text is checked by pattern only (never echoed).
+export async function copiedAddressLink(page: Page): Promise<void> {
+  const created = page.getByTestId("invitation-created");
+  await expect(created).toBeVisible();
+  await page.evaluate(() => {
+    const keep = (text: string) => {
+      (window as unknown as { __copied?: string }).__copied = text;
+      return Promise.resolve();
+    };
+    if (navigator.clipboard) Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: keep });
+    else Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: keep } });
+  });
+  await created.getByRole("button", { name: "Copy link", exact: true }).click();
+  await expect(created.getByTestId("invitation-copy-status")).toHaveText("Link copied.");
+  await expect(created.getByRole("button", { name: "Show link", exact: true })).toHaveCount(0);
+  await expect(created.getByTestId("invitation-link-manual")).toHaveCount(0);
+  const written = await page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? "");
+  const m = ADDRESS_LINK.exec(written);
+  expect(m !== null && m[0] === written, "Copy link wrote exactly the one-time link").toBe(true);
+  observe((m as RegExpExecArray)[2]);
+  expect((await created.getByTestId("invitation-link-masked").innerText()).includes((m as RegExpExecArray)[2]), "the link stays masked after Copy").toBe(false);
 }
 
 // A Group manager invites an address from the Group Invite page (OS005 L4j2: reached from the members page's Invite entry)

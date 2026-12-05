@@ -7,7 +7,7 @@ import { type Browser, type BrowserContext, type Locator, type Page, request as 
 import { computedColor, cssToRgba, distance, hex, rgb } from "./support/color";
 import { box, expectAxeClean } from "./support/contrast";
 import { expectRadioOptions } from "./support/form-controls";
-import { acceptAddressInvitation, atEmulator, issueGroupAddressInvitation, issuedAddressLink } from "./support/invitation-link";
+import { acceptAddressInvitation, atEmulator, copiedAddressLink, directAddressLink, issueGroupAddressInvitation, issuedAddressLink } from "./support/invitation-link";
 import { chooseOption, SELECT_POPUP } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
@@ -1332,6 +1332,8 @@ test("[E-MEM-J2] the scripted invite's JSON answer and the direct no-script invi
   expect(json.headers()["cache-control"] ?? "", "the JSON answer is no-store").toMatch(NO_STORE);
   expect(json.headers()["location"], "the JSON answer has no Location").toBeUndefined();
   expect(Object.keys((await json.json()) as object).sort(), "the closed created object").toEqual(["expires_at", "link", "outcome"]);
+  // The exact Copy link success first (Codex 44aeb36a), then the simulated denial's Show link path reads the same link.
+  await copiedAddressLink(page);
   await issuedAddressLink(page);
   // Without script: the same form posts natively and the direct "Invitation created" page answers, no-store too.
   const bare = await openNoScript(browser, testInfo, page.context());
@@ -1344,7 +1346,7 @@ test("[E-MEM-J2] the scripted invite's JSON answer and the direct no-script invi
   expect(direct.request().headers()["accept"] === "application/json", "the native submission does not ask for JSON").toBe(false);
   expect(direct.headers()["content-type"] ?? "", "the direct page is HTML").toMatch(/^text\/html/);
   expect(direct.headers()["cache-control"] ?? "", "the direct page is no-store").toMatch(NO_STORE);
-  await issuedAddressLink(bare.page);
+  await directAddressLink(bare.page);
   await page.goto(membersOf(groupId));
   await expect(pendingInvitations(page), "both invitations are pending").toHaveCount(2);
 });
@@ -1483,8 +1485,8 @@ test("[E-MEM-J5] without script the same Invite form posts natively and the dire
   expect(sent.get("intended_address") === address, "the typed address is sent").toBe(true);
   expect(direct.status(), "the direct page's status").toBe(200);
   await bare.page.waitForURL((u) => u.pathname === actionOf(groupId));
-  // issuedAddressLink takes its direct-page path: no Created view, the link printed in main.
-  const issued = await issuedAddressLink(bare.page);
+  // The direct no-script receipt: no Created view, the link printed in main.
+  const issued = await directAddressLink(bare.page);
   await expect(bare.page.getByTestId("invitation-created"), "no scripted Created view").toHaveCount(0);
   expect(FULL_LINK.test(issued.link), "the one-time address link").toBe(true);
   const text = await bare.page.locator("main").innerText();
