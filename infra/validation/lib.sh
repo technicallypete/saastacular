@@ -1837,7 +1837,7 @@ deps_repo_check() {
 UI_KIT_FILES=69
 UI_KIT_DIGEST=597f2aac251987be26050108dc6affe3a39a5594e7bfc7e2744de2fb5829a6ee
 # data-slot values app-owned code (web/{app,components,lib}) may write besides the kit's own: the ButtonLink <a>.
-UI_APP_SLOTS=(button)
+UI_APP_SLOTS=(button field-select-chevron form-frame form-frame-status read-state-notice segmented-filter status-badge switch-field task-sheet-footer)
 # web/public: exactly these files, each with its intake SHA-256 (WEB-SHELL.md records the upstream blob SHA-1s;
 # G067: Geist and Geist Mono from google/fonts 9e25e2ba265e5298f70f6182dd4e8a3ebf1b9123, Roboto removed). OS002: the
 # default product mark and the favicon web/app/icon.png (the same bytes), 192 px raster derivatives of the approved master
