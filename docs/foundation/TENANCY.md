@@ -278,7 +278,10 @@ policies in [DATABASE-ISOLATION.md](DATABASE-ISOLATION.md); the pages in [WEB-SH
     owner/admin (unlinked profiles included). The new Group never qualifies a profile. An unreadable profile is
     `not_found`; a readable one without such a path is `forbidden`.
 
-  There is no unlink, replace or standalone profile-creation path; runtime holds no DELETE on associations.
+  From version 29 the same authority may replace a completed Group's profile in place against the expected current
+  association (`association_missing`/`association_changed` conflicts with zero writes; see
+  [AUTHORIZATION.md](AUTHORIZATION.md#guarded-group-onboarding-operations)). There is no unlink or standalone
+  profile-creation path; runtime holds no DELETE on associations, only `UPDATE (business_profile_id)`.
 - **Shared profile.** A completed Group's profile is edited only through the existing `UpdateBusinessProfile` (full
   replace, last commit wins), and every Group sharing it sees the change; there is no Group-owned copy.
 - **Lists** (keyset): `after` UUID cursor, `limit` 1..100 (default 50), ascending id, `limit+1` rows read to
