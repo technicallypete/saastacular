@@ -645,7 +645,10 @@ test("[E-MEM-7] membership navigation leaves the member's MCP connections unchan
   };
   const before = await connections();
   expect(before.length).toBeGreaterThan(0);
-  await page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link", { name: "Members" }).click();
+  // OS005: the connections page is the legacy frame (no Workspace rail), so Settings opens by its address; its
+  // Organization membership link reaches the members page (Members is not a rail destination).
+  await page.goto("/settings");
+  await page.getByRole("main").getByRole("link", { name: "Organization membership" }).click();
   await page.waitForURL((u) => u.pathname === "/organization/members");
   await expect(page.getByTestId("self-card")).toBeVisible();
   await page.goto("/invitations");
@@ -1222,26 +1225,34 @@ test("[S-MEM-A11Y] the address form and the read-only roster: keyboard reach, ax
 
 // --- members-page landmarks and navigation (S-LANDMARKS and S-NAV with the Members area) ---------------------------------
 
-const MEMBERSHIP_PAGES: readonly { path: string; area: "groups" | "members" }[] = [
-  { path: "/organization/members", area: "members" },
-  { path: "/invitations", area: "members" },
-  { path: membersOf(RESEARCH), area: "groups" },
+// OS005: the Workspace shell's rail is the Workspace areas navigation. The Group's Members page selects Research, whose
+// one destination is Home (shown, not current there); the Organization pages select no Workspace and show none.
+const MEMBERSHIP_PAGES: readonly { path: string; selected: boolean }[] = [
+  { path: "/organization/members", selected: false },
+  { path: "/invitations", selected: false },
+  { path: membersOf(RESEARCH), selected: true },
 ];
-const AREA_HREF = { groups: "/groups", members: "/organization/members" } as const;
 
 test("[S-LANDMARKS] membership pages: one banner, Primary and Workspace areas navigation, main and contentinfo; heading order", async ({ page }) => {
   await signIn(page, BOB);
-  for (const { path, area } of MEMBERSHIP_PAGES) {
+  for (const { path, selected } of MEMBERSHIP_PAGES) {
     await page.goto(path);
     await expect(page.getByRole("banner"), path).toHaveCount(1);
     await expect(page.getByRole("navigation", { name: "Primary" }), path).toHaveCount(1);
     await expect(page.getByRole("navigation", { name: "Workspace areas" }), path).toHaveCount(1);
     await expect(page.getByRole("main"), path).toHaveCount(1);
     await expect(page.getByRole("contentinfo"), path).toHaveCount(1);
-    const areas = page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link");
-    await expect(areas, path).toHaveText(["Groups", "Business Profiles", "Members"]);
-    const current = await areas.evaluateAll((as) => as.filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.getAttribute("href")));
-    expect(current, path).toEqual([AREA_HREF[area]]);
+    const areas = page.getByRole("navigation", { name: "Workspace areas" });
+    const destinations = areas.locator("a[data-destination]");
+    await expect(destinations, path).toHaveCount(selected ? 1 : 0);
+    if (selected) {
+      await expect(areas.getByTestId("workspace-name"), path).toHaveText("Research");
+      await expect(destinations, path).toHaveAttribute("data-destination", "home");
+      await expect(destinations, path).toHaveText("Home");
+      await expect(destinations, path).toHaveAttribute("href", `/groups/${RESEARCH}`);
+    }
+    const current = await areas.getByRole("link").evaluateAll((as) => as.filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.getAttribute("href")));
+    expect(current, `${path}: no rail destination is this page`).toEqual([]);
     const levels = await page.locator("h1, h2, h3, h4, h5, h6").evaluateAll((hs) => hs.map((h) => Number(h.tagName[1])));
     expect(levels.filter((l) => l === 1), path).toHaveLength(1);
     expect(levels[0], path).toBe(1);
@@ -1267,12 +1278,20 @@ test("[S-NAV] membership pages: Primary links reach their sections and the Membe
       await expect(page.locator(`${href} h1, ${href} h2`).first(), `${path} ${href}`).toBeInViewport();
     }
   }
-  await page.goto("/groups");
-  const members = page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link", { name: "Members" });
+  // OS005: Members is not a rail destination. The rail's one destination, Home, by keyboard from the Group's Members page
+  // becomes current on the Group page; the Group page's own Members link reaches the Members page by keyboard.
+  await page.goto(membersOf(RESEARCH));
+  const home = () => page.getByRole("navigation", { name: "Workspace areas" }).locator('a[data-destination="home"]');
+  await expect(home()).not.toHaveAttribute("aria-current", "page");
+  await home().focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL((u) => u.pathname === `/groups/${RESEARCH}`);
+  await expect(home()).toHaveAttribute("aria-current", "page");
+  const members = page.getByRole("main").getByRole("link", { name: "Members", exact: true });
   await members.focus();
   await page.keyboard.press("Enter");
-  await page.waitForURL((u) => u.pathname === "/organization/members");
-  await expect(page.getByRole("navigation", { name: "Workspace areas" }).getByRole("link", { name: "Members" })).toHaveAttribute("aria-current", "page");
+  await page.waitForURL((u) => u.pathname === membersOf(RESEARCH));
+  await expect(home(), "the Members page is not a rail destination").not.toHaveAttribute("aria-current", "page");
 });
 
 // --- OS005 r5 (Plan §5.6 N7 J2-J6): the hydrated invite submission on the Group Invite page ----------------------------
