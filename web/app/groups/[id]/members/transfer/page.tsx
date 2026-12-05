@@ -38,7 +38,8 @@ export default async function GroupTransferPage({ params, searchParams }: { para
         {workspace ? null : bar}
         {children}
       </>,
-      undefined,
+      // OS005: the core-confirmed Workspace (the shell re-reads it) selects the Workspace rail and launcher.
+      g.ok ? { groupId: g.value.id } : undefined,
       undefined,
       undefined,
       workspace ? head : undefined,

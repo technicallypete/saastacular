@@ -57,7 +57,8 @@ export default async function GroupInvitePage({ params, searchParams }: { params
           {body}
         </section>
       </>,
-      undefined,
+      // OS005: the core-confirmed Workspace (the shell re-reads it) selects the Workspace rail and launcher.
+      g.ok ? { groupId: g.value.id } : undefined,
       undefined,
       undefined,
       workspace ? head : undefined,

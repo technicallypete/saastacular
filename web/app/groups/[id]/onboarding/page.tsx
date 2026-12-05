@@ -247,7 +247,7 @@ export default async function GroupOnboarding({ params, searchParams }: { params
   const g = await getGroup(r.lookup(), r.credential, r.origin, id);
   if (!g.ok) return r.refused(g.error);
   const group = g.value;
-  const context: FrameContext = { scope: "group", label: group.name };
+  const context: FrameContext = { scope: "group", label: group.name, groupId: group.id };
   // OS005 L5b (source G121 R46, R47): the Settings-level page bar's one round Back, to the Settings section that lists this
   // page: the counted carrier's when present, else this path Workspace's own (core confirmed it with the Group read
   // above). Drawn only by the Workspace frame, and only for the views below (never for a refusal or failure).

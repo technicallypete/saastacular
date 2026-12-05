@@ -174,6 +174,24 @@ export async function waitForHydration(page: Page): Promise<number> {
   return t;
 }
 
+// OS005 (Codex disposition 01fa6620; bound Beginify 18696f8): the signed-out entry pages (sign-in among them) use the
+// entry chrome and draw no Keyboard help, so their hydration probe is the appearance control instead: complete once
+// its popup opens from a click (an interactive React handler) and Escape returns focus to the trigger. The help dialog
+// itself stays covered on the shell (S-OVERLAY, S-A11Y). Nothing is chosen, so the stored preference is unchanged.
+export async function waitForEntryHydration(page: Page): Promise<number> {
+  const trigger = appearanceControl(page);
+  const popup = page.locator(APPEARANCE_POPUP);
+  await expect(async () => {
+    if (!(await popup.isVisible())) await trigger.click();
+    await expect(popup).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 60_000 });
+  const t = await page.evaluate(() => performance.now());
+  await page.keyboard.press("Escape");
+  await popup.waitFor({ state: "hidden" });
+  await expect(trigger).toBeFocused();
+  return t;
+}
+
 export async function storedValue(page: Page): Promise<string | null> {
   return page.evaluate((key) => window.localStorage.getItem(key), APPEARANCE_STORAGE_KEY);
 }

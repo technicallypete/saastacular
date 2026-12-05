@@ -51,6 +51,10 @@ type AppShellProps = {
   // indicator; from sm up only the wordmark (those controls are drawn in the phone menu only), and no footer. Needs a
   // tenant brand. Never derived from the pathname; unset = unchanged.
   recipientEntry?: boolean;
+  // Set explicitly by the generic public landing only: a public page in the standard chrome (Keyboard help kept) whose
+  // main region is not an application page, so its last section keeps its band (globals.css, data-app-main). Never
+  // derived from the pathname; unset = unchanged.
+  publicBands?: boolean;
   children: ReactNode;
 };
 
@@ -90,7 +94,7 @@ function markFor(brand: ShellBrand | undefined): string | null {
   return productIdentity ? productMark() : null;
 }
 
-export function AppShell({ productName, platformBaseDomain, nav, brand, quietPrimary, entryChrome, recipientEntry, children }: AppShellProps) {
+export function AppShell({ productName, platformBaseDomain, nav, brand, quietPrimary, entryChrome, recipientEntry, publicBands, children }: AppShellProps) {
   const name = brand?.label ?? productName;
   const mark = markFor(brand);
   // The opt-in recipient bar needs a tenant brand (the depicted frames are tenant-host pages).
@@ -163,8 +167,8 @@ export function AppShell({ productName, platformBaseDomain, nav, brand, quietPri
         </header>
       )}
       {/* An inner application page (not an entry or onboarding frame) marks its main region, so its last root page
-          section draws no trailing rule (globals.css, data-app-main); entry pages keep their bands. */}
-      <main id="main" tabIndex={-1} data-app-main={entryChrome === true || quiet || recipient ? undefined : ""} className="flex-1 outline-none">
+          section draws no trailing rule (globals.css, data-app-main); entry and public pages keep their bands. */}
+      <main id="main" tabIndex={-1} data-app-main={entryChrome === true || quiet || recipient || publicBands === true ? undefined : ""} className="flex-1 outline-none">
         {children}
       </main>
       {/* The recipient entry frames draw no footer, so the attribution is not rendered there only. */}

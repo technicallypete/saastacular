@@ -332,9 +332,11 @@ for (const os of ["light", "dark"] as const) {
     const surface = await popup.evaluate((el) => ({ background: getComputedStyle(el).backgroundColor, color: getComputedStyle(el).color }));
     const item = await items.nth(1).evaluate((el) => ({ color: getComputedStyle(el).color, font: getComputedStyle(el).fontFamily }));
     expect(item.font, "item face").toMatch(SANS);
-    await expectNearColor(page, surface.background, PALETTE[os].popover, `${os}: popup ground (popover)`);
-    await expectNearColor(page, surface.color, SOURCES[os]["popover-foreground"], `${os}: popup ink (popover-foreground)`);
-    await expectNearColor(page, item.color, SOURCES[os]["popover-foreground"], `${os}: item ink (popover-foreground)`);
+    // OS005 (L2d1, appearance-control.tsx RAISED_CONTENT): nothing is stored, so the page resolves to Dark whatever the OS,
+    // and the raised popup takes the Dark secondary surface and its ink.
+    await expectNearColor(page, surface.background, PALETTE.dark.secondary, `${os}: popup ground (dark secondary)`);
+    await expectNearColor(page, surface.color, SOURCES.dark["secondary-foreground"], `${os}: popup ink (dark secondary-foreground)`);
+    await expectNearColor(page, item.color, SOURCES.dark["secondary-foreground"], `${os}: item ink (dark secondary-foreground)`);
     // Escape closes the list and returns focus to the trigger; Enter and Space reopen it.
     await page.keyboard.press("Escape");
     await expect(popup).toBeHidden();

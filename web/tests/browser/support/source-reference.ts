@@ -146,10 +146,12 @@ export const SOURCE_REFERENCE: Expectation[] = [
   {
     name: "footer meta",
     selector: "footer [data-slot=text]",
-    cite: "kit brand-layer typography.tsx:textVariants meta font-label text-[1.08rem] leading-[1.35] text-muted-foreground (app app-shell.tsx footer)",
-    px: { "font-size": 17.28, "line-height": 23.328 },
+    // OS005 (L2d2): the footer line takes the reference body sans at 12px (app-shell.tsx FOOTER_TEXT), not the kit's
+    // condensed meta face; muted-foreground colour unchanged.
+    cite: "app app-shell.tsx FOOTER_TEXT font-sans text-xs leading-normal over kit typography.tsx:textVariants meta text-muted-foreground",
+    px: { "font-size": 12, "line-height": 18 },
     exact: { "font-weight": "400" },
-    stack: "label",
+    stack: "sans",
     color: "muted-foreground",
   },
   {

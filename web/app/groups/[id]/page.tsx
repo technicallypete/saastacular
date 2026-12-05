@@ -149,5 +149,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
         </div>
       </HomeView>
     </Section>,
+    // OS005: the core-confirmed Workspace (the shell re-reads it) selects the Workspace rail and launcher.
+    { groupId: group.id },
   );
 }

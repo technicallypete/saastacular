@@ -56,9 +56,10 @@ unchanged: `tailwindcss`, `tw-animate-css`, `shadcn/tailwind.css`, `styles/theme
 variant with the Light-preview boundary (functional, below), the five bundled `@font-face` rules (self-hosted copies of
 the kit's fonts) and the blueprint layer (hidden under `forced-colors: active`). The kit's colours, focus treatment,
 cursor and motion render unaltered (the kit exactly; its contrast shortfalls are accepted and listed below); earlier
-app-owned colour corrections, a base-layer pointer-cursor rule, a global reduced-motion rule and a forced-colours
-`:focus-visible` outline are withdrawn, and the kit's own reduced-motion rule (in the kit's own stylesheet under
-`web/src/styles/`) is the only one.
+app-owned colour corrections, a global reduced-motion rule and a forced-colours `:focus-visible` outline are withdrawn,
+and the kit's own reduced-motion rule (in the kit's own stylesheet under
+`web/src/styles/`) is the only one. OS005 (inherited owner direction, Beginify !258): one base-layer rule gives enabled
+buttons the pointer cursor; disabled, `aria-disabled` and pending (`aria-busy`) controls keep their non-pointer cursor.
 
 Cascade, lowest to highest:
 
@@ -293,7 +294,7 @@ The palette is the kit's own `theme.css`, unaltered, with the saved-branding fan
 ## Fonts
 
 Application UI uses Geist and Geist Mono (the kit's app type); Oswald and Barlow Condensed are used for the brand
-moments (header identity, landing H1, `cta`, brand kicker and the footer identity line). All are unmodified upstream
+moments (header identity, landing H1, `cta` and brand kicker; since OS005 the footer line is the body sans at 12px). All are unmodified upstream
 files from the `google/fonts` repository, served same-origin from `web/public/fonts` (the standalone web image copies
 `public/`; the browser image's fixture build does the same):
 
@@ -440,7 +441,8 @@ every intermittent failure as a test defect: component behavior and application 
   Branding never sets or forces an appearance. A tenant page's branding read (and the MCP page's indicator session
   read) precede the page's own core call and carry lookup request IDs.
 - **Logged-out entry.** A tenant host's `/` shows only the brand mark, the workspace name, one Sign in action, the
-  appearance control, keyboard help and the attribution; the header omits its own Sign in on the entry and sign-in pages.
+  appearance control and the attribution; the header omits its own Sign in on the entry and sign-in pages. Since OS005
+  the entry and sign-in pages (the generic sign-in included) use the entry chrome without Keyboard help.
   The Sign in action is the sign-in page's own guarded `POST /auth/login` form (a busy-state submit), as is the
   onboarding sign-in-first notice; `/sign-in` stays for its closed notices and the provider's logout return. The
   platform root and `www` are not tenant hosts: their `/` is the platform landing below, never this entry.

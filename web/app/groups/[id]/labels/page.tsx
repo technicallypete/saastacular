@@ -55,6 +55,7 @@ export default async function GroupLabelsPage({ params, searchParams }: { params
         </p>
         {links}
       </section>,
+      { groupId: group.id },
     );
   }
   const after = param(search.after);
@@ -95,5 +96,6 @@ export default async function GroupLabelsPage({ params, searchParams }: { params
       )}
       {links}
     </section>,
+    { groupId: group.id },
   );
 }

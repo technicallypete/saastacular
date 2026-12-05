@@ -326,7 +326,7 @@ const DOMAIN = process.env.EXPECTED_PLATFORM_BASE_DOMAIN ?? "";
 
 // The shell's expected elements with the dialog closed (exact texts from the page source; the
 // configured identity from the same variables S-IDENTITY uses).
-function shellItems(): SpacingItem[] {
+function shellItems(stored: "Light" | "Dark"): SpacingItem[] {
   return [
     // The SiteHeader element is itself the <header>.
     { name: "product name", selector: "[data-slot=site-header] [data-slot=container] > p", texts: [PRODUCT] },
@@ -334,8 +334,9 @@ function shellItems(): SpacingItem[] {
     // Amendment 03 (kit Select since G069): the symbol trigger draws no text, only the chosen preference's visually
     // hidden label (its value for assistive technology); the option labels live in its popup, in the document body only
     // while it is open. OS005 (Plan r5 §3.1): nothing is stored here, so the chosen preference is the Dark default (System
-    // before OS005).
-    { name: "appearance control", selector: APPEARANCE_CONTROL, texts: ["Dark"], kind: "icon" },
+    // before OS005). Every *-light project seeds the stored preference Light (playwright.config.ts, OS005 B5), so the
+    // chosen preference follows the project's mode.
+    { name: "appearance control", selector: APPEARANCE_CONTROL, texts: [stored], kind: "icon" },
     // G067: the default variant is a rounded solid fill, no angled layer (only cta is angled): its label stays in its box.
     { name: "Keyboard help", selector: TRIGGER, texts: ["Keyboard help"], kind: "control" },
     { name: "kicker", selector: KICKER, texts: ["Platform foundation"] },
@@ -372,7 +373,7 @@ test("[S-TEXT-SPACING] shell: touched text keeps content and function under incr
     await page.addStyleTag({ content: SPACING_CSS });
     states.push(...(await expectNegativeCases(page)));
     // Closed page.
-    const closed = await inspectSpacing(page, `${w}x${h} closed`, shellItems());
+    const closed = await inspectSpacing(page, `${w}x${h} closed`, shellItems(testInfo.project.name.endsWith("-light") ? "Light" : "Dark"));
     states.push(closed);
     real.push(closed);
     // The skip link while focused (keyboard focus; re-asserted as :focus when measured).

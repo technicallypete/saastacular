@@ -1489,9 +1489,9 @@ test("[S-STATES] fixtures: every variant's rest, hover, press, focus and disable
         await page.mouse.move(0, 0);
         await settledDeep(page, button);
         const rest = await styleOf(button, ["color", "background-color", "cursor", "border-radius", "clip-path", "filter", "border-top-width", "border-top-style", "border-top-color"]);
-        // The kit Button sets no cursor and Tailwind v4's preflight none, so the browser's own button cursor shows (the app's
-        // pointer-cursor base rule is withdrawn by the owner's kit-fidelity direction, 2026-10-26).
-        expect(["default", "auto"], `${what}: the browser's button cursor, no app pointer rule (${rest.cursor})`).toContain(rest.cursor);
+        // OS005 (Codex disposition 01fa6620; inherited Beginify !258 owner direction, globals.css): the app's base-layer
+        // rule gives an enabled button the pointer cursor (the kit Button sets none).
+        expect(rest.cursor, `${what}: enabled button, the app's pointer cursor`).toBe("pointer");
         // The kit's rounded-2xl (calc(var(--radius) * 1.8) = 18px).
         expect(rest["border-radius"], `${what}: radius`).toBe("18px");
         expect(rest["clip-path"], `${what}: the element itself is never clipped`).toBe("none");
@@ -1555,8 +1555,23 @@ test("[S-STATES] fixtures: every variant's rest, hover, press, focus and disable
         // Disabled: inactive, half opacity, no pointer events, and focus does not move to it.
         const disabled = own.getByTestId(`button-${variant}-disabled`);
         expect(await disabled.evaluate((e) => e.matches(":disabled")), `${what} disabled: :disabled`).toBe(true);
-        const d = await styleOf(disabled, ["opacity", "pointer-events"]);
+        const d = await styleOf(disabled, ["opacity", "pointer-events", "cursor"]);
         expect([d.opacity, d["pointer-events"]], `${what} disabled: opacity and pointer events`).toEqual(["0.5", "none"]);
+        expect(d.cursor, `${what} disabled: no pointer cursor`).not.toBe("pointer");
+        // An aria-disabled and a pending (PendingSubmit: aria-disabled; aria-busy) control is not matched by the pointer rule
+        // either: a detached copy of the enabled button with that state, measured in place and removed.
+        for (const attr of ["aria-disabled", "aria-busy"] as const) {
+          const cursor = await button.evaluate((e, a) => {
+            const copy = e.cloneNode(true) as HTMLElement;
+            copy.removeAttribute("data-testid");
+            copy.setAttribute(a, "true");
+            e.after(copy);
+            const c = getComputedStyle(copy).cursor;
+            copy.remove();
+            return c;
+          }, attr);
+          expect(cursor, `${what} ${attr}="true": no pointer cursor`).not.toBe("pointer");
+        }
         const activeBefore = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? null);
         await disabled.evaluate((e) => (e as HTMLButtonElement).focus());
         expect(await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? null), `${what} disabled: focus does not move`).toBe(activeBefore);

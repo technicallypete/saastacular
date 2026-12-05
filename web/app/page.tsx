@@ -132,7 +132,7 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
     );
   }
   return (
-    <AppShell productName={productName} platformBaseDomain={platformBaseDomain} nav={NAV}>
+    <AppShell productName={productName} platformBaseDomain={platformBaseDomain} nav={NAV} publicBands>
       <Section id="overview" aria-labelledby="overview-title" containerClassName="isolate">
         <BlueprintBackdrop />
         <Kicker>Platform foundation</Kicker>

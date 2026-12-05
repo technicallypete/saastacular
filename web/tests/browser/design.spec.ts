@@ -28,7 +28,7 @@ import {
   type RenderedFont,
 } from "./support/fonts";
 import { expect, test } from "./support/page-errors";
-import { APPEARANCE_CONTROL, APPEARANCE_POPUP, appearanceControl, CSS_VARIABLE, PALETTE_NAMES, parkPointer, resetFocus, SCRIM, SOURCES, storeMode, waitForHydration, type PaletteName } from "./support/modes";
+import { APPEARANCE_CONTROL, APPEARANCE_POPUP, appearanceControl, CSS_VARIABLE, PALETTE_NAMES, parkPointer, resetFocus, SCRIM, SOURCES, storeMode, waitForEntryHydration, waitForHydration, type PaletteName } from "./support/modes";
 import { decodePng, pixelAt, type Image, type RGB } from "./support/png";
 import { RESPONSIVE, SKIP_LINK, SOURCE_ANGLE, SOURCE_REFERENCE, STACKS, type Expectation, type Role } from "./support/source-reference";
 import { reflowLayout } from "./support/spacing";
@@ -681,7 +681,8 @@ const FONT_NODES: FontNode[] = [
   // it is open; the trigger itself shows a symbol, not text.
   { name: "appearance options", selector: `${APPEARANCE_POPUP} [data-slot=select-item] > :first-child`, family: "Geist", weight: "400", state: "appearance" },
   { name: "About bullet", selector: "#about [data-slot=bullet-item] > span:last-child", family: "Geist", weight: "400" },
-  { name: "footer meta", selector: "footer [data-slot=text]", family: "Barlow Condensed", weight: "400" },
+  // OS005 (L2d2): the footer line is the body sans (app-shell.tsx FOOTER_TEXT).
+  { name: "footer meta", selector: "footer [data-slot=text]", family: "Geist", weight: "400" },
   { name: "lead", selector: LEAD, family: "Geist", weight: "400" },
   { name: "cell body", selector: CELL_BODY, family: "Geist", weight: "400" },
   { name: "index (meta)", selector: INDEX, family: "Barlow Condensed", weight: "400" },
@@ -1216,7 +1217,8 @@ test("[S-ANGLE] sign-in: the primary action is the kit Button, unclipped with a 
   for (const [w, h] of [[1280, 800], [320, 640]]) {
     await page.setViewportSize({ width: w, height: h });
     await page.goto("/sign-in");
-    await waitForHydration(page);
+    // OS005: the signed-out sign-in draws no Keyboard help (entry chrome); the appearance control is its probe.
+    await waitForEntryHydration(page);
     const submit = page.locator(SIGN_IN_SUBMIT);
     await expect(submit).toHaveCount(1);
     await expect(submit).toHaveAccessibleName("Sign in");
@@ -1281,7 +1283,8 @@ test("[S-SCREENSHOTS] shell, overview imagery, open dialog, sign-in and a form p
     // /sign-in (Plan §7.1 row 3): the brand H1 and the kit Button primary action (S24). That page uses a subset of the
     // bundled faces, so it waits for the faces it uses (document.fonts.ready) rather than the B0 gate of /.
     await page.goto("/sign-in");
-    await waitForHydration(page);
+    // OS005: the signed-out sign-in draws no Keyboard help (entry chrome); the appearance control is its probe.
+    await waitForEntryHydration(page);
     expect(await page.evaluate(() => document.fonts.ready.then(() => document.fonts.status)), "sign-in fonts ready").toBe("loaded");
     await expect(page.locator(SIGN_IN_SUBMIT)).toBeVisible();
     await page.mouse.move(0, 0);
