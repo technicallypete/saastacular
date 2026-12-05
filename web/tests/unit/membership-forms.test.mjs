@@ -79,6 +79,11 @@ afterEach(() => {
 
 const form = (fields) => new URLSearchParams(fields).toString();
 const params = (id) => ({ params: Promise.resolve({ id }) });
+function without(o, key) {
+  const copy = { ...o };
+  delete copy[key];
+  return copy;
+}
 function post(path, body, headers = {}) {
   return new Request(`${ORIGIN}${path}`, {
     method: "POST",
@@ -405,7 +410,7 @@ describe("OS005 §5.5 JSON invite answer: selection, Workspace scope, refusals, 
     const before = calls.length;
     await refused(await ginvite(GINVITE, { ...JSON_ACCEPT, cookie: "" }), 401, "Sign in first, then try again. Nothing was changed.");
     await refused(await ginvite({ ...GINVITE, csrf_token: "" }), 400, "This request could not be read. Nothing was changed.");
-    const { intended_user_id: _, ...addressed } = GINVITE;
+    const addressed = without(GINVITE, "intended_user_id");
     await refused(await ginvite({ ...addressed, intended_address: TYPED, csrf_token: "" }), 400, "This request could not be read. Nothing was changed.");
     // The session and form refusals are decided before core.
     assert.equal(calls.length, before);

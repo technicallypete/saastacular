@@ -86,6 +86,11 @@ afterEach(() => {
 
 const form = (fields) => new URLSearchParams(fields).toString();
 const params = (id) => ({ params: Promise.resolve({ id }) });
+function without(o, key) {
+  const copy = { ...o };
+  delete copy[key];
+  return copy;
+}
 const JSON_ACCEPT = { accept: "application/json" };
 const ORG_PATH = "/organization/members/action";
 const GROUP_PATH = `/groups/${ID(77)}/members/action`;
@@ -174,12 +179,12 @@ describe("L4-J2: closed refusals", () => {
   });
 
   it("refuses a missing or empty CSRF token, or a malformed invite, with 400 before core", async () => {
-    const { csrf_token: _omit, ...noCsrf } = ORG_INVITE;
+    const noCsrf = without(ORG_INVITE, "csrf_token");
     for (const fields of [noCsrf, { ...ORG_INVITE, csrf_token: "" }, { ...ORG_INVITE, role: "org_owner_forged" }, { ...ORG_INVITE, expires_in_hours: "never" }]) {
       const res = await orgPost(fields);
       assert.equal(await refusalOf(res, 400), "This request could not be read. Nothing was changed.", JSON.stringify(fields));
     }
-    const { csrf_token: _g, ...groupNoCsrf } = GROUP_INVITE;
+    const groupNoCsrf = without(GROUP_INVITE, "csrf_token");
     await refusalOf(await groupPost(groupNoCsrf), 400);
     assert.equal(calls.length, 0);
   });
@@ -403,7 +408,7 @@ describe("L4-J5: the direct answer is unchanged", () => {
   });
 
   it("keeps the native refusal and unknown pages for invites without the JSON Accept", async () => {
-    const { csrf_token: _omit, ...noCsrf } = ORG_INVITE;
+    const noCsrf = without(ORG_INVITE, "csrf_token");
     const bad = await orgPost(noCsrf, {});
     assert.equal(bad.status, 400);
     assert.match(await bad.text(), /Request not understood/);

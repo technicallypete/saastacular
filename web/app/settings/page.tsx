@@ -107,5 +107,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
       sectionUnavailable={settingsSectionUnavailable(params.section, facts)}
       workspace={shellHost}
     />,
+    undefined,
+    undefined,
+    undefined,
+    // OS005 R2 F1: an open section's one phone Back is the shell's Settings-level page bar, back to the index (the view
+    // draws none and hides the index below 1024px). The legacy frame ignores it; the index view keeps the standard bar.
+    selected === undefined ? undefined : { title: "Settings", back: { href: indexHref as `/${string}`, label: "Back to Settings" }, level: "settings" },
   );
 }
