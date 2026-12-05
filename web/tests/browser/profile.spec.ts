@@ -8,6 +8,7 @@ import { expectAxeClean } from "./support/contrast";
 import { acceptAddressInvitation, issueGroupAddressInvitation, seededRecipient } from "./support/invitation-link";
 import { SELECT_POPUP } from "./support/modes";
 import { expect, test } from "./support/page-errors";
+import { contextAppearanceState } from "./support/appearance-seed";
 
 // G074 global account profiles (Plan r3.1 §3.4-§3.10, §5 E-PRO-1..6) in the disposable HTTPS identity environment
 // (infra/compose/identity.yml), projects profile-light and profile-dark, on the identity seed (infra/identity/mcp-seed.sql):
@@ -127,7 +128,7 @@ test.afterEach(async () => {
 });
 
 async function open(browser: Browser, testInfo: TestInfo, origin = ORIGIN_A): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL: origin, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport });
+  const context = await browser.newContext({ baseURL: origin, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport, storageState: contextAppearanceState(testInfo, origin) });
   track(context);
   tracking.contexts.push(context);
   return { context, page: await context.newPage() };

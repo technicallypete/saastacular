@@ -10,6 +10,7 @@ import { issuedAddressLink } from "./support/invitation-link";
 import { chooseOption } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
+import { contextAppearanceState } from "./support/appearance-seed";
 
 // G058 joining a workspace (Plan r3 §1.3, §1.5–§1.6, §6.2 E-ENR-1..5, §6.4) in the disposable HTTPS identity environment
 // (infra/compose/identity.yml), projects enrollment-light and enrollment-dark. Every step goes through the real BFF routes
@@ -85,7 +86,7 @@ test.afterEach(async () => {
 });
 
 async function open(browser: Browser, testInfo: TestInfo, origin = ORIGIN_A): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL: origin, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport });
+  const context = await browser.newContext({ baseURL: origin, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport, storageState: contextAppearanceState(testInfo, origin) });
   track(context);
   tracking.contexts.push(context);
   return { context, page: await context.newPage() };

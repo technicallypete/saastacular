@@ -10,6 +10,7 @@ import { acceptAddressInvitation, issueGroupAddressInvitation, seededRecipient }
 import { chooseOption } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
+import { contextAppearanceState } from "./support/appearance-seed";
 
 // G020 generic labels and visibility (Plan r2 §1.5, §5.2 T12 E-LAB-1..6, D-7, D-8, D-10) in the disposable HTTPS identity
 // environment (infra/compose/identity.yml), projects labels-light and labels-dark. The harness seeds the fixture first
@@ -93,7 +94,7 @@ test.afterEach(async () => {
 });
 
 async function open(browser: Browser, testInfo: TestInfo): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport });
+  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport, storageState: contextAppearanceState(testInfo, ORIGIN_A) });
   track(context);
   tracking.contexts.push(context);
   return { context, page: await context.newPage() };

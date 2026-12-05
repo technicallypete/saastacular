@@ -11,6 +11,7 @@ import { acceptAddressInvitation, atEmulator, copiedAddressLink, directAddressLi
 import { chooseOption, SELECT_POPUP } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe } from "./support/sanitize";
+import { contextAppearanceState } from "./support/appearance-seed";
 
 // G019 invitations, membership and ownership (Plan r1 §1.6, §6.3 E-MEM-1..7; r2 addendum §7) in the disposable HTTPS
 // identity environment (infra/compose/identity.yml), projects membership-light and membership-dark. The harness seeds the
@@ -88,7 +89,7 @@ test.afterEach(async () => {
 });
 
 async function open(browser: Browser, testInfo: TestInfo): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport });
+  const context = await browser.newContext({ baseURL: ORIGIN_A, colorScheme: testInfo.project.use.colorScheme, viewport: testInfo.project.use.viewport, storageState: contextAppearanceState(testInfo, ORIGIN_A) });
   track(context);
   tracking.contexts.push(context);
   return { context, page: await context.newPage() };
