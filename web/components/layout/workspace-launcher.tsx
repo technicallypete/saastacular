@@ -33,7 +33,7 @@ const PROFILE_ROWS =
 // A visual translate only: the kit positioner, side/align, collision handling and focus return are unchanged.
 // The Dark card is raised above the rail (one warm-stone step above the rail; the kit popover equals the rail fill), so
 // Dark takes the muted surface (the kit's stone 800 step) with the foreground ink. OS005-J: not the brand secondary,
-// which an Organization may brand as a light action colour (the synthetic gallery's #8fb3d9 put the rows at 1.1-1.8:1);
+// which an Organization may brand as a light action colour (the synthetic gallery's light blue put the rows at 1.1-1.8:1);
 // muted is the tenant surface paired with foreground, muted-foreground and the gold accent. Light keeps the kit
 // popover (white): Light secondary would put the muted rows at ~4.47:1, below AA.
 const CARD =
