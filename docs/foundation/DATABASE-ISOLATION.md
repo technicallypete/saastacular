@@ -68,7 +68,7 @@ below and [OBJECT-STORAGE.md](OBJECT-STORAGE.md).
 | `<db>_policy_reader` | no | Owns the two authority readers. Holds only SELECT on seven `role_bindings` columns and on `groups.id`/`organization_id`. Version 14 (Group onboarding) adds the eligibility reader and SELECT of four `business_profiles` and three `group_business_profiles` columns (below). |
 | `<db>_auth_reader` | no | Owns the three authentication readers. Holds only SELECT on 14 `sessions` columns (15 with `kind` from version 10), `users` (id, status, display_name) and `identity_principals` (issuer, subject, user_id). |
 | `<db>_claim_writer` | no | Version 15 (membership and invitations): owns exactly three SECURITY DEFINER bodies — `invitation_claim_group`, `invitation_claim_organization` and the scoped `rls_user_enabled_lock` — and holds only what they need (below): USAGE on `app`/`audit`, EXECUTE on the three context parsers, `rls_org_role`, `rls_group_role` and `is_organization_member`, SELECT on `invitations` and UPDATE of its four consumption columns, SELECT/INSERT of eight `role_bindings` columns and UPDATE (role), SELECT (id, status) and lock-only UPDATE (status) on `users`, SELECT (issuer, subject, user_id) on `identity_principals`, and INSERT of nine `audit.events` columns; no DELETE, no audit SELECT, no pool or credential. |
-| `<db>_provision_writer` | no | Version 18 (platform root signup): owns exactly three SECURITY DEFINER bodies — `signup_provision_organization`, `signup_challenge_issue` and `signup_challenge_complete` — and holds only USAGE on `app`/`audit`, EXECUTE on the four context parsers, SELECT (id, status) and lock-only UPDATE (status) on `users`, SELECT and UPDATE of exactly 14 continuation/result columns on `signup_sessions`, INSERT (id, name, slug) and SELECT (id, slug) on `organizations` (version 21: plus INSERT (platform_label), no SELECT or UPDATE of it), INSERT of the eight binding columns on `role_bindings` and INSERT of nine `audit.events` columns. Not granted: EXECUTE on `app.hostname_state` or `app.is_organization_member` (runtime-only), any privilege on `login_transactions`, DELETE anywhere, audit SELECT; no pool or credential (below). |
+| `<db>_provision_writer` | no | Version 18 (platform root signup): owns exactly three SECURITY DEFINER bodies — `signup_provision_organization`, `signup_challenge_issue` and `signup_challenge_complete` — and holds only USAGE on `app`/`audit`, EXECUTE on the four context parsers, SELECT (id, status) and lock-only UPDATE (status) on `users`, SELECT and UPDATE of exactly 14 continuation/result columns on `signup_sessions`, INSERT (id, name, slug) and SELECT (id, slug) on `organizations` (version 21: plus INSERT (platform_label), no SELECT or UPDATE of it; version 28: plus INSERT (enrollment_mode), no SELECT or UPDATE of it), INSERT of the eight binding columns on `role_bindings` and INSERT of nine `audit.events` columns. Not granted: EXECUTE on `app.hostname_state` or `app.is_organization_member` (runtime-only), any privilege on `login_transactions`, DELETE anywhere, audit SELECT; no pool or credential (below). |
 
 The helpers are NOLOGIN, NOINHERIT, NOSUPERUSER, NOBYPASSRLS, with no password. Their only member is the owner, with
 `INHERIT FALSE, SET TRUE`. The owner never inherits their policies, which would weaken FORCE. It may only `SET ROLE`
@@ -176,7 +176,7 @@ parsers; R is `rls_org_role()`; MGR means R is `org_owner` or `org_admin`; GR(g)
 | `app.invitation_claim_group(uuid, bytea)` (version 15, VOLATILE) | claim writer | runtime, owner | the Group consumption outcome for the context subject's own invitation |
 | `app.invitation_claim_organization(uuid, bytea, text, text, text)` (version 15, VOLATILE) | claim writer | owner only | the Organization consumption outcome for verified-address evidence |
 | `app.auth_resolve_signup(bytea, timestamptz)` (version 18) | auth reader | runtime, owner | ≤ 1 live, unrevoked signup credential of an active user for an exact credential hash, with its status/recovery projection; no hash is returned |
-| `app.signup_provision_organization(bytea, text, text, text, bytea, bytea, text, timestamptz)` (version 18; 8 arguments with the platform label from version 21; VOLATILE) | provision writer | runtime, owner | the creation, identical-retry re-mint (with the stored target origin) or refusal outcome (`slug_taken`, `label_taken`) for the context user's own signup credential (IDENTITY shape only) |
+| `app.signup_provision_organization(bytea, text, text, text, bytea, bytea, text, timestamptz)` (version 18; 8 arguments with the platform label from version 21; VOLATILE) | provision writer | runtime, owner | the creation, identical-retry re-mint (with the stored target origin) or refusal outcome (`slug_taken`, `label_taken`) for the context user's own signup credential (IDENTITY shape only); from version 28 the new Organization is inserted with `enrollment_mode` `open` |
 | `app.signup_slug_taken(text)` (version 21) | auth reader | runtime, owner | whether an Organization holds that exact slug (slug availability; never routing) |
 | `app.organization_id_by_slug(text)` (version 22) | auth reader | runtime, owner | the id of the Organization holding that exact slug (`C` collation), or NULL; called once per process at startup for `DEFAULT_TENANT_SLUG`, never from an HTTP route |
 | `app.friendly_address_target(text)` (version 25) | auth reader | runtime only | ≤ 1 `platform_label` of the Organization whose exact slug is the name, only while its friendly address is on, the label is set, the name is outside the generated-label shape and no Organization holds the name as its label; never an Organization id |
@@ -660,3 +660,52 @@ writer **10**, auth reader 11, provision writer 3. The down (development and tes
 invitation or a `membership.roster` audit row exists, reading each under lifted FORCE inside the transaction only.
 `TestGroupAddressInvitationsMigration` (B-MEMBERSHIP-CATALOG, `address-invitations-catalog`) pins the grants, owners,
 definer flags, the guards and the refusals.
+
+### New Organization open enrollment (migration 00028)
+
+Migration 00028 (OS005) adds no relation (still 97), no policy and no function. The provision writer gains
+`INSERT (enrollment_mode)` on `app.organizations` only: no SELECT or UPDATE of the column, and no other role changes.
+Its SECURITY DEFINER `app.signup_provision_organization` (the 00021 8-argument body) is replaced in place by its owner,
+the 00021 pattern; the one changed statement inserts the new Organization with `enrollment_mode` `open`. Every other
+provisioning statement, the signature, the result shape, the definer flag and the `search_path` are unchanged, and the
+readiness defaults (`created_after_ledger`, resolved now) satisfy `organizations_open_requires_resolved_history` for
+the new row. The column default stays `invite_only`: every other insert path and every existing Organization is
+unchanged, and no row is updated. Reader inventories are unchanged (provision writer 3). The up refuses unless the
+00021 body (md5 of `prosrc`), its provision-writer owner and definer flag are exact and the writer holds no INSERT or
+UPDATE of the column; the postcondition verifies the INSERT-only grant, the unchanged default and the reviewed open
+body with its definer flag. The down (development and test only) requires the version-28 body, restores the 00021 body
+byte for byte (md5 verified) and revokes the grant. It has no data refusal: Organizations created open keep their
+`enrollment_mode`, which the version-27 schema already admits.
+
+### Group Business Profile replacement (migration 00029)
+
+Migration 00029 (OS005) adds no relation (still 97) and no function. One reviewed post-onboarding action replaces an
+onboarded Group's Business Profile in place: the association row keeps its `id`, `organization_id`, `group_id` and
+`created_at`, and only `business_profile_id` changes, so an onboarded Group has exactly one association at every
+instant ([AUTHORIZATION.md](AUTHORIZATION.md)).
+
+- **Key trigger.** `app.group_business_profiles_keys_immutable()` keeps `id`, `organization_id` and `group_id`
+  immutable for every role and lets `business_profile_id` change (same constraint name and SQLSTATE).
+- **Grant.** Runtime `UPDATE (business_profile_id)` on `app.group_business_profiles` only; no DELETE and no UPDATE of
+  another column.
+- **Policy.** `group_business_profiles_update` (FOR UPDATE, runtime and owner) is USING the 00017 insert shape without
+  the profile test (the context Organization, a resolved role, the selected-Group restriction, and a target-Group
+  owner/admin or an Organization owner/admin with the override); WITH CHECK repeats it and adds
+  `app.rls_profile_eligible(business_profile_id)` on the non-override branch. The eligibility reader is STABLE
+  (statement snapshot), so it sees the pre-update association: the target Group alone never qualifies a candidate. Its
+  body is unchanged (md5 pinned).
+- **Audit.** `audit.capture_group_business_profiles()` keeps its INSERT (`business_profile.linked`) and DELETE
+  (`business_profile.unlinked`) branches; an UPDATE writes `business_profile.unlinked` for the old profile, then
+  `business_profile.linked` for the new one, through the new trigger `audit_capture_update` (`AFTER UPDATE OF
+  business_profile_id`, only when the value changes). `events_operation_valid` gains the two replace operations
+  (88 → 90) and the `access.override_used` branch of `audit.events_attribute` admits them ([AUDIT.md](AUDIT.md)).
+
+The up refuses unless every touched object is in its exact version-28 state (bodies by md5 of `prosrc`, the
+association policies, ACL, triggers, constraints and FORCE, and the 88-operation constraint) and verifies the
+version-29 state at the end, including no runtime DELETE and no runtime UPDATE of `id`, `organization_id` or
+`group_id`. The down (development and test only) requires the version-29 state, read before any change, and refuses
+while `audit.events` holds a row naming either replace operation, or a `business_profile.unlinked` row for a Group that
+still has an association (before this version the runtime could not unlink, so for a still-attached Group that row is
+the trace of a replacement); it reads with FORCE lifted for the owner inside the transaction only, and a refusal
+changes nothing. Otherwise it restores the version-28 state exactly (bodies by md5, ACL, policies, triggers and the
+operation constraint).
