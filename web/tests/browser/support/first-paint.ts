@@ -104,7 +104,10 @@ export async function expectInkDiscriminates(page: Page, m: Resolved, palettes: 
   }
 }
 
-export async function evaluateTimeline(page: Page, stored: Stored | "blocked", os: Resolved, hydratedAt: number, palettes: Record<Resolved, PaintPalette>) {
+// `stored` is the preference written before load: one of the three modes, "blocked" (every storage access throws) or
+// "unset" (nothing stored). OS005 (Plan r5 §3.1): an unset preference and unreadable storage both resolve to Dark,
+// whatever the OS (typed here, never read from lib/appearance.ts).
+export async function evaluateTimeline(page: Page, stored: Stored | "blocked" | "unset", os: Resolved, hydratedAt: number, palettes: Record<Resolved, PaintPalette>) {
   await page.evaluate(() => (window.__probe.stop = true));
   const probe = await page.evaluate(() => window.__probe);
   // The raw timeline first, so a rejected run still carries what the probe observed.
@@ -112,8 +115,9 @@ export async function evaluateTimeline(page: Page, stored: Stored | "blocked", o
     body: JSON.stringify({ hydratedAt, paints: probe.paints, lcp: probe.lcp, insert: probe.insert, frameCount: probe.frames.length, frames: probe.frames.slice(0, 1000) }, null, 2),
     contentType: "application/json",
   });
-  // Missing or unreadable storage means System; <html> carries the resolved appearance (G069 S5).
-  const want = resolve(stored === "blocked" ? "system" : stored, os);
+  // Missing or unreadable storage means Dark (OS005 Plan r5 §3.1; it meant System before OS005); <html> carries the
+  // resolved appearance (G069 S5).
+  const want: Resolved = stored === "blocked" || stored === "unset" ? "dark" : resolve(stored, os);
   const fcp = probe.paints.find((p) => p.name === "first-contentful-paint")?.startTime;
   expect(fcp, "first-contentful-paint entry").toBeDefined();
   // A content sample at or before the first contentful paint: without one the probe cannot vouch for the first painted

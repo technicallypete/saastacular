@@ -24,6 +24,9 @@ import { pixelAt } from "./support/png";
 // G069 (S5/S6): next-themes is the one appearance manager. <html> carries the resolved appearance as its class (light or
 // dark); the stored preference (light, dark or system, key unchanged) is the control's value and, after hydration, its
 // symbol. The palette is the body's own background (kit base: bg-background).
+// OS005 (Plan r5 §3.1, Q-A): an unset (or invalid, or unreadable) preference resolves to Dark whatever the OS; every
+// valid saved preference (Light, Dark or System) written before load is honoured; the menu lists Dark, Light, System.
+// Typed here from that decision, never read from lib/appearance.ts.
 async function rootState(page: Page) {
   return page.evaluate((controlSelector) => {
     const c = document.documentElement.classList;
@@ -42,6 +45,9 @@ const control = appearanceControl;
 
 // The application UI face (design.spec SANS): the bundled Geist first in the kit's sans stack.
 const SANS = /^"?Geist"?, ui-sans-serif/;
+
+// OS005 (Plan r5 §3.1): the open list's option order, Dark, Light, System.
+const MENU_ORDER: Stored[] = ["dark", "light", "system"];
 
 // The highlighted option of the open list: the kit item marks it (data-highlighted) and the list moves focus to it.
 async function highlightedIndex(page: Page): Promise<number> {
@@ -81,7 +87,7 @@ async function followOs(page: Page, os: Resolved) {
 // stored mode), the arrow keys move the highlight one option per press, Enter chooses and closes, and focus returns to
 // the trigger.
 async function choose(page: Page, from: Stored, to: Stored) {
-  const order: Stored[] = ["light", "dark", "system"];
+  const order = MENU_ORDER;
   const trigger = control(page);
   const popup = page.locator(APPEARANCE_POPUP);
   await expect(trigger).toHaveAttribute("data-appearance-value", from);
@@ -113,21 +119,39 @@ async function choose(page: Page, from: Stored, to: Stored) {
   await expect(trigger).toBeFocused();
 }
 
+// OS005 (Plan r5 §3.1): no stored choice means Dark, whatever the OS; the default is not written to storage.
 for (const os of ["light", "dark"] as const) {
-  test(`[S-APPEARANCE-DEFAULT] no stored choice means System, following OS ${os}`, async ({ page }) => {
+  test(`[S-APPEARANCE-DEFAULT] no stored choice means Dark, whatever the OS (${os})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: os });
     await storeMode(page, null);
     await page.goto("/");
     await waitForHydration(page);
-    const s = await expectResolved(page, os, "system", "fresh session");
-    expect(s.checked).toBe("system");
+    const s = await expectResolved(page, "dark", "dark", "fresh session");
+    expect(s.checked).toBe("dark");
+    await expect(control(page), "the combobox's accessible value").toHaveText("Dark", { useInnerText: true });
     expect(await storedValue(page)).toBeNull();
+  });
+}
+
+// OS005 (Plan r5 §3.1): each valid preference saved before the page loads is honoured over the Dark default and kept as
+// stored; the control shows it. Each runs against an OS appearance other than its own resolution where one exists.
+for (const [mode, os] of [["light", "dark"], ["dark", "light"], ["system", "light"]] as const) {
+  test(`[S-APPEARANCE-DEFAULT] saved ${mode} written before load is honored over the Dark default (OS ${os})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: os });
+    await storeMode(page, mode);
+    await page.goto("/");
+    await waitForHydration(page);
+    const s = await expectResolved(page, resolve(mode, os), mode, `saved ${mode}`);
+    expect(s.checked).toBe(mode);
+    await expect(control(page), "the combobox's accessible value").toHaveText(APPEARANCE_LABELS[mode], { useInnerText: true });
+    expect(await storedValue(page)).toBe(mode);
   });
 }
 
 test("[S-APPEARANCE-LIVE] System follows live OS changes without a reload", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
-  await storeMode(page, null);
+  // OS005: an unset preference is Dark, so System is stored explicitly.
+  await storeMode(page, "system");
   await page.goto("/");
   await waitForHydration(page);
   for (const os of ["dark", "light", "dark", "light"] as const) {
@@ -139,7 +163,8 @@ test("[S-APPEARANCE-LIVE] System follows live OS changes without a reload", asyn
 for (const [choice, os] of [["light", "dark"], ["dark", "light"]] as const) {
   test(`[S-APPEARANCE-OVERRIDE] explicit ${choice} overrides OS ${os} and survives OS changes`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: os });
-    await storeMode(page, null);
+    // OS005: the choice starts from a stored System (an unset preference is already Dark).
+    await storeMode(page, "system");
     await page.goto("/");
     await waitForHydration(page);
     await choose(page, "system", choice);
@@ -184,38 +209,42 @@ for (const mode of ["light", "dark", "system"] as const) {
   });
 }
 
+// OS005 (Plan r5 §3.1): a stored value outside the three modes resolves to the Dark default (it resolved to System
+// before OS005), against an OS appearance (light) that tells the two apart.
 for (const value of ["purple", "", '{"mode":"dark"}', "DARK"]) {
-  test(`[S-APPEARANCE-INVALID] stored ${JSON.stringify(value)} resolves to System`, async ({ page }) => {
+  test(`[S-APPEARANCE-INVALID] stored ${JSON.stringify(value)} resolves to Dark`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await storeMode(page, value);
     await page.goto("/");
     await waitForHydration(page);
-    const s = await expectResolved(page, "light", "system", `stored ${JSON.stringify(value)}`);
-    expect(s.checked).toBe("system");
+    const s = await expectResolved(page, "dark", "dark", `stored ${JSON.stringify(value)}`);
+    expect(s.checked).toBe("dark");
   });
 }
 
+// OS005 (Plan r5 §3.1): unreadable storage resolves to the Dark default whatever the OS; an in-session choice that
+// resolves to Light (Light, or System under OS light) applies, and a reload returns to Dark.
 for (const os of ["light", "dark"] as const) {
-  test(`[S-APPEARANCE-NOSTORAGE] unavailable storage: System by default, in-session choice works (OS ${os})`, async ({ page }) => {
+  test(`[S-APPEARANCE-NOSTORAGE] unavailable storage: Dark by default, in-session choice works (OS ${os})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: os });
     await blockStorage(page);
     await page.goto("/");
     await waitForHydration(page);
-    await expectResolved(page, os, "system", "storage blocked");
-    const other = os === "light" ? "dark" : "light";
+    await expectResolved(page, "dark", "dark", "storage blocked");
+    const other = os === "light" ? "system" : "light";
     await chooseAppearance(page, APPEARANCE_LABELS[other]);
-    const s = await expectResolved(page, other, other, "in-session choice");
+    const s = await expectResolved(page, "light", other, "in-session choice");
     expect(s.checked).toBe(other);
     await page.reload();
     await waitForHydration(page);
-    await expectResolved(page, os, "system", "after reload without storage");
+    await expectResolved(page, "dark", "dark", "after reload without storage");
   });
 }
 
 // Amendment 03 (owner M1), kit Select since the owner's G069 preview finding: the compact dropdown is one combobox named
 // "Appearance" whose value is the selected preference, with labelled options in its popup; Tab reaches it, the arrow
 // keys and Enter choose, and on a narrow touch viewport a tap anywhere on the symbol trigger opens the list and a
-// tapped option applies.
+// tapped option applies. OS005: unset, its value is Dark and its options are Dark, Light, System in that order.
 test("[S-APPEARANCE-CONTROL] compact dropdown: name, value, labelled options, keyboard and touch", async ({ page, browser }, testInfo) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await storeMode(page, null);
@@ -225,22 +254,22 @@ test("[S-APPEARANCE-CONTROL] compact dropdown: name, value, labelled options, ke
   const popup = page.locator(APPEARANCE_POPUP);
   await expect(select).toHaveCount(1);
   await expect(select).toHaveAccessibleName("Appearance");
-  await expect(select).toHaveAttribute("data-appearance-value", "system");
+  await expect(select).toHaveAttribute("data-appearance-value", "dark");
   await expect(page.locator(APPEARANCE_CONTROL).getByRole("radio")).toHaveCount(0);
   await expect(popup).toHaveCount(0);
   await select.click();
   await expect(popup).toBeVisible();
   const options = await popup.getByRole("option").evaluateAll((os) => os.map((o) => [(o.textContent ?? "").trim(), o.getAttribute("aria-selected") === "true"]));
-  expect(options).toEqual([["Light", false], ["Dark", false], ["System", true]]);
+  expect(options).toEqual([["Dark", true], ["Light", false], ["System", false]]);
   await page.keyboard.press("Escape");
   await expect(popup).toBeHidden();
   // Keyboard: Tab from the last primary navigation link lands on the trigger; the arrow keys and Enter choose.
   await page.getByRole("navigation", { name: "Primary" }).getByRole("link").last().focus();
   await page.keyboard.press("Tab");
   await expect(select).toBeFocused();
-  await choose(page, "system", "dark");
-  await expectResolved(page, "dark", "dark", "keyboard ArrowUp from System");
-  expect(await storedValue(page)).toBe("dark");
+  await choose(page, "dark", "light");
+  await expectResolved(page, "light", "light", "keyboard ArrowDown from Dark");
+  expect(await storedValue(page)).toBe("light");
 
   const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL, hasTouch: true, viewport: { width: 320, height: 640 }, colorScheme: "light" });
   try {
@@ -258,10 +287,11 @@ test("[S-APPEARANCE-CONTROL] compact dropdown: name, value, labelled options, ke
     await trigger.tap();
     const touchPopup = touch.locator(APPEARANCE_POPUP);
     await expect(touchPopup).toBeVisible();
-    await touchPopup.getByRole("option", { name: "Dark", exact: true }).tap();
+    // The unset default is Dark, so the tapped option is Light (a real change).
+    await touchPopup.getByRole("option", { name: "Light", exact: true }).tap();
     await expect(touchPopup).toBeHidden();
-    await expectResolved(touch, "dark", "dark", "touch choice");
-    expect(await storedValue(touch)).toBe("dark");
+    await expectResolved(touch, "light", "light", "touch choice");
+    expect(await storedValue(touch)).toBe("light");
   } finally {
     await context.close();
   }
@@ -270,7 +300,7 @@ test("[S-APPEARANCE-CONTROL] compact dropdown: name, value, labelled options, ke
 // Owner preview finding (G069 r2): the open list is the kit's own Select popup, not the browser's option list. Its
 // items sit inside the kit's padded group, inset from the popup's edges, set in the application face on the palette's
 // popover ground and ink in both appearances; the keyboard opens, moves, chooses and closes it, with focus returned to
-// the trigger; a keyboard choice persists like a pointer choice.
+// the trigger; a keyboard choice persists like a pointer choice. OS005: Dark, Light, System, Dark selected when unset.
 for (const os of ["light", "dark"] as const) {
   test(`[S-APPEARANCE-MENU] the kit Select popup: inset items, face, palette, keyboard and persistence (OS ${os})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: os });
@@ -286,9 +316,9 @@ for (const os of ["light", "dark"] as const) {
     // The kit popup's open motion (fade and zoom-in-95, 100ms) scales its box; measure once it has settled.
     await popup.evaluate((e) => Promise.allSettled(e.getAnimations({ subtree: true }).map((a) => a.finished)));
     const items = popup.locator("[data-slot=select-item]");
-    await expect(items).toHaveText(["Light", "Dark", "System"]);
+    await expect(items).toHaveText(["Dark", "Light", "System"]);
     await expect(popup.getByRole("option")).toHaveCount(3);
-    await expect(popup.getByRole("option", { name: "System", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(popup.getByRole("option", { name: "Dark", exact: true })).toHaveAttribute("aria-selected", "true");
     // The items are inset from every popup edge by the kit group's padding (p-1: 4px), so none touches the edge.
     const pb = await box(popup);
     const first = await box(items.first());
@@ -297,10 +327,10 @@ for (const os of ["light", "dark"] as const) {
     expect(first.x - pb.x, "first item inset from the left edge").toBeGreaterThanOrEqual(4);
     expect(pb.x + pb.width - (last.x + last.width), "last item inset from the right edge").toBeGreaterThanOrEqual(4);
     expect(pb.y + pb.height - (last.y + last.height), "last item inset from the bottom edge").toBeGreaterThanOrEqual(4);
-    // The application face and the popover palette: the popup's ground and ink, and an item at rest (the first, never
-    // the highlighted selected one) in that ink.
+    // The application face and the popover palette: the popup's ground and ink, and an item at rest in that ink. OS005:
+    // the first item (Dark) is the selected, highlighted one, so the item at rest is the second (Light).
     const surface = await popup.evaluate((el) => ({ background: getComputedStyle(el).backgroundColor, color: getComputedStyle(el).color }));
-    const item = await items.first().evaluate((el) => ({ color: getComputedStyle(el).color, font: getComputedStyle(el).fontFamily }));
+    const item = await items.nth(1).evaluate((el) => ({ color: getComputedStyle(el).color, font: getComputedStyle(el).fontFamily }));
     expect(item.font, "item face").toMatch(SANS);
     await expectNearColor(page, surface.background, PALETTE[os].popover, `${os}: popup ground (popover)`);
     await expectNearColor(page, surface.color, SOURCES[os]["popover-foreground"], `${os}: popup ink (popover-foreground)`);
@@ -318,14 +348,14 @@ for (const os of ["light", "dark"] as const) {
     }
     // An arrow key opens the list, the arrow keys move, Enter chooses: the choice applies, persists and reloads as the
     // mode (System included on the way back).
-    await choose(page, "system", "dark");
-    await expectResolved(page, "dark", "dark", "keyboard choice");
-    expect(await storedValue(page)).toBe("dark");
+    await choose(page, "dark", "light");
+    await expectResolved(page, "light", "light", "keyboard choice");
+    expect(await storedValue(page)).toBe("light");
     await page.reload();
     await waitForHydration(page);
-    const s = await expectResolved(page, "dark", "dark", "after reload");
-    expect(s.checked).toBe("dark");
-    await choose(page, "dark", "system");
+    const s = await expectResolved(page, "light", "light", "after reload");
+    expect(s.checked).toBe("light");
+    await choose(page, "light", "system");
     await expectResolved(page, os, "system", "keyboard return to System");
     expect(await storedValue(page)).toBe("system");
   });
@@ -352,6 +382,29 @@ for (const c of FIRST_PAINT_CASES) {
     const wantBg = rgb(await cssToRgba(page, PALETTE[evidence.want].background));
     expect(distance(ground, wantBg), `painted ground ${hex(ground)}`).toBeLessThanOrEqual(2);
     await testInfo.attach("first-paint.json", { body: JSON.stringify({ case: c, hydratedAt, ground: hex(ground), ...evidence }, null, 2), contentType: "application/json" });
+  });
+}
+
+// OS005 (Plan r5 §3.1): with nothing stored, the first content frame is already Dark whatever the OS, and stays Dark
+// through hydration; the default is not written to storage.
+for (const os of ["light", "dark"] as const) {
+  test(`[S-FIRSTPAINT] unset preference, OS ${os}: Dark from the first content frame`, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: os });
+    await storeMode(page, null);
+    await installProbe(page, SHELL_TARGET);
+    await page.goto("/");
+    await page.waitForLoadState("load");
+    const header = await box(page.locator("header"));
+    const ground = await pixelAt(page, header.x + 2, header.y + 2);
+    const hydratedAt = await waitForHydration(page);
+    const evidence = await evaluateTimeline(page, "unset", os, hydratedAt, SHELL_PALETTES);
+    expect(evidence.want, "an unset preference resolves to Dark").toBe("dark");
+    const wantBg = rgb(await cssToRgba(page, PALETTE.dark.background));
+    expect(distance(ground, wantBg), `painted ground ${hex(ground)}`).toBeLessThanOrEqual(2);
+    const s = await expectResolved(page, "dark", "dark", "unset, after hydration");
+    expect(s.checked).toBe("dark");
+    expect(await storedValue(page), "the default is not written to storage").toBeNull();
+    await testInfo.attach("first-paint.json", { body: JSON.stringify({ case: { stored: "unset", os }, hydratedAt, ground: hex(ground), ...evidence }, null, 2), contentType: "application/json" });
   });
 }
 
