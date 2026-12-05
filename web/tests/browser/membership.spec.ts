@@ -6,7 +6,6 @@ import { type Browser, type BrowserContext, type Locator, type Page, request as 
 
 import { computedColor, cssToRgba, distance, hex, rgb } from "./support/color";
 import { box, expectAxeClean } from "./support/contrast";
-import { expectRadioOptions } from "./support/form-controls";
 import { acceptAddressInvitation, atEmulator, copiedAddressLink, directAddressLink, issueGroupAddressInvitation, issuedAddressLink, revealedLink } from "./support/invitation-link";
 import { chooseOption, SELECT_POPUP } from "./support/modes";
 import { expect, test } from "./support/page-errors";
@@ -760,15 +759,30 @@ async function csrfOf(page: Page): Promise<string> {
   return value;
 }
 
+// OS005: the setting is the on/off Switch (GroupAuthorityCard: one SwitchField, test id group-authority-form, whose single
+// role="switch" button posts the opposite state as the enabled field and is named by its visible label; its description
+// is the current choice's sentence). It replaces the G060 radio pair (group-authority-on/-off) and its Save button.
+const OVERRIDE_SWITCH = "Organization owners and admins manage every Workspace";
+const OVERRIDE_LABEL = {
+  on: "On: Organization owners and admins may also administer every Workspace",
+  off: "Off: each Workspace is administered only by its own owners and admins",
+} as const;
+const overrideSwitch = (page: Page) => page.getByTestId("group-authority-form").getByRole("switch", { name: OVERRIDE_SWITCH, exact: true });
+
 // carol (the Organization owner, signed in on OWNER) sets the override through the settings form and sees core's state.
+// OS005: a switch press always asks for the other state, so it is pressed only when core's current state differs; the
+// route's answer then carries the status sentence, and the switch reports core's state either way.
 async function setOverride(owner: Page, state: "on" | "off") {
   await owner.goto(GROUP_AUTHORITY);
-  const form = owner.getByTestId("group-authority-form");
-  await form.getByTestId(`group-authority-${state}`).check();
-  await form.getByRole("button", { name: "Save" }).click();
-  await owner.waitForURL((u) => u.pathname === GROUP_AUTHORITY && u.searchParams.get("status") === (state === "on" ? "enabled" : "disabled"));
-  await status(owner, state === "on" ? OVERRIDE_ON : OVERRIDE_OFF);
-  await expect(owner.getByTestId(`group-authority-${state}`)).toBeChecked();
+  const toggle = overrideSwitch(owner);
+  await expect(toggle).toBeVisible();
+  const checked = state === "on" ? "true" : "false";
+  if ((await toggle.getAttribute("aria-checked")) !== checked) {
+    await toggle.click();
+    await owner.waitForURL((u) => u.pathname === GROUP_AUTHORITY && u.searchParams.get("status") === (state === "on" ? "enabled" : "disabled"));
+    await status(owner, state === "on" ? OVERRIDE_ON : OVERRIDE_OFF);
+  }
+  await expect(toggle).toHaveAttribute("aria-checked", checked);
 }
 
 test("[E-MEM-8] only the Organization owner changes Group administration (by keyboard); an admin reads it, a member gets the fixed 404 and a forged change is refused", async ({ page, browser }, testInfo) => {
@@ -780,33 +794,57 @@ test("[E-MEM-8] only the Organization owner changes Group administration (by key
     await carol.page.goto("/organization/members");
     await carol.page.getByTestId("members-group-authority-link").click();
     await carol.page.waitForURL((u) => u.pathname === GROUP_AUTHORITY);
-    await expect(carol.page.getByRole("heading", { level: 1 })).toHaveText("Group administration");
-    await expect(carol.page.getByTestId("group-authority-off")).toBeChecked();
-    const fieldset = carol.page.getByRole("group", { name: "Group administration by Organization staff" });
-    expect(await fieldset.getAttribute("aria-describedby")).toBe("group-authority-scope");
-    await expect(carol.page.getByTestId("group-authority-scope")).toContainText("never gives access to a Group's content or files");
-    await expect(carol.page.getByTestId("group-authority-scope")).toContainText("can grant access to other people");
+    // OS005: the page title is "Workspace administration"; the setting is one Switch, off by default.
+    await expect(carol.page.getByRole("heading", { level: 1 })).toHaveText("Workspace administration");
+    const toggle = overrideSwitch(carol.page);
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    // OS005: the fieldset is named by the card title and described by the short scope, the trust sentence and the rest
+    // of the scope; the trust sentence ("can grant access to other people") moved out of group-authority-scope.
+    const fieldset = carol.page.getByRole("group", { name: "Workspace administration by Organization owners and admins" });
+    expect(await fieldset.getAttribute("aria-describedby")).toBe("group-authority-short-scope group-authority-trust group-authority-scope");
+    await expect(carol.page.getByTestId("group-authority-scope")).toContainText("never gives access to a Workspace's content or files");
+    await expect(carol.page.getByTestId("group-authority-trust")).toContainText("can grant access to other people");
     await audit(carol.page, "Group administration (owner)");
-    // G068/G069: the kit radio treatment, label alignment, form value and focus state, in this appearance and at 320px
-    // (the On option wraps).
-    await expectRadioOptions(carol.page, testInfo, fieldset, "Group administration", "enabled", true);
-    // Keyboard only: focus the selected Off radio, arrow to On, then Save.
-    await tabTo(carol.page, carol.page.getByTestId("group-authority-off"), "Off");
-    await carol.page.keyboard.press("ArrowDown");
-    await expect(carol.page.getByTestId("group-authority-on")).toBeChecked();
-    await tabTo(carol.page, carol.page.getByRole("button", { name: "Save" }), "Save");
-    await carol.page.keyboard.press("Enter");
+    // OS005 (replaces G068/G069 expectRadioOptions): the one kit Switch in the fieldset, named by its visible label and
+    // described by the current choice, posting the opposite state as the form's enabled field, its 44x24 (2.75rem x
+    // 1.5rem) track drawn whole inside the viewport in this appearance and at 320px (the label wraps beside it).
+    await expect(fieldset.getByRole("switch")).toHaveCount(1);
+    await expect(toggle).toHaveAccessibleName(OVERRIDE_SWITCH);
+    await expect(toggle).toHaveAccessibleDescription(OVERRIDE_LABEL.off);
+    await expect(toggle).toHaveAttribute("name", "enabled");
+    await expect(toggle).toHaveAttribute("value", "on");
+    const rootFont = await carol.page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+    for (const width of [1280, 320]) {
+      await carol.page.setViewportSize({ width, height: width === 320 ? 640 : 800 });
+      await toggle.scrollIntoViewIfNeeded();
+      const b = await toggle.boundingBox();
+      if (b === null) throw new Error(`switch not drawn at ${width}`);
+      expect(b.width, `switch track width at ${width}`).toBeCloseTo(rootFont * 2.75, 0);
+      expect(b.height, `switch track height at ${width}`).toBeCloseTo(rootFont * 1.5, 0);
+      expect(b.x >= 0 && b.x + b.width <= width, `switch inside the viewport at ${width}`).toBe(true);
+    }
+    await carol.page.setViewportSize({ width: 1280, height: 800 });
+    // Keyboard only (OS005): focus the switch, see its focus-visible outline, then Space (the switch pattern's key; the
+    // native submit button) asks for On.
+    await tabTo(carol.page, toggle, "Workspace administration switch");
+    const focus = await toggle.evaluate((e) => ({ visible: e.matches(":focus-visible"), outline: getComputedStyle(e).outlineStyle }));
+    expect(focus.visible, "switch keyboard focus is focus-visible").toBe(true);
+    expect(focus.outline, "switch focus outline drawn").not.toBe("none");
+    await carol.page.keyboard.press("Space");
     await carol.page.waitForURL((u) => u.searchParams.get("status") === "enabled");
     await status(carol.page, OVERRIDE_ON);
-    await expect(carol.page.getByTestId("group-authority-on")).toBeChecked();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(toggle).toHaveAccessibleDescription(OVERRIDE_LABEL.on);
 
     // frank, an Organization admin (the default page, under S-ERRORS): the effective state read-only, no form.
     await signIn(page, FRANK);
     await expect(page.getByTestId("account-group-authority-link")).toBeVisible();
     await page.goto(GROUP_AUTHORITY);
     await expect(page.getByTestId("group-authority-readonly")).toBeVisible();
-    await expect(page.getByTestId("group-authority-state")).toHaveText("Current setting: On: Organization owners and admins may also administer every Group.");
+    // OS005: the read-only state names Workspaces; no switch (and no radio) is offered.
+    await expect(page.getByTestId("group-authority-state")).toHaveText(`Current setting: ${OVERRIDE_LABEL.on}.`);
     await expect(page.getByTestId("group-authority-form")).toHaveCount(0);
+    await expect(page.getByRole("switch")).toHaveCount(0);
     await expect(page.getByRole("radio")).toHaveCount(0);
     await audit(page, "Group administration (admin)");
     // A forged change by the admin with his own valid CSRF token: "Not permitted", nothing changed.
@@ -817,7 +855,8 @@ test("[E-MEM-8] only the Organization owner changes Group administration (by key
     expect(forged.text).toContain("Not permitted");
     expect(forged.text).toContain("Nothing was changed.");
     await carol.page.reload();
-    await expect(carol.page.getByTestId("group-authority-on")).toBeChecked();
+    // OS005: the switch still reports On (nothing changed).
+    await expect(overrideSwitch(carol.page)).toHaveAttribute("aria-checked", "true");
 
     // alice, a plain member: no link and the fixed 404.
     const alice = await open(browser, testInfo);

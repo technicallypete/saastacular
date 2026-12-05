@@ -782,13 +782,20 @@ const NOT_ADMINISTERED = "Onboarding is administered by this Group's owners and 
 
 // carol (the Organization owner, signed in on OWNER) sets the Group-administration override through its settings form
 // (the steps E-MEM-8 scripts in membership.spec.ts; no cross-spec import).
+// OS005: the setting is the on/off Switch (GroupAuthorityCard: one SwitchField, test id group-authority-form, whose single
+// role="switch" button posts the opposite state and is named by its visible label), replacing the G060 radio pair and
+// its Save button. A press always asks for the other state, so it is pressed only when core's current state differs;
+// the switch reports core's state either way.
 async function setGroupAuthority(owner: Page, state: "on" | "off") {
   await owner.goto("/organization/group-authority");
-  const form = owner.getByTestId("group-authority-form");
-  await form.getByTestId(`group-authority-${state}`).check();
-  await form.getByRole("button", { name: "Save" }).click();
-  await owner.waitForURL((u) => u.pathname === "/organization/group-authority" && u.searchParams.get("status") === (state === "on" ? "enabled" : "disabled"));
-  await expect(owner.getByTestId(`group-authority-${state}`)).toBeChecked();
+  const toggle = owner.getByTestId("group-authority-form").getByRole("switch", { name: "Organization owners and admins manage every Workspace", exact: true });
+  await expect(toggle).toBeVisible();
+  const checked = state === "on" ? "true" : "false";
+  if ((await toggle.getAttribute("aria-checked")) !== checked) {
+    await toggle.click();
+    await owner.waitForURL((u) => u.pathname === "/organization/group-authority" && u.searchParams.get("status") === (state === "on" ? "enabled" : "disabled"));
+  }
+  await expect(toggle).toHaveAttribute("aria-checked", checked);
 }
 
 // The page's Primary navigation is exactly these [label, anchor] links, and each reaches its existing section by keyboard.
