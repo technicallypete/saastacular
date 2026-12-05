@@ -148,8 +148,8 @@ async function colorOf(page: Page, value: string): Promise<RGB> {
   return rgb(await cssToRgba(page, value));
 }
 
-// Switches the emulated OS appearance (reduced motion kept). With no stored preference next-themes follows it (System)
-// and rewrites the <html> class; the switch has landed once the class is the new appearance, then the kit's colour
+// Switches the emulated OS appearance (reduced motion kept). With the stored System choice next-themes follows it (an
+// unset preference is Dark and does not) and rewrites the <html> class; the switch has landed once the class is the new appearance, then the kit's colour
 // transitions run out (settledPage) and two frames let it reach style and paint.
 async function setScheme(page: Page, scheme: Mode): Promise<void> {
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });

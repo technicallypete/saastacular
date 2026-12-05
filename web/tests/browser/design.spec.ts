@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 
 import { polygonPoints } from "./support/angle";
+import { expectProjectTheme } from "./support/appearance-seed";
 import { BLUEPRINT_PATH, BLUEPRINT_SHA256, SHELL_FONT_PATHS } from "./support/assets";
 import { contrast, cssToRgba, distance, hex, hexToRgb, over, rgb, type RGBA } from "./support/color";
 import { box, compositeSamples, crossCentre, dialogSettled, fillOf, haloOf, settled } from "./support/contrast";
@@ -173,6 +174,8 @@ test("[S-DESIGN] the supplied visual language is observable in computed styles",
   await page.goto("/");
   await waitForHydration(page);
   await page.mouse.move(0, 0);
+  // OS005 (E9 follow-up): the palette, Close and dialog colours below are the project's appearance (SOURCES[mode]).
+  await expectProjectTheme(page, "[S-DESIGN] /");
 
   // Rhea geometry (kit, `--radius` 0.625rem): controls and fields rounded-2xl = 18px; the appearance control is the
   // kit SelectTrigger as shipped (18px, a 1px border kept transparent over its bg-input/50 fill); the dialog
@@ -320,6 +323,8 @@ test("[S-PALETTE] the reviewed successor palette sources and their mapped consum
   await page.goto("/");
   await waitForHydration(page);
   await page.mouse.move(0, 0);
+  // After its own System store: the stored System resolves to the emulated OS scheme (the project's colorScheme).
+  await expectProjectTheme(page, "[S-PALETTE] / (stored System)");
   await expectSources(page, mode);
   // A role as painted over the page ground (translucent roles composited, as the browser paints them).
   const src = async (role: Role): Promise<RGB> => over(await cssToRgba(page, roleColor(mode, role)), hexToRgb(SOURCES[mode].background));
@@ -468,6 +473,8 @@ test("[S-FIDELITY] source reference geometry, type, colour roles and rendered st
   // Measured only after the bounded phase-B readiness gate (§7.4 B0): never on fallback metrics.
   await openReady(page);
   await page.mouse.move(0, 0);
+  // OS005 (E9 follow-up): the colour-role rows below are measured in the project's appearance.
+  await expectProjectTheme(page, "[S-FIDELITY] /");
   // The hydration probe closes the help dialog with Escape, which returns keyboard-visible focus to the trigger; the kit
   // Button draws its focus state as a ring (box-shadow) and a ring-coloured border, so the rest rows below are measured
   // with focus moved off the trigger.
@@ -813,6 +820,8 @@ test("[S-FONTS] control 6: held fonts are detected as fallback while the page st
     evidence.verdicts = verdicts;
     expect(verdicts.map((v) => ({ [v.name]: v.verdict })), "the held fonts are detected").toEqual([{ H1: "fallback" }, { kicker: "fallback" }, { lead: "fallback" }]);
     mark("fallback detected");
+    // OS005 (E9 follow-up): the colour roles below are the project's appearance.
+    await expectProjectTheme(page, "[S-FONTS] control 6 /");
     for (const [name, loc, role] of [["H1", targets.H1, "foreground"], ["kicker", targets.kicker, "accent"], ["lead", targets.lead, "foreground/80"]] as const) {
       const r = await loc.evaluate((el) => {
         const range = document.createRange();
@@ -1052,6 +1061,8 @@ for (const vp of [
     expect((await response.headerValue("content-type")) ?? "", "content type").toMatch(/^image\/svg\+xml/);
     expect(createHash("sha256").update(body).digest("hex"), "SVG SHA-256").toBe(BLUEPRINT_SHA256);
     await page.mouse.move(0, 0);
+    // OS005 (E9 follow-up): the ground and stroke composites are the project's appearance (SOURCES[mode]).
+    await expectProjectTheme(page, `[S-BLUEPRINT] ${vp.name} /`);
 
     // 1. Decorative semantics.
     const layer = page.locator(LAYER);
