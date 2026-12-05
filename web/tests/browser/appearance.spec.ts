@@ -334,7 +334,7 @@ for (const os of ["light", "dark"] as const) {
     expect(item.font, "item face").toMatch(SANS);
     // OS005 (L2d1, appearance-control.tsx RAISED_CONTENT): nothing is stored, so the page resolves to Dark whatever the OS,
     // and the raised popup takes the Dark secondary surface and its ink.
-    await expectNearColor(page, surface.background, PALETTE.dark.secondary, `${os}: popup ground (dark secondary)`);
+    await expectNearColor(page, surface.background, SOURCES.dark.secondary, `${os}: popup ground (dark secondary)`);
     await expectNearColor(page, surface.color, SOURCES.dark["secondary-foreground"], `${os}: popup ink (dark secondary-foreground)`);
     await expectNearColor(page, item.color, SOURCES.dark["secondary-foreground"], `${os}: item ink (dark secondary-foreground)`);
     // Escape closes the list and returns focus to the trigger; Enter and Space reopen it.
