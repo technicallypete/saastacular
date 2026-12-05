@@ -1005,11 +1005,48 @@ func (e *itEnv) rpl6(t *testing.T, w rplWorld) {
 	if r := e.rplAssoc(t, c.gT.ID); r != c.p1.ID.String() {
 		t.Errorf("a refusal changed the association to %s", r)
 	}
-	// An incomplete Workspace: association_missing in both modes; initial completion stays the only insert.
+	// N3: an authorized state conflict is not a policy denial. decisions returns the access.decision records since mark.
+	decisions := func(mark int) []map[string]any {
+		var out []map[string]any
+		for _, r := range e.recordsSince(t, mark) {
+			if r["event"] == "access.decision" {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	dE0, dN0 := e.onbDenied(t, w.org, opReplaceProfileExisting), e.onbDenied(t, w.org, opReplaceProfileNew)
+	// An incomplete Workspace (authorized manager): conflict association_missing (reason write_conflict, replaceable) in
+	// both modes, zero writes, no access.denied row; every decision record carries write_conflict, never a policy denial
+	// reason. Initial completion stays the only insert.
+	mark := e.logs.Len()
 	_, err := e.svc.ReplaceGroupBusinessProfileWithProfile(mctx, mtc, gI.ID, c.p2.ID, c.p2.ID)
 	rplWantField(t, "incomplete Workspace", err, fieldAssociationMissing)
 	_, err = e.svc.ReplaceGroupBusinessProfileWithNewProfile(mctx, mtc, gI.ID, c.p2.ID, newCtx)
 	rplWantField(t, "incomplete Workspace, new", err, fieldAssociationMissing)
+	if ds := decisions(mark); len(ds) != 2 {
+		t.Errorf("association_missing: %d access.decision records, want one per call: %v", len(ds), ds)
+	} else {
+		for _, d := range ds {
+			if d["reason"] != string(reasonWriteConflict) {
+				t.Errorf("association_missing decision record %v, want reason %s (a state conflict, not a policy denial)", d, reasonWriteConflict)
+			}
+		}
+	}
+	if dE, dN := e.onbDenied(t, w.org, opReplaceProfileExisting), e.onbDenied(t, w.org, opReplaceProfileNew); dE != dE0 || dN != dN0 {
+		t.Errorf("association_missing wrote access.denied rows: replace_existing %d -> %d, replace_new %d -> %d", dE0, dE, dN0, dN)
+	}
+	// A policy denial (the Workspace member): forbidden, one access.denied row, a decision record whose reason is the
+	// policy denial, never write_conflict.
+	mark = e.logs.Len()
+	_, err = e.svc.ReplaceGroupBusinessProfileWithProfile(vctx, vtc, c.gT.ID, c.p1.ID, c.p2.ID)
+	wantCode(t, "Workspace member (policy denial)", err, CodeForbidden)
+	if ds := decisions(mark); len(ds) != 1 || ds[0]["outcome"] != "deny" || ds[0]["reason"] == string(reasonWriteConflict) {
+		t.Errorf("policy denial decision records %v, want one deny record with a policy reason", ds)
+	}
+	if dE := e.onbDenied(t, w.org, opReplaceProfileExisting); dE != dE0+1 {
+		t.Errorf("policy denial: access.denied replace_existing rows %d, want %d", dE, dE0+1)
+	}
 	if e.state(t, w.org, w.other) != state {
 		t.Error("a refused replace changed state")
 	}
