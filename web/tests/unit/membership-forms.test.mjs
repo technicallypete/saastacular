@@ -332,6 +332,120 @@ describe("member action routes", () => {
   });
 });
 
+// OS005 (Plan r5 §5.5; N6-K2): the JSON answer on the Workspace (Group) route and the selection rule itself, beside the
+// Organization case above. Secret-bearing text (the link and its token) is registered with observe() and only ever
+// checked with Booleans under fixed messages; no failure message echoes it.
+describe("OS005 §5.5 JSON invite answer: selection, Workspace scope, refusals, unknown and leave_after", () => {
+  const SECRETS = new Set();
+  const observe = (value) => {
+    SECRETS.add(value);
+    return value;
+  };
+  const hides = (text) => [...SECRETS].every((s) => !text.includes(s));
+  const JSON_ACCEPT = { accept: "application/json" };
+  const G = ID(77);
+  const GROUP_INV = { ...INV, id: ID(12), scope: "group", group_id: G, role: "group_member", intended_user_id: ID(5) };
+  delete GROUP_INV.intended_address;
+  const GINVITE = { csrf_token: CSRF, action: "invite", role: "group_member", intended_user_id: ID(5), expires_in_hours: "168" };
+  const ginvite = (fields, headers = JSON_ACCEPT) => groupRoute.POST(post(`/groups/${G}/members/action`, form(fields), headers), params(G));
+  observe(TOKEN);
+  // A closed JSON answer: no-store, no Location, a JSON body; returns the parsed body and whether it hides every secret.
+  const closedJson = async (res, status) => {
+    assert.equal(res.status, status);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    assert.equal(res.headers.get("location"), null);
+    assert.match(res.headers.get("content-type") ?? "", /^application\/json/);
+    const text = await res.text();
+    return { body: JSON.parse(text), text };
+  };
+
+  it("is selected only by the exact Accept value, only for action=invite, only in the Organization and Workspace scopes", () => {
+    assert.deepEqual([...mem.JSON_INVITE_SCOPES].sort(), ["group", "organization"]);
+    const asks = (accept) => mem.wantsInvitationJson(new Request(`${ORIGIN}/x`, accept === undefined ? {} : { headers: { accept } }));
+    assert.equal(asks("application/json"), true);
+    for (const accept of [undefined, "", "application/json, text/html", "text/html", "*/*", "application/json; charset=utf-8", "Application/JSON", "application/*", "application/problem+json"]) {
+      assert.equal(asks(accept), false, String(accept));
+    }
+  });
+
+  it("Workspace route: created is 200 no-store JSON whose link equals invitationLink(form.origin, issued), the same value the direct page shows", async () => {
+    reply = () => Response.json({ invitation: GROUP_INV, token: TOKEN }, { status: 201 });
+    const link = observe(mem.invitationLink(ORIGIN, { invitation: { id: ID(12), scope: "group" }, token: TOKEN }));
+    assert.ok(new RegExp(`^${ORIGIN}/invitations/${ID(12)}#T{43}$`).test(link), "a Workspace member invitation opens /invitations/<id> with the token in the fragment only");
+    const { body } = await closedJson(await ginvite(GINVITE), 200);
+    assert.deepEqual(Object.keys(body).sort(), ["expires_at", "link", "outcome"]);
+    assert.equal(body.outcome, "created");
+    assert.ok(body.link === link, "the JSON link is invitationLink(form.origin, issued)");
+    assert.equal(body.expires_at, GROUP_INV.expires_at);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, `${CORE}/internal/v1/invitations`);
+    assert.deepEqual(calls[0].body, { origin: ORIGIN, csrf_token: CSRF, scope: "group", group_id: G, role: "group_member", intended_user_id: ID(5), expires_in_hours: 168 });
+    // Without the exact Accept the same decision is the direct no-store page, showing that same link and no Location.
+    for (const accept of [undefined, "application/json, text/html", "text/html"]) {
+      const page = await ginvite(GINVITE, accept === undefined ? {} : { accept });
+      assert.equal(page.status, 200, String(accept));
+      assert.equal(page.headers.get("cache-control"), "no-store", String(accept));
+      assert.equal(page.headers.get("location"), null, String(accept));
+      assert.doesNotMatch(page.headers.get("content-type") ?? "", /json/, String(accept));
+      const html = await page.text();
+      assert.ok(html.includes(link), "the direct page shows the same link");
+      assert.ok(html.split(TOKEN).length - 1 === 1, "the token appears once on the direct page");
+    }
+  });
+
+  it("Workspace route refusals: 401 no session, 400 missing csrf, 403 core csrf_failed, each closed with nothing typed echoed", async () => {
+    const TYPED = "typed-recipient@example.test";
+    const refused = async (res, status, message) => {
+      const { body, text } = await closedJson(res, status);
+      assert.deepEqual(body, { outcome: "refused", status, message });
+      assert.match(body.message, / Nothing was changed\.$/);
+      assert.ok(!text.includes(TYPED) && !text.includes(ID(5)) && !text.includes(CSRF), "no submitted value is echoed");
+      assert.ok(hides(text), "no secret in a refusal");
+    };
+    const before = calls.length;
+    await refused(await ginvite(GINVITE, { ...JSON_ACCEPT, cookie: "" }), 401, "Sign in first, then try again. Nothing was changed.");
+    await refused(await ginvite({ ...GINVITE, csrf_token: "" }), 400, "This request could not be read. Nothing was changed.");
+    const { intended_user_id: _, ...addressed } = GINVITE;
+    await refused(await ginvite({ ...addressed, intended_address: TYPED, csrf_token: "" }), 400, "This request could not be read. Nothing was changed.");
+    // The session and form refusals are decided before core.
+    assert.equal(calls.length, before);
+    reply = () => Response.json({ error: "csrf_failed" }, { status: 403 });
+    await refused(await ginvite(GINVITE), 403, "This form is no longer valid. Reload the page and try again. Nothing was changed.");
+    assert.equal(calls.length, before + 1);
+    // Every code in the closed table ends with the same fixed sentence.
+    for (const [status, sentence] of Object.values(mem.REFUSAL_JSON)) {
+      assert.ok([400, 401, 403, 404, 409].includes(status), sentence);
+      assert.doesNotMatch(sentence, /Nothing was changed/);
+    }
+  });
+
+  it("Workspace route unknown: a network failure is 503 {outcome: unknown}, never success and never retried", async () => {
+    reply = () => {
+      throw new TypeError("fetch failed");
+    };
+    const { body, text } = await closedJson(await ginvite(GINVITE), 503);
+    assert.deepEqual(body, { outcome: "unknown" });
+    assert.ok(hides(text), "no secret in an unknown answer");
+    assert.equal(calls.length, 1);
+  });
+
+  it("other actions keep their 303 with the JSON Accept; a Transfer with leave_after=1 still sends core former_role none", async () => {
+    reply = () => Response.json({}, { status: 200 });
+    const res = await groupRoute.POST(post(`/groups/${G}/members/action`, form({ csrf_token: CSRF, action: "transfer", user_id: ID(101), leave_after: "1" }), JSON_ACCEPT), params(G));
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.get("location"), `/groups/${G}/members?status=transferred`);
+    assert.doesNotMatch(res.headers.get("content-type") ?? "", /json/);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, `${CORE}/internal/v1/ownership/transfer`);
+    assert.deepEqual(calls[0].body, { origin: ORIGIN, csrf_token: CSRF, scope: "group", group_id: G, recipient_user_id: ID(101), former_role: "none" });
+    // A malformed leave_after is refused before core as the page refusal, not as JSON (transfer never selects JSON).
+    const bad = await groupRoute.POST(post(`/groups/${G}/members/action`, form({ csrf_token: CSRF, action: "transfer", user_id: ID(101), leave_after: "0" }), JSON_ACCEPT), params(G));
+    assert.equal(bad.status, 400);
+    assert.doesNotMatch(bad.headers.get("content-type") ?? "", /json/);
+    assert.equal(calls.length, 1);
+  });
+});
+
 describe("accept route", () => {
   it("forwards the token in the body only and redirects to the Group with the outcome", async () => {
     reply = () => Response.json({ outcome: "joined", group_id: ID(77) }, { status: 200 });
