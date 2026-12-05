@@ -896,7 +896,10 @@ async function primaryNavReaches(who: Page, expected: readonly (readonly [string
     await links.nth(i).focus();
     await who.keyboard.press("Enter");
     await expect(who, `${label} ${href}`).toHaveURL(new RegExp(`${href}$`));
-    await expect(who.locator(`${href} h1, ${href} h2`).first(), `${label} ${href}`).toBeInViewport();
+    // OS005 polish: the first-use panels' h2s are visually hidden (the segmented choice names them), so the reached
+    // section itself is what must be in view; it still carries its named heading.
+    await expect(who.locator(`${href} h1, ${href} h2`), `${label} ${href}`).not.toHaveCount(0);
+    await expect(who.locator(href), `${label} ${href}`).toBeInViewport();
   }
 }
 
