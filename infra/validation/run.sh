@@ -1089,14 +1089,10 @@ static_web_boundary() {
   # G069 (Plan r1 S5, §3.4): next-themes is the one appearance manager. No app code touches browser storage (the provider
   # keeps the preference under storageKey); the only exception is the S19 kit sidebar file above.
   local -a prodsrc
-  # OS005 (port of the source rule): the one other exception is the signed-out page's fixed Appearance script, which reads
-  # and writes next-themes' own key (appearance-mode) because that page has no provider. logout-return.test.mjs pins that
-  # script to the single key and bans cookies, fetch and every other storage; any other app file naming storage still fails.
-  for f in "${nokit[@]}"; do
-    [[ "$f" == "$W/$SIGNED_OUT_PAGE_REL" ]] && continue
-    [[ "$f" == "$W/app/"* || "$f" == "$W/components/"* || "$f" == "$W/lib/"* || "$f" == "$W/src/"* ]] && prodsrc+=("$f")
-  done
-  hits="$(code_lines 'localStorage|sessionStorage|document\.cookie|indexedDB' "${prodsrc[@]}")"
+  # OS005 H17: the one other exception is the signed-out page's two approved fixed-script lines (drop_signed_out_storage);
+  # any other storage or cookie reference in that page, or anywhere else, still fails.
+  for f in "${nokit[@]}"; do [[ "$f" == "$W/app/"* || "$f" == "$W/components/"* || "$f" == "$W/lib/"* || "$f" == "$W/src/"* ]] && prodsrc+=("$f"); done
+  hits="$(code_lines 'localStorage|sessionStorage|document\.cookie|indexedDB' "${prodsrc[@]}" | drop_signed_out_storage "$W/$SIGNED_OUT_PAGE_REL")"
   [[ -z "$hits" ]] || { ok=0; log "app code references browser storage: $hits"; }
   # Scope (Plan r1 §3.4 "the only file naming next-themes outside web/src"): app-owned production code (web/app,
   # components, lib). Tests are oracles, not a second manager: S-HEAD-ORDER renders next-themes' own script with the
@@ -1236,6 +1232,21 @@ token_mock_check() {
 # --color-gold alias in web/src/styles/vestive.css is var(--vx-gold)); SOURCE app = the app's Dark panel and note tones,
 # the TOKEN_MOCK_SELECTOR rule of web/app/globals.css. The expected value is always derived from that canonical file.
 SIGNED_OUT_PAGE_REL=app/auth/logout-return/signed-out-page.ts
+# OS005 H17 (Codex b4ae42a8): the signed-out page has no theme provider, so its one fixed Appearance script reads and writes
+# next-themes' own key itself. Exactly these two whole lines are the approved browser-storage references in that file
+# (logout-return.test.mjs pins the script's key to appearance-mode and bans cookies, fetch and every other storage).
+SIGNED_OUT_STORAGE_LINES='  `      var v = window.localStorage.getItem(K);`,
+  `    try { window.localStorage.setItem(K, cur); } catch (e) {}`,'
+# drop_signed_out_storage PAGE: filters "path:line:text" rows on stdin, dropping at most one row of PAGE for each approved
+# line (exact whole-line text). Any other or repeated storage/cookie reference in PAGE, and every row of any other file,
+# passes through and still reports. Used by B-WEB-BOUNDARY and B-IDENTITY-GUARDS alike.
+drop_signed_out_storage() {
+  OK_LINES="$SIGNED_OUT_STORAGE_LINES" awk -v page="$1" '
+    BEGIN { n = split(ENVIRON["OK_LINES"], a, "\n"); for (i = 1; i <= n; i++) allow[a[i]] = 1 }
+    { p = index($0, ":"); f = substr($0, 1, p - 1); r = substr($0, p + 1); t = substr(r, index(r, ":") + 1)
+      if (f == page && (t in allow)) { delete allow[t]; next }
+      print }'
+}
 SIGNED_OUT_KIT_SELECTOR='.dark, [data-theme="dark"]'
 # MR !275 (supervisor revision of the !266 disposition, one fixed appearance script): the page also carries one Light
 # rule, "html.light{...}", whose colour-carrying properties are verified the same way. SOURCE kitl = the kit's Light rule
@@ -6812,8 +6823,10 @@ identity_guards() {
   [[ -z "$hits" ]] || echo TEST_SYMBOLS
   hits="$(grep -rlE 'cookies\(\)' "$root/web/app" "$root/web/lib" "$root/web/components" 2>/dev/null | grep -vxF "$root/web/lib/session.ts" || true)"
   [[ -z "$hits" ]] || echo COOKIES
-  # G069 (Plan r1 §3.4): the appearance preference is next-themes' own (storageKey); no app file is allowed browser storage.
-  hits="$(grep -rlE 'localStorage|sessionStorage|document\.cookie|indexedDB' "$root/web/app" "$root/web/lib" "$root/web/components" 2>/dev/null || true)"
+  # G069 (Plan r1 §3.4): the appearance preference is next-themes' own (storageKey); no app file is allowed browser storage,
+  # except the signed-out page's two approved fixed-script lines (OS005 H17, drop_signed_out_storage).
+  hits="$( { grep -rnHE 'localStorage|sessionStorage|document\.cookie|indexedDB' "$root/web/app" "$root/web/lib" "$root/web/components" 2>/dev/null || true; } |
+    drop_signed_out_storage "$root/web/$SIGNED_OUT_PAGE_REL")"
   [[ -z "$hits" ]] || echo BROWSER_STORAGE
   ! grep -qE '"(next-auth|@auth/[^"]+|@workos-inc/[^"]+|@workos/[^"]+)"[[:space:]]*:' "$root/web/package.json" || echo AUTH_SDK
   ! grep -rqE 'NEXT_PUBLIC_IDENTITY' "$root/web/app" "$root/web/lib" "$root/web/components" "$root/web/next.config.ts" 2>/dev/null || echo PUBLIC_IDENTITY
@@ -6850,8 +6863,12 @@ static_identity_guards() {
   idfresh N9; sed -i 's|^  display_name text NULL|  org_id       text NULL,\n&|' "$d/core/migrations/00002_identity.sql"; idcase N9 VENDOR_CLAIMS
   idfresh N10; printf 'IDENTITY_MFA_REQUIRED=true\n' >>"$d/.env.example"; idcase N10 MFA_CONFIG
   idfresh N11; printf '      MCP_CONNECT_JWKS_FILE: /keys/jwks.json\n' >>"$d/infra/compose/local.yml"; idcase N11 MCP_TEST_ANCHOR
+  # OS005 H17: the signed-out page keeps only its two approved storage lines. N12 adds another storage line to that file;
+  # N13 repeats an approved line there (each approved line is allowed once).
+  idfresh N12; printf '%s\n' 'export const leak = () => window.sessionStorage.getItem("sid");' >>"$d/web/$SIGNED_OUT_PAGE_REL"; idcase N12 BROWSER_STORAGE
+  idfresh N13; printf '%s\n' '  `    try { window.localStorage.setItem(K, cur); } catch (e) {}`,' >>"$d/web/$SIGNED_OUT_PAGE_REL"; idcase N13 BROWSER_STORAGE
   rm -rf "$base"
-  [[ $ok == 1 && $n == 11 ]] && record B-IDENTITY-GUARDS PASS "the implementation violates no G004 guard (WorkOS SDK and token libraries only in core/internal/identity/workos; identitytest only from _test.go; no bypass, emulator or test-key symbol in production code; cookies() only in web/lib/session.ts; no credential in browser storage; no Next auth or WorkOS browser SDK; no NEXT_PUBLIC_IDENTITY; the identity client sends exactly outboundHeaders plus Authorization, X-Login-Binding and Content-Type; no organization, role or permission data persisted or decoded; no MFA configuration variable; the G014 MCP test trust anchor refused outside APP_ENV=test by the config loader and set only by the identity test overlay); each of the 11 seeded violations is reported with exactly its code" || record B-IDENTITY-GUARDS FAIL "identity guards"
+  [[ $ok == 1 && $n == 13 ]] && record B-IDENTITY-GUARDS PASS "the implementation violates no G004 guard (WorkOS SDK and token libraries only in core/internal/identity/workos; identitytest only from _test.go; no bypass, emulator or test-key symbol in production code; cookies() only in web/lib/session.ts; no credential in browser storage (the signed-out page's two approved fixed-script lines excepted); no Next auth or WorkOS browser SDK; no NEXT_PUBLIC_IDENTITY; the identity client sends exactly outboundHeaders plus Authorization, X-Login-Binding and Content-Type; no organization, role or permission data persisted or decoded; no MFA configuration variable; the G014 MCP test trust anchor refused outside APP_ENV=test by the config loader and set only by the identity test overlay); each of the 13 seeded violations (N12/N13: an extra or repeated storage line in the signed-out page) is reported with exactly its code" || record B-IDENTITY-GUARDS FAIL "identity guards"
 }
 
 # B-IDENTITY-CATALOG (migrations suite, at version 3 after the MIGRATIONS.md steps): exactly the 14 reviewed identity
