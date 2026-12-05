@@ -92,14 +92,22 @@ func TestNewOrganizationOpenEnrollmentMigration(t *testing.T) {
 		}
 	}
 	// provision runs the real eight-argument provisioning body as the provision writer in the creator's IDENTITY context.
+	// Each slug provisions with a generated-shape platform label: since 00025 the provisioning INSERT policy admits only
+	// platform_label ~ '^[a-z]+-[a-z]+-[0-9]{4}$' (hostname.GeneratedLabelPattern).
+	labels := map[string]string{"noe-at27": "noe-before-2701", "noe-new": "noe-new-2801", "noe-adm": "noe-adm-2802",
+		"noe-down": "noe-down-2702", "noe-again": "noe-again-2803"}
 	provision := func(t *testing.T, tx pgx.Tx, slug string) (string, string) {
 		t.Helper()
+		label, ok := labels[slug]
+		if !ok {
+			t.Fatalf("provision %s: no generated-shape label", slug)
+		}
 		setRole(t, tx, pw)
 		rlsContext(t, tx, noeUser, "", "", "")
 		var outcome, org string
 		if err := tx.QueryRow(ctx, `SELECT outcome, coalesce(organization_id::text, '') FROM app.signup_provision_organization($1, $2, $3, $4,
-  $5, $6, $7, now())`, plbDigest("noe-cred"), "Noe Organization", slug, slug+"-label", plbDigest("noe-intent"), plbDigest("noe-ref"),
-			"https://"+slug+"-label.localhost:543").Scan(&outcome, &org); err != nil {
+  $5, $6, $7, now())`, plbDigest("noe-cred"), "Noe Organization", slug, label, plbDigest("noe-intent"), plbDigest("noe-ref"),
+			"https://"+label+".localhost:543").Scan(&outcome, &org); err != nil {
 			t.Fatalf("provision %s: %v", slug, err)
 		}
 		resetRole(t, tx)
