@@ -277,12 +277,18 @@ async function ownGroup(page: Page, origin: string, name: string, profile: strin
   await form.getByRole("textbox", { name: "Industry" }).fill("Manufacturing");
   await form.getByRole("button", { name: "Create and attach" }).click();
   await page.waitForURL((u) => u.pathname === `/groups/${id}` && u.searchParams.get("status") === "completed");
-  // The complete Workspace Home: the completion notice and the attached profile's card, with no onboarding state badge
-  // and no Resume onboarding (both appear only while the Workspace is incomplete).
+  // The complete Workspace Home: the completion notice, with no onboarding state badge and no Resume onboarding (both
+  // appear only while the Workspace is incomplete). OS005 polish: a complete Workspace's Home draws no details panel.
   await expect(page.getByTestId("status-message")).toHaveText("Onboarding is complete: the Business Profile is attached to this Workspace.");
-  await expect(page.getByTestId("group-profile").getByRole("heading", { level: 2 })).toHaveText(profile);
   await expect(page.getByTestId("group-state")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Resume onboarding" })).toHaveCount(0);
+  // The attached profile is the one Current row of the Workspace's Business Profiles page
+  // (app/groups/[id]/onboarding/page.tsx), opening that profile.
+  await page.goto(`${origin}/groups/${id}/onboarding`);
+  const current = page.getByTestId("profile-read-list").getByTestId("profile-rows").locator(":scope > *").filter({ has: page.getByTestId("profile-row-current") });
+  await expect(current).toHaveCount(1);
+  await expect(current).toContainText(profile);
+  await expect(current.getByRole("link", { name: `Open ${profile}`, exact: true })).toHaveAttribute("href", /^\/business-profiles\/[0-9a-f-]{36}(\?|$)/);
   // The Workspaces list draws its one row with the Complete badge, opening the Workspace.
   await page.goto(`${origin}/groups`);
   const row = page.getByTestId("group-row").filter({ has: page.getByTestId("group-name").filter({ hasText: new RegExp(`^${name}$`) }) });
