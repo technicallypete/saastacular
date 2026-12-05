@@ -9,7 +9,8 @@ import { expectAxeClean } from "./support/contrast";
 import { expectFocusMotion } from "./support/form-controls";
 import { APPEARANCE_STORAGE_KEY } from "@/lib/appearance";
 import { contextAppearanceState } from "./support/appearance-seed";
-import { issueGroupAddressInvitation } from "./support/invitation-link";
+import { copiedAddressLink, issuedAddressLink } from "./support/invitation-link";
+import { chooseOption } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe, sanitizeHtml, sanitizeUrl } from "./support/sanitize";
 
@@ -798,6 +799,9 @@ test("[E-LO-6] [E-LO-7] a failed provider revocation never redirects to the prov
   await signOutButton(page, "provider").click();
   await page.waitForURL((u) => u.origin === ORIGIN_A && pathOf(u.href) === "/auth/logout-return");
   await expect(message(page)).toHaveText("Signed out of this application. The WorkOS session for this sign-in could not be revoked or confirmed.");
+  // N8c (Plan r5 §3.7): the styled outcome page keeps the route's status and the warning tone.
+  expect(flow.hops).toContain(`${ORIGIN_A}/auth/logout-return 200 -`);
+  await expect(page.getByTestId("status-message")).toHaveAttribute("data-tone", "bad");
   expect(flow.urls.filter((u) => u.startsWith(`${EMULATOR}/user_management/sessions/logout`))).toEqual([]);
   expect(flow.refs).toHaveLength(1);
   expect(flow.urls.filter((u) => u.includes(flow.refs[0]))).toEqual([]);
@@ -830,6 +834,29 @@ test("[E-LO-6] [E-LO-7] a failed provider revocation never redirects to the prov
   await putLogoutCookie(bob.context, randomBytes(32).toString("base64url"));
   await bob.page.goto("/auth/logout-return");
   expect((await account(bob.context)).status).toBe(200);
+  // N8c (Plan r5 §3.7): without script the outcome page is complete and Dark (the document default; the profile's saved
+  // appearance is not read), shows the outcome and still clears the cookie.
+  const scriptless = await browser.newContext({
+    baseURL: ORIGIN_A,
+    colorScheme: testInfo.project.use.colorScheme,
+    viewport: testInfo.project.use.viewport,
+    javaScriptEnabled: false,
+    storageState: contextAppearanceState(testInfo, ORIGIN_A),
+  });
+  track(scriptless);
+  tracking.contexts.push(scriptless);
+  const noScript = await scriptless.newPage();
+  await putLogoutCookie(scriptless, randomBytes(32).toString("base64url"));
+  const answered = await noScript.goto("/auth/logout-return");
+  expect(answered?.status(), "no-script outcome page status").toBe(200);
+  await expect(noScript.locator("html")).toHaveClass(/(^|\s)dark(\s|$)/);
+  await expect(noScript.locator("html")).not.toHaveClass(/(^|\s)light(\s|$)/);
+  await expect(noScript.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  await expect(message(noScript)).toBeVisible();
+  await expect(message(noScript)).toHaveText("Signed out of this application.");
+  await expect(noScript.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(noScript.locator("[data-appearance-control]"), "the appearance control needs the script").toBeHidden();
+  expect(await logoutCookie(scriptless)).toBeUndefined();
   // Duplicates (a raw header), other methods and caching, through web's own port.
   const d = await driver();
   const dup = await d.get(`${WEB_DIRECT}/auth/logout-return`, {
@@ -847,6 +874,10 @@ test("[E-LO-6] [E-LO-7] a failed provider revocation never redirects to the prov
     expect(r.status(), method).toBe(405);
     expect(r.headers()["allow"]).toBe("GET");
   }
+  // N8c: OPTIONS, the route's other refused method, also answers 405.
+  const options = await d.fetch(`${WEB_DIRECT}/auth/logout-return`, { method: "OPTIONS", headers: { Host: "org-a.localhost:543" }, maxRedirects: 0 });
+  expect(options.status(), "OPTIONS").toBe(405);
+  expect(options.headers()["allow"]).toBe("GET");
 });
 
 test("[E-LO-8] a confirmed provider revocation continues to the provider's logout and returns once, without a query, on both origins", async ({ page, context }) => {
@@ -857,6 +888,9 @@ test("[E-LO-8] a confirmed provider revocation continues to the provider's logou
     const before = await admin.sessions(aliceId);
     const flow = watchProviderLogout(context);
     await page.goto(`${origin}/account`);
+    // N8c (Plan r5 §3.7): a saved Light appearance on this origin is honored by the outcome page (restored below).
+    const prior = await page.evaluate((key) => window.localStorage.getItem(key), APPEARANCE_STORAGE_KEY);
+    await page.evaluate((key) => window.localStorage.setItem(key, "light"), APPEARANCE_STORAGE_KEY);
     await signOutButton(page, "provider").click();
     await page.waitForURL((u) => u.origin === origin && pathOf(u.href) === "/auth/logout-return");
     const logoutRequests = flow.urls.filter((u) => u.startsWith(`${EMULATOR}/user_management/sessions/logout?`));
@@ -868,6 +902,11 @@ test("[E-LO-8] a confirmed provider revocation continues to the provider's logou
     expect(flow.urls.filter((u) => u.includes(flow.refs[0]))).toEqual([]);
     expect(await page.content()).not.toContain(flow.refs[0]);
     await expect(message(page)).toHaveText("Signed out of this application. The WorkOS session for this sign-in was revoked.");
+    expect(flow.hops).toContain(`${origin}/auth/logout-return 200 -`);
+    await expect(page.getByTestId("status-message")).toHaveAttribute("data-tone", "ok");
+    await expect(page.locator("html"), "the saved Light appearance").toHaveClass(/(^|\s)light(\s|$)/);
+    await expect(page.getByRole("combobox", { name: "Appearance" })).toHaveAttribute("data-appearance-value", "light");
+    await page.evaluate(([key, value]) => (value === null ? window.localStorage.removeItem(key) : window.localStorage.setItem(key, value)), [APPEARANCE_STORAGE_KEY, prior] as const);
     expect(await logoutCookie(context, origin)).toBeUndefined();
     expect((await account(context, origin)).status).toBe(401);
     // Exactly this sign-in's provider session was revoked.
@@ -1505,7 +1544,9 @@ test("[E-DOM-10] Account shows the address to share: the friendly host while on,
 
 // OS009 (Plan r3 §4.2 M-11, §6.2): with C's friendly address on, an invitation link issued on the generated host stays
 // on the generated host (invitationLink takes the request's own origin), and the same path on the friendly host is the
-// fixed 404 with no Location and no cookie; the friendly root still answers 307.
+// fixed 404 with no Location and no cookie; the friendly root still answers 307. OS005 r5 (Plan §5.6 J1): the link the
+// Copy link button writes is that same one-time link, keeps its #fragment and is on the generated host, never the
+// friendly host (the exact copy success first, then the Show link path reads the same link, as membership.spec.ts does).
 test("[E-DOM-11] with the friendly address on, an address invitation link is on the generated host; its path on the friendly host is the fixed 404 with no cookie @domain-platform", async ({ page, context }) => {
   tracking.allowed.add(ORIGIN_C);
   await signIn(page, CAROL, ORIGIN_C);
@@ -1522,7 +1563,25 @@ test("[E-DOM-11] with the friendly address on, an address invitation link is on 
     const groupId = new URL(page.url()).pathname.split("/")[2];
     const address = `invitee-${randomBytes(6).toString("hex")}@identity.test`;
     observe(address);
-    const { id, link } = await issueGroupAddressInvitation(page, `${ORIGIN_C}/groups/${groupId}/members`, address, "Member");
+    // The Group's Invite page, reached from the members page's Invite entry (support/invitation-link.ts's issuance steps).
+    await page.goto(`${ORIGIN_C}/groups/${groupId}/members`);
+    await page.getByTestId("members-invite").click();
+    await page.waitForURL((u) => u.origin === ORIGIN_C && u.pathname === `/groups/${groupId}/members/invite`);
+    const form = page.getByTestId("invitation-address-form");
+    await form.getByLabel("Email address", { exact: true }).fill(address);
+    await chooseOption(form.getByLabel("Role"), "Member");
+    await form.getByRole("button", { name: "Create invitation" }).click();
+    await expect(page.getByRole("heading", { name: "Invitation created" })).toBeVisible();
+    // J1: the Copy link success writes the link into window.__copied (checked by pattern only; never echoed).
+    await copiedAddressLink(page);
+    const copied = await page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? "");
+    const { id, link, token } = await issuedAddressLink(page);
+    expect(copied === link, "the copied link is the issued one-time link").toBe(true);
+    const written = new URL(copied);
+    expect(written.hash === `#${token}`, "the copied link keeps its #fragment").toBe(true);
+    expect(written.origin === ORIGIN_C, "the copied link's origin is the generated host").toBe(true);
+    expect(written.host === FRIENDLY_C_HOST, "the copied link is not on the friendly host").toBe(false);
+    expect(written.origin === FRIENDLY_C, "the copied link's origin is not the friendly origin").toBe(false);
     const issued = new URL(link);
     expect(issued.origin === ORIGIN_C, "the link is on the generated host").toBe(true);
     expect(issued.host === FRIENDLY_C_HOST, "the link is not on the friendly host").toBe(false);
