@@ -4,6 +4,9 @@ import { notFound } from "next/navigation";
 import { StatusMessage } from "@/components/account/status-message";
 import { ButtonLink } from "@/components/controls/button-link";
 import { PendingSubmit } from "@/components/controls/pending-submit";
+import { PageHeading } from "@/components/layout/page-heading";
+import { PAGE_PLAIN_COLUMN, TITLE_BLOCK_END } from "@/components/layout/surfaces";
+import type { WorkspacePageHead } from "@/components/layout/workspace-shell";
 import { onboardingRequest, param, type SearchParams } from "@/components/onboarding/onboarding-frame";
 import { ProfileFields, VALUE_OF } from "@/components/onboarding/profile-fields";
 import { TextLink } from "@/components/vestive/typography";
@@ -36,8 +39,12 @@ export const dynamic = "force-dynamic";
 
 // The ported faces as page-local class strings (source components/settings/draft-face.ts, not imported across lanes).
 // The card fill is the ported panel surface when the shared theme defines it, else the kit card.
-const PAGE = "flex w-full min-w-0 max-w-[832px] flex-col gap-[18px] px-4 pt-4 pb-7 lg:px-14 lg:pt-9 lg:pb-14";
-const TITLE = "m-0 min-w-0 font-sans text-[1.875rem] leading-[1.15] font-bold tracking-[-0.3px] text-foreground [overflow-wrap:anywhere]";
+// OS005 L5b (source G121 MR 2): the shared 720px column at the shell gutter and 24px top offset (layout/surfaces.ts) in
+// the Workspace frame; the legacy frame keeps its previous column.
+const PAGE = `flex flex-col gap-[18px] ${PAGE_PLAIN_COLUMN.form}`;
+const LEGACY_PAGE = "flex w-full min-w-0 max-w-[832px] flex-col gap-[18px] px-4 pt-4 pb-7 lg:px-14 lg:pt-9 lg:pb-14";
+// G121 R47: the standard application title (PageHeading scale "app").
+const TITLE = "m-0 min-w-0 [overflow-wrap:anywhere]";
 const CARD = "flex min-w-0 flex-col rounded-[18px] border border-border bg-[var(--app-panel,var(--card))] px-[18px] py-4 text-card-foreground";
 const NOTE = "m-0 text-[0.8125rem] leading-normal text-muted-foreground";
 const PILL = "h-10 rounded-full px-4 text-sm max-lg:h-11";
@@ -119,23 +126,39 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
     </dl>
   );
 
+  // OS005 L5b (Plan r5 §3.4; source G121 R1/R3, sh1): a detail page in every entry. In the Workspace frame the shared page
+  // bar (L2 PageHeader through the frame's pageHead, "dedicated" variant) draws the page's one round Back to the same
+  // core-confirmed target as the in-page link (the confirmed Workspace's picker, else the catalog), and the in-page link
+  // then hides below lg (one Back per width). The legacy frame draws no bar, so there the link stays at every width.
+  const workspace = r.mode === "workspace";
+  const pageHead: WorkspacePageHead = {
+    title: "Business Profile",
+    titleText: "Business Profile",
+    back:
+      ret === undefined
+        ? { href: "/business-profiles", label: "Back to Business Profiles" }
+        : { href: ret.back as `/${string}`, label: "Back to the Workspace's Business Profiles" },
+    level: "detail",
+  };
+  const backClass = workspace ? `${BACK} max-lg:hidden` : BACK;
+  const headerClass = "flex min-w-0 items-start justify-between gap-4";
   return r.frame(
-    <section id="business-profile" aria-labelledby="business-profile-title" className={`group/bp ${PAGE}`}>
+    <section id="business-profile" aria-labelledby="business-profile-title" className={`group/bp ${workspace ? PAGE : LEGACY_PAGE}`}>
       {ret === undefined ? (
-        <TextLink href="/business-profiles" data-testid="business-profiles-back-link" className={BACK}>
+        <TextLink href="/business-profiles" data-testid="business-profiles-back-link" className={backClass}>
           <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
           All Business Profiles
         </TextLink>
       ) : (
-        <TextLink href={ret.back} data-testid="profile-picker-back-link" className={BACK}>
+        <TextLink href={ret.back} data-testid="profile-picker-back-link" className={backClass}>
           <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
           Back to the Workspace&apos;s Business Profiles
         </TextLink>
       )}
-      <header className="flex min-w-0 items-start justify-between gap-4">
-        <h1 id="business-profile-title" className={TITLE}>
+      <header className={workspace ? `${headerClass} ${TITLE_BLOCK_END}` : headerClass}>
+        <PageHeading level={1} scale="app" id="business-profile-title" className={TITLE}>
           {profile.displayName}
-        </h1>
+        </PageHeading>
         {canUpdate ? (
           <ButtonLink href="#edit-profile" variant="outline" data-testid="profile-edit-toggle" className={`${PILL} shrink-0 ${panels.toggle}`}>
             Edit
@@ -180,5 +203,9 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
         </>
       )}
     </section>,
+    undefined,
+    undefined,
+    "dedicated",
+    pageHead,
   );
 }

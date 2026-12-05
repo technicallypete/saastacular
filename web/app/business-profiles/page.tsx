@@ -1,6 +1,9 @@
 import { redirect } from "next/navigation";
 
 import { StatusMessage } from "@/components/account/status-message";
+import { PageHeading } from "@/components/layout/page-heading";
+import { PAGE_PLAIN_COLUMN, TITLE_BLOCK_END } from "@/components/layout/surfaces";
+import type { WorkspacePageHead } from "@/components/layout/workspace-shell";
 import { onboardingRequest, param, type SearchParams } from "@/components/onboarding/onboarding-frame";
 import { TextLink } from "@/components/vestive/typography";
 import { runtimeConfig } from "@/lib/config";
@@ -22,8 +25,14 @@ import { confirmPickerReturn, isId, listProfiles, PAGE_SIZE, pickerHint } from "
 export const dynamic = "force-dynamic";
 
 // The ported faces as page-local class strings (source components/settings/draft-face.ts, not imported across lanes).
-const PAGE = "flex w-full min-w-0 max-w-[832px] flex-col gap-[18px] px-4 pt-4 pb-7 lg:px-14 lg:pt-9 lg:pb-14";
-const TITLE = "m-0 font-sans text-[1.875rem] leading-[1.15] font-bold tracking-[-0.3px] text-foreground [overflow-wrap:anywhere]";
+// OS005 L5b (Plan r5 §3.4): in the Workspace frame the catalog is a Root-level page (it has no Back target): the shared
+// page bar (L2 PageHeader through the frame's pageHead) with the shell's own Menu lead, on the shared 880px content column
+// at the shell gutter and 24px top offset (layout/surfaces.ts). The legacy frame draws no bar and keeps its column.
+const PAGE = `flex flex-col gap-[18px] ${PAGE_PLAIN_COLUMN.content}`;
+const LEGACY_PAGE = "flex w-full min-w-0 max-w-[832px] flex-col gap-[18px] px-4 pt-4 pb-7 lg:px-14 lg:pt-9 lg:pb-14";
+// G121 R47: the standard application title (PageHeading scale "app").
+const TITLE = "m-0 [overflow-wrap:anywhere]";
+const PAGE_NAME = "Business Profiles";
 const NOTE = "m-0 text-[0.8125rem] leading-normal text-muted-foreground";
 const LIST = "m-0 flex list-none flex-col divide-y divide-border/70 overflow-hidden rounded-[14px] border border-border p-0";
 const ROW = "flex min-h-11 min-w-0 items-start justify-between gap-4 px-[18px] py-3.5";
@@ -50,12 +59,15 @@ export default async function BusinessProfiles({ searchParams }: { searchParams:
   const { profiles, next } = page.value;
   const first = !isId(after);
 
+  const workspace = r.mode === "workspace";
+  const pageHead: WorkspacePageHead = { title: PAGE_NAME, titleText: PAGE_NAME, level: "root" };
+  const headerClass = "flex min-w-0 flex-col gap-1.5";
   return r.frame(
-    <section id="business-profiles" aria-labelledby="business-profiles-title" className={PAGE}>
-      <header className="flex min-w-0 flex-col gap-1.5">
-        <h1 id="business-profiles-title" className={TITLE}>
-          Business Profiles
-        </h1>
+    <section id="business-profiles" aria-labelledby="business-profiles-title" className={workspace ? PAGE : LEGACY_PAGE}>
+      <header className={workspace ? `${headerClass} ${TITLE_BLOCK_END}` : headerClass}>
+        <PageHeading level={1} scale="app" id="business-profiles-title" className={TITLE}>
+          {PAGE_NAME}
+        </PageHeading>
         <p className={NOTE}>
           Business Profiles you can read in this Organization. A profile is shared: every Workspace that uses it shows the
           same details. Those marked read-only you can view but not change.
@@ -106,5 +118,9 @@ export default async function BusinessProfiles({ searchParams }: { searchParams:
         </div>
       )}
     </section>,
+    undefined,
+    undefined,
+    undefined,
+    pageHead,
   );
 }
