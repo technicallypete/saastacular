@@ -20,7 +20,7 @@ import { contextAppearanceState } from "./support/appearance-seed";
 // so every Group a test creates carries a per-run suffix. Pages that answer an error status are reached only through
 // same-origin fetches from extra pages, so the default page's S-ERRORS check covers every page the user sees. Every
 // member tenant page drawn in the Workspace shell carries the Workspace areas navigation (OS005: a selected Workspace's
-// one Home destination; /account keeps the plain frame without it); the landmark and navigation checks below include
+// one Home destination; a member's /account is a Settings page in that frame, without in-page Primary links); the landmark and navigation checks below include
 // it. G060 (r1 C6, correction02 C02-4) adds E-ONB-8: carol (Organization A's owner) and frank read an
 // incomplete Group of alice's without onboarding it unless carol turns the Group-administration override on; the test
 // always ends with the override off. OS005 L5d adds E-ONB-9: a completed Workspace's manager replaces its Business
@@ -170,7 +170,7 @@ async function startGroup(page: Page, name: string, origin = ORIGIN_A): Promise<
   await page.goto(`${origin}/groups`);
   await page.getByRole("link", { name: "New Workspace", exact: true }).click();
   await page.waitForURL((u) => u.pathname === "/groups/new");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Name your Group");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Create Workspace");
   await nameField(page).fill(name);
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose its address");
@@ -183,7 +183,7 @@ async function startGroup(page: Page, name: string, origin = ORIGIN_A): Promise<
 // Submits step 2 (optionally with an edited address) and returns the new Group's id from its onboarding page.
 async function createGroup(page: Page, slug?: string): Promise<string> {
   if (slug !== undefined) await slugField(page).fill(slug);
-  await page.getByRole("button", { name: "Create Group" }).click();
+  await page.getByRole("button", { name: "Create Workspace" }).click();
   await page.waitForURL((u) => /^\/groups\/[0-9a-f-]{36}\/onboarding$/.test(u.pathname));
   const id = new URL(page.url()).pathname.split("/")[2];
   expect(id).toMatch(UUID);
@@ -192,20 +192,62 @@ async function createGroup(page: Page, slug?: string): Promise<string> {
 }
 
 const newProfileForm = (page: Page) => page.getByTestId("profile-new-form");
+// OS005 polish (Beginify G115 E-Onboard parity): the first use's segmented choice shows one panel at a time (CSS :target,
+// no script); "Create new" opens the create panel, which is hidden by default whenever core offers a selectable profile.
+// Following the anchor is harmless when the create panel is already the default.
+async function showCreateNew(page: Page) {
+  await page.getByRole("navigation", { name: "Business Profile choice" }).getByRole("link", { name: "Create new" }).click();
+  await expect(page).toHaveURL(/#new-profile$/);
+  await expect(newProfileForm(page)).toBeVisible();
+}
 
 // The completion notice on the Workspace Home (app/groups/[id]/page.tsx STATUS.completed).
 const COMPLETED = "Onboarding is complete: the Business Profile is attached to this Workspace.";
 
-// A complete Workspace's Home: the Business Profile card names DISPLAY_NAME, and the Home draws no onboarding state badge
-// and no Resume onboarding (both appear only while the Workspace is incomplete).
-async function homeShowsComplete(page: Page, displayName: string, label = displayName) {
-  await expect(page.getByTestId("group-profile").getByRole("heading", { level: 2 }), label).toHaveText(displayName);
-  await expect(page.getByTestId("group-state"), label).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Resume onboarding" }), label).toHaveCount(0);
+// OS005 polish (Beginify G115 parity): a complete Workspace's Home draws no Workspace details (no onboarding state badge,
+// slug or Business Profile card) and no Resume onboarding (both appear only while the Workspace is incomplete); its
+// Business Profile is reached from the Workspace's picker (Settings › Workspace › Business Profiles).
+async function expectCompletedHome(who: Page, label: string) {
+  await expect(who.getByTestId("home-view"), label).toBeVisible();
+  await expect(who.getByTestId("group-state"), label).toHaveCount(0);
+  await expect(who.getByTestId("group-profile"), label).toHaveCount(0);
+  await expect(who.getByRole("link", { name: "Resume onboarding" }), label).toHaveCount(0);
+  await expect(who.getByRole("link", { name: /^(Edit|View) Business Profile$/ }), label).toHaveCount(0);
 }
 
-// The create-new branch on the onboarding page; ends on the Workspace Home with the completed status.
+// A completed Workspace's picker (/groups/{id}/onboarding) row of core's attached profile, the one marked Current (the
+// manager's replace rows and a non-manager's read row alike).
+const currentRow = (who: Page) =>
+  who.getByTestId("profile-read-list").getByTestId("profile-rows").locator(":scope > *").filter({ has: who.getByTestId("profile-row-current") });
+
+// Core's attached profile as the Workspace's picker draws it: one Current row whose Open link names DISPLAY_NAME; returns
+// that profile's id (the Open link's path, whatever picker carrier its query holds).
+async function attachedProfile(who: Page, groupId: string, displayName: string, label = displayName): Promise<string> {
+  await who.goto(`/groups/${groupId}/onboarding`);
+  const row = currentRow(who);
+  await expect(row, label).toHaveCount(1);
+  const open = row.getByRole("link", { name: `Open ${displayName}`, exact: true });
+  await expect(open, label).toHaveCount(1);
+  const path = new URL((await open.getAttribute("href")) ?? "", ORIGIN_A).pathname;
+  expect(path, label).toMatch(/^\/business-profiles\/[0-9a-f-]{36}$/);
+  const pid = path.split("/")[2];
+  expect(pid, label).toMatch(UUID);
+  return pid;
+}
+
+// A complete Workspace (the current page is its Home): the completed Home, then its picker's Current row naming
+// DISPLAY_NAME; ends back on the Workspace Home and returns the attached profile's id.
+async function homeShowsComplete(page: Page, groupId: string, displayName: string, label = displayName): Promise<string> {
+  await expectCompletedHome(page, label);
+  const pid = await attachedProfile(page, groupId, displayName, label);
+  await page.goto(`/groups/${groupId}`);
+  await expectCompletedHome(page, label);
+  return pid;
+}
+
+// The create-new branch on the onboarding page; ends on the Workspace Home (the completed status confirmed first).
 async function completeWithNewProfile(page: Page, groupId: string, displayName: string) {
+  await showCreateNew(page);
   const form = newProfileForm(page);
   await form.getByRole("textbox", { name: "Display name" }).fill(displayName);
   await form.getByRole("textbox", { name: "Industry" }).fill("Manufacturing");
@@ -213,7 +255,7 @@ async function completeWithNewProfile(page: Page, groupId: string, displayName: 
   await form.getByRole("button", { name: "Create and attach" }).click();
   await page.waitForURL((u) => u.pathname === `/groups/${groupId}` && u.searchParams.get("status") === "completed");
   await expect(page.getByText(COMPLETED)).toBeVisible();
-  await homeShowsComplete(page, displayName);
+  await homeShowsComplete(page, groupId, displayName);
 }
 
 // The Workspaces list row whose name (data-testid="group-name") is exactly NAME.
@@ -294,13 +336,14 @@ test("[E-ONB-1] an admin creates a Group with an edited suggested address and on
   await blurSlug(page, "research");
   await expect(advisory(page)).toHaveText(IN_USE);
   await expect(slugField(page)).not.toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByRole("button", { name: "Create Group" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Create Workspace" })).toBeEnabled();
   // Editing clears the hint at once.
   await slugField(page).press("End");
   await page.keyboard.type("x");
   await expect(advisory(page)).toHaveText("");
   const id = await createGroup(page, slug);
   // A refused field is associated with its input (no submitted value echoed); nothing is attached.
+  await showCreateNew(page);
   const form = newProfileForm(page);
   await form.getByRole("textbox", { name: "Display name" }).fill(`Launch Co ${sfx}`);
   // A URL the browser accepts but core refuses (only https:// and http:// web addresses are valid).
@@ -319,7 +362,10 @@ test("[E-ONB-1] an admin creates a Group with an edited suggested address and on
   // by the eyebrow (components/home/home-view.tsx).
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Start with a Challenge");
   await expect(page.getByTestId("home-first-use")).toContainText(`New Workspace · Launch ${sfx}`);
-  await expect(page.getByRole("link", { name: "Edit Business Profile" })).toBeVisible();
+  // OS005 polish: the Home has no Business Profile entry (completeWithNewProfile checked it); the creator may edit the
+  // attached profile, so the Workspace's picker offers its Current row's Edit (core's can_update).
+  await page.goto(`/groups/${id}/onboarding`);
+  await expect(currentRow(page).getByRole("link", { name: `Edit Launch Co ${sfx}`, exact: true })).toBeVisible();
   // A complete Workspace's Home draws no slug; its list row carries the edited address.
   await listShowsComplete(page, id, `Launch ${sfx}`);
   await expect(groupRow(page, `Launch ${sfx}`).getByText(slug, { exact: true })).toBeVisible();
@@ -354,11 +400,21 @@ test("[E-ONB-2] a Group owner resumes an incomplete Group and selects an existin
   // OS005 (Plan r4 §4.5): first use names its two choices and keeps the selectable rows inside the existing form.
   await expect(page.getByTestId("onboarding-choice").getByRole("link", { name: "Choose existing" })).toHaveAttribute("href", "#existing-profile");
   await expect(page.getByTestId("onboarding-choice").getByRole("link", { name: "Create new" })).toHaveAttribute("href", "#new-profile");
+  // OS005 polish (Duo): the shown panel's segment names its state to assistive technology; the other does not.
+  await expect(page.getByTestId("onboarding-choice").getByRole("link", { name: "Choose existing" })).toHaveAccessibleName("Choose existing (selected)");
+  await expect(page.getByTestId("onboarding-choice").getByRole("link", { name: "Create new" })).toHaveAccessibleName("Create new");
   await expect(existing.getByTestId("profile-rows").getByRole("radio", { name: /Research Labs/ })).toHaveCount(1);
   await expect(page.getByTestId("onboarding-settings-back")).toHaveCount(0);
-  // Skip is a plain link to the Workspace page: following it attaches nothing and the Workspace stays incomplete.
-  await expect(page.getByTestId("onboarding-skip").getByRole("link", { name: "Skip" })).toHaveAttribute("href", `/groups/${id}`);
-  await page.getByTestId("onboarding-skip").getByRole("link", { name: "Skip" }).click();
+  // Skip is a plain link to the Workspace page, the outlined pill beside the shown panel's primary action (OS005 polish):
+  // following it attaches nothing and the Workspace stays incomplete.
+  const existingActions = existing.getByTestId("onboarding-actions");
+  await expect(existingActions.getByRole("button", { name: "Attach selected" })).toBeVisible();
+  await expect(existingActions.getByRole("link", { name: "Skip" })).toBeVisible();
+  const shownSkip = page.getByTestId("onboarding-skip").filter({ visible: true });
+  await expect(shownSkip).toHaveCount(1);
+  await expect(shownSkip).toHaveText("Skip");
+  await expect(shownSkip).toHaveAttribute("href", `/groups/${id}`);
+  await shownSkip.click();
   await page.waitForURL((u) => u.pathname === `/groups/${id}` && u.search === "");
   await expect(page.getByTestId("group-state")).toHaveText("Incomplete");
   // Opened with a Settings carrier for this Workspace, the confirmed first use shows the Settings Back and keeps the
@@ -373,8 +429,8 @@ test("[E-ONB-2] a Group owner resumes an incomplete Group and selects an existin
   await existing.getByRole("button", { name: "Attach selected" }).click();
   await page.waitForURL((u) => u.pathname === `/groups/${id}` && u.searchParams.get("status") === "completed");
   await expect(page.getByTestId("status-message")).toHaveText(COMPLETED);
-  await homeShowsComplete(page, "Research Labs");
-  await expect(page.getByRole("link", { name: "Edit Business Profile" })).toHaveAttribute("href", `/business-profiles/${RESEARCH_LABS}`);
+  // OS005 polish: the Home has no Business Profile entry; the Workspace's picker draws Research Labs as its Current row.
+  expect(await homeShowsComplete(page, id, "Research Labs")).toBe(RESEARCH_LABS);
   await listShowsComplete(page, id, `Resume ${sfx}`);
   // A completed Group's onboarding page shows its state and, for its manager (OS005 L5c), the replace picker: both forms
   // post to the replace route with core's attached profile checked and expected, Read-only rows draw no radio, Cancel
@@ -387,6 +443,8 @@ test("[E-ONB-2] a Group owner resumes an incomplete Group and selects an existin
   await expect(replace).toHaveAttribute("action", `/groups/${id}/onboarding/replace`);
   await expect(replace.getByRole("radio", { name: /Research Labs/ })).toBeChecked();
   await expect(replace.locator('input[name="expected_business_profile_id"]')).toHaveValue(RESEARCH_LABS);
+  // bob owns the Workspace that uses Research Labs, so its Current row offers Edit (the Home's former Edit entry).
+  await expect(currentRow(page).getByRole("link", { name: "Edit Research Labs", exact: true })).toHaveAttribute("href", new RegExp(`^/business-profiles/${RESEARCH_LABS}\\?.*#edit-profile$`));
   await expect(replace.getByTestId("profile-row-read-only").getByRole("radio")).toHaveCount(0);
   await expect(replace.getByTestId("profile-existing-actions").getByRole("button", { name: "Attach profile" })).toBeVisible();
   await expect(replace.getByTestId("profile-existing-actions").getByRole("link", { name: "Cancel" })).toHaveAttribute("href", `/groups/${id}`);
@@ -398,9 +456,12 @@ test("[E-ONB-2] a Group owner resumes an incomplete Group and selects an existin
 
 test("[E-ONB-3] both entry points reach the same shared Business Profile; a member sees it read-only", async ({ page, browser }, testInfo) => {
   await signIn(page, BOB);
-  // From the Group page.
+  // From the Workspace. OS005 polish: its Home draws no Business Profile entry, so the Workspace's picker is the entry:
+  // its Current row's Open (the Edit disclosure below then shows the form).
   await page.goto(`/groups/${RESEARCH}`);
-  await page.getByTestId("group-profile").getByRole("link", { name: "Edit Business Profile" }).click();
+  await expectCompletedHome(page, "bob on research");
+  await page.goto(`/groups/${RESEARCH}/onboarding`);
+  await currentRow(page).getByRole("link", { name: "Open Research Labs", exact: true }).click();
   await page.waitForURL((u) => u.pathname === `/business-profiles/${RESEARCH_LABS}`);
   // OS005 (Plan r4 §4.5): an editor opens on the read view; the mounted form is shown by the Edit disclosure (#edit-profile).
   const displayName = (p: Page) => p.locator('#edit-profile input[name="display_name"]');
@@ -528,13 +589,16 @@ test("[E-ONB-3] both entry points reach the same shared Business Profile; a memb
   await absent.close();
   await page.goto(profilePath);
 
-  // dave, a member of research: the Group page offers View, the profile page is read-only, and a forged update is
-  // refused with nothing changed. G060 (r1 C2, supersedes the G018 selectable-only list): his index lists the profile
-  // he may read, marked read-only.
+  // dave, a member of research: the Workspace's picker offers Open only (OS005 polish: the Home has no Business Profile
+  // entry), the profile page is read-only, and a forged update is refused with nothing changed. G060 (r1 C2, supersedes
+  // the G018 selectable-only list): his index lists the profile he may read, marked read-only.
   const member = await open(browser, testInfo);
   await signIn(member.page, DAVE);
   await member.page.goto(`/groups/${RESEARCH}`);
-  await member.page.getByTestId("group-profile").getByRole("link", { name: "View Business Profile" }).click();
+  await expectCompletedHome(member.page, "dave on research");
+  await member.page.goto(`/groups/${RESEARCH}/onboarding`);
+  await expect(currentRow(member.page).getByTestId("profile-row-edit")).toHaveCount(0);
+  await currentRow(member.page).getByRole("link", { name: "Open Research Labs", exact: true }).click();
   await member.page.waitForURL((u) => u.pathname === `/business-profiles/${RESEARCH_LABS}`);
   await expect(member.page.getByTestId("profile-view")).toContainText("Research Labs");
   await expect(member.page.getByTestId("profile-edit-form")).toHaveCount(0);
@@ -579,7 +643,7 @@ test("[E-ONB-4] a plain member creates and onboards its own Group and sees no ot
   // availability), and core's conflict on submit is the inline refusal with nothing created and no holder named.
   await blurSlug(page, "research");
   await expect(advisory(page)).toHaveText(NOT_SEEN);
-  await page.getByRole("button", { name: "Create Group" }).click();
+  await page.getByRole("button", { name: "Create Workspace" }).click();
   await page.waitForURL((u) => u.pathname === "/groups/new" && u.searchParams.get("error") === "slug_taken");
   await expect(slugField(page)).toHaveValue("research");
   await expect(slugField(page)).toHaveAttribute("aria-invalid", "true");
@@ -657,18 +721,30 @@ test("[E-ONB-5] keyboard-only Group creation and onboarding; axe at 1280 and 320
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose its address");
   await audit(page, "New Group step 2");
-  await tabTo(page, page.getByRole("button", { name: "Create Group" }), "Create Group");
+  await tabTo(page, page.getByRole("button", { name: "Create Workspace" }), "Create Workspace");
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => /^\/groups\/[0-9a-f-]{36}\/onboarding$/.test(u.pathname));
   const id = new URL(page.url()).pathname.split("/")[2];
   await audit(page, "onboarding");
+  // OS005 polish: one panel at a time; "Choose existing" opens first whenever frank has a selectable profile, so the
+  // keyboard opens "Create new" through the choice (harmless when it is already the default panel).
+  await tabTo(page, page.getByRole("navigation", { name: "Business Profile choice" }).getByRole("link", { name: "Create new" }), "Create new");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#new-profile$/);
+  await expect(newProfileForm(page)).toBeVisible();
   await tabTo(page, newProfileForm(page).getByRole("textbox", { name: "Display name" }), "Display name");
   await page.keyboard.type(`Keyboard Co ${sfx}`);
   await tabTo(page, newProfileForm(page).getByRole("button", { name: "Create and attach" }), "Create and attach");
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => u.pathname === `/groups/${id}` && u.searchParams.get("status") === "completed");
   await audit(page, "Group completed");
-  await tabTo(page, page.getByRole("link", { name: "Edit Business Profile" }), "Edit Business Profile");
+  // OS005 polish: the completed Home draws no Business Profile entry; the profile is reached from the Workspace's picker,
+  // whose Current row's Open the keyboard reaches (the profile's read view, as the Home's former Edit link opened it).
+  // OS005-P: the picker is opened by its address here (Settings › Workspace › Business Profiles is not scripted by
+  // keyboard in this case); the keyboard journey resumes on the picker.
+  await expectCompletedHome(page, "Group completed");
+  await page.goto(`/groups/${id}/onboarding`);
+  await tabTo(page, currentRow(page).getByRole("link", { name: `Open Keyboard Co ${sfx}`, exact: true }), "attached row Open");
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => u.pathname.startsWith("/business-profiles/"));
   await audit(page, "Business Profile");
@@ -690,6 +766,7 @@ test("[E-ONB-5] keyboard-only Group creation and onboarding; axe at 1280 and 320
   const second = await createGroup(page);
   // OS005: opened from Settings, the recoverable field error returns to the picker with the confirmed carrier kept.
   await page.goto(`/groups/${second}/onboarding?workspace=${second}`);
+  await showCreateNew(page);
   await newProfileForm(page).getByRole("textbox", { name: "Display name" }).fill(`Keyboard Two ${sfx}`);
   await newProfileForm(page).getByRole("textbox", { name: "Website" }).fill("ftp://example.com");
   await newProfileForm(page).getByRole("button", { name: "Create and attach" }).click();
@@ -698,14 +775,39 @@ test("[E-ONB-5] keyboard-only Group creation and onboarding; axe at 1280 and 320
   );
   await expect(page.getByTestId("onboarding-settings-back").getByRole("link", { name: "Back to Settings" })).toHaveAttribute("href", `/settings?workspace=${second}&section=workspace`);
   await audit(page, "onboarding field error");
-  // OS005 (Plan r4 §4.5): the first use's two choices are native links, each reaching its native form's section by keyboard.
+  // OS005 (Plan r4 §4.5; OS005 polish): the first use's two choices are native links, each showing its native form's
+  // panel by keyboard, one panel at a time. With the create refusal shown, Create new is the default panel. In DOM order
+  // the choice comes first, then the existing panel, then the create panel; each panel's action row ends with its own
+  // Skip beside the primary action, and a hidden panel (its Skip included) takes no focus.
+  // frank has a selectable profile here (Keyboard Co, attached above), so the existing panel holds its form.
   const choice = page.getByTestId("onboarding-choice");
+  const existingForm = page.getByTestId("profile-existing-form");
+  const skip = page.getByTestId("onboarding-skip").filter({ visible: true });
+  await expect(existingForm).toHaveCount(1);
+  await expect(newProfileForm(page)).toBeVisible();
+  await expect(existingForm).toBeHidden();
+  // The default (Create new, with the refusal shown) names its state; following the other segment moves it.
+  await expect(choice.getByRole("link", { name: "Create new" })).toHaveAccessibleName("Create new (selected)");
+  await expect(choice.getByRole("link", { name: "Choose existing" })).toHaveAccessibleName("Choose existing");
   await tabTo(page, choice.getByRole("link", { name: "Choose existing" }), "Choose existing");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#existing-profile$/);
+  await expect(choice.getByRole("link", { name: "Choose existing" })).toHaveAccessibleName("Choose existing (selected)");
+  await expect(choice.getByRole("link", { name: "Create new" })).toHaveAccessibleName("Create new");
+  await expect(existingForm).toBeVisible();
+  await expect(newProfileForm(page)).toBeHidden();
+  await tabTo(page, existingForm.getByRole("button", { name: "Attach selected" }), "Attach selected");
+  await tabTo(page, skip, "Skip beside Attach selected");
   await tabTo(page, choice.getByRole("link", { name: "Create new" }), "Create new");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#new-profile$/);
+  await expect(choice.getByRole("link", { name: "Create new" })).toHaveAccessibleName("Create new (selected)");
+  await expect(choice.getByRole("link", { name: "Choose existing" })).toHaveAccessibleName("Choose existing");
+  await expect(newProfileForm(page)).toBeVisible();
+  await expect(existingForm).toBeHidden();
+  await tabTo(page, newProfileForm(page).getByRole("textbox", { name: "Display name" }), "Display name");
+  await tabTo(page, newProfileForm(page).getByRole("button", { name: "Create and attach" }), "Create and attach");
+  await tabTo(page, skip, "Skip beside Create and attach");
 });
 
 test("[E-ONB-6] a double submit creates one Group; the second answer is the inline authorized conflict", async ({ page, context, browser }, testInfo) => {
@@ -727,7 +829,7 @@ test("[E-ONB-6] a double submit creates one Group; the second answer is the inli
   await second.goto(page.url());
   await expect(slugField(second)).toHaveValue(slug);
   const id = await createGroup(page);
-  await second.getByRole("button", { name: "Create Group" }).click();
+  await second.getByRole("button", { name: "Create Workspace" }).click();
   // G018 M1 (D3): back on step 2 with the closed field error, "Nothing was created by this request" and, from the fresh
   // authorized read, the readable holder with its Open link.
   await second.waitForURL((u) => u.pathname === "/groups/new" && u.searchParams.get("error") === "slug_taken");
@@ -765,8 +867,12 @@ test("[E-ONB-7] onboarding navigation leaves the member's MCP connections unchan
   // dave holds a Workspace role in research: the first-use Home, its fixed title and the Workspace named by the eyebrow.
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Start with a Challenge");
   await expect(page.getByTestId("home-first-use")).toContainText("New Workspace · Research");
-  await page.getByTestId("group-profile").getByRole("link", { name: "View Business Profile" }).click();
-  await page.waitForURL((u) => u.pathname === `/business-profiles/${RESEARCH_LABS}`);
+  // OS005 polish: the Home has no Business Profile entry; research's picker draws the attached profile's Current row,
+  // whose Open path is the profile page (opened at that plain path so its own All Business Profiles link is drawn).
+  await expectCompletedHome(page, "dave on research");
+  const researchProfile = await attachedProfile(page, RESEARCH, "Research Labs");
+  expect(researchProfile).toBe(RESEARCH_LABS);
+  await page.goto(`/business-profiles/${researchProfile}`);
   // The Business Profile's own All Business Profiles link (the rail has no Business Profiles destination).
   await page.getByTestId("business-profiles-back-link").click();
   await page.waitForURL((u) => u.pathname === "/business-profiles");
@@ -808,7 +914,10 @@ async function primaryNavReaches(who: Page, expected: readonly (readonly [string
     await links.nth(i).focus();
     await who.keyboard.press("Enter");
     await expect(who, `${label} ${href}`).toHaveURL(new RegExp(`${href}$`));
-    await expect(who.locator(`${href} h1, ${href} h2`).first(), `${label} ${href}`).toBeInViewport();
+    // OS005 polish: the first-use panels' h2s are visually hidden (the segmented choice names them), so the reached
+    // section itself is what must be in view; it still carries its named heading.
+    await expect(who.locator(`${href} h1, ${href} h2`), `${label} ${href}`).not.toHaveCount(0);
+    await expect(who.locator(href), `${label} ${href}`).toBeInViewport();
   }
 }
 
@@ -819,7 +928,13 @@ async function readOnlyIncomplete(who: Page, groupId: string, name: string, labe
   await expect(who.getByTestId("group-state"), label).toHaveText("Incomplete");
   await expect(who.getByTestId("onboarding-not-administered"), label).toHaveText(NOT_ADMINISTERED);
   await expect(who.getByRole("link", { name: "Resume onboarding" }), label).toHaveCount(0);
-  await expect(who.getByRole("main").getByRole("link", { name: "Members", exact: true }), label).toHaveCount(0);
+  // OS005 polish: Members is a Settings destination (the Home draws no shortcut). Settings offers it only for a Workspace
+  // role or a manager, so this viewer is offered no link to the Workspace's Members page on the Home or in Settings.
+  const membersLink = who.locator(`a[href="/groups/${groupId}/members"]`);
+  await expect(membersLink, label).toHaveCount(0);
+  await who.goto(`/settings?workspace=${groupId}`);
+  await expect(who.getByTestId("settings-nav"), label).toHaveCount(1);
+  await expect(membersLink, `${label}: Settings`).toHaveCount(0);
   await who.goto(`/groups/${groupId}/onboarding`);
   await expect(who.getByTestId("onboarding-not-administered"), label).toHaveText(NOT_ADMINISTERED);
   await expect(who.getByTestId("profile-new-form"), label).toHaveCount(0);
@@ -842,7 +957,8 @@ test("[E-ONB-8] Organization staff read an incomplete Group's metadata without o
   await signIn(alice.page, ALICE);
   await startGroup(alice.page, name);
   const groupId = await createGroup(alice.page);
-  await expect(alice.page.getByTestId("profile-new-form")).toBeVisible();
+  // OS005 polish: one panel at a time (Create new may be hidden behind Choose existing), so the forms are counted.
+  await expect(alice.page.getByTestId("profile-new-form")).toHaveCount(1);
   const carol = await open(browser, testInfo);
   await signIn(carol.page, CAROL);
   await signIn(page, FRANK);
@@ -867,8 +983,13 @@ test("[E-ONB-8] Organization staff read an incomplete Group's metadata without o
       [carol.page, "carol"],
       [page, "frank"],
     ] as const) {
+      // OS005 polish: the Home has no Business Profile entry; design's picker draws Design Studio as its Current row,
+      // Read-only, with Open and no Edit.
       await who.goto(`/groups/${DESIGN}`);
-      await expect(who.getByTestId("group-profile").getByRole("link", { name: "View Business Profile" }), label).toHaveAttribute("href", `/business-profiles/${DESIGN_STUDIO}`);
+      await expectCompletedHome(who, label);
+      expect(await attachedProfile(who, DESIGN, "Design Studio", label), label).toBe(DESIGN_STUDIO);
+      await expect(currentRow(who).getByTestId("profile-read-only"), label).toHaveText("Read-only");
+      await expect(currentRow(who).getByTestId("profile-row-edit"), label).toHaveCount(0);
       await who.goto("/business-profiles");
       const row = who.getByTestId("profile-list").getByRole("listitem").filter({ hasText: "Design Studio" });
       await expect(row.getByTestId("profile-read-only"), label).toHaveText("Read-only");
@@ -886,7 +1007,8 @@ test("[E-ONB-8] Organization staff read an incomplete Group's metadata without o
     await expect(page.getByRole("link", { name: "Resume onboarding" })).toBeVisible();
     await expect(page.getByTestId("onboarding-not-administered")).toHaveCount(0);
     await page.goto(`/groups/${groupId}/onboarding`);
-    await expect(page.getByTestId("profile-new-form")).toBeVisible();
+    // OS005 polish: with selectable rows, Choose existing is the panel shown first; the create form is rendered behind it.
+    await expect(page.getByTestId("profile-new-form")).toHaveCount(1);
     const existing = page.getByTestId("profile-existing-form");
     await expect(existing.getByRole("radio", { name: /Design Studio/ })).toHaveCount(1);
     await expect(existing.getByRole("radio", { name: /Research Labs/ })).toHaveCount(1);
@@ -912,7 +1034,7 @@ test("[E-ONB-8] Organization staff read an incomplete Group's metadata without o
     await alice.page.goto(`/groups/${groupId}`);
     await expect(alice.page.getByRole("link", { name: "Resume onboarding" })).toBeVisible();
     await alice.page.goto(`/groups/${groupId}/onboarding`);
-    await expect(alice.page.getByTestId("profile-new-form")).toBeVisible();
+    await expect(alice.page.getByTestId("profile-new-form")).toHaveCount(1);
   } finally {
     await setGroupAuthority(carol.page, "off");
   }
@@ -931,15 +1053,11 @@ test("[E-ONB-9] a completed Workspace's manager replaces its Business Profile wi
   const p2Name = `Swap Two ${sfx}`;
   const p3Name = `Swap Three ${sfx}`;
   await signIn(page, BOB);
-  // The complete Workspace Home's attached profile: its name, and the id its Edit link names.
+  // The complete Workspace's attached profile: the completed Home, then its picker's Current row named NAME and the id
+  // its Open link's path names (OS005 polish: the Home draws no Business Profile card).
   const attachedId = async (groupId: string, name: string): Promise<string> => {
     await page.goto(`/groups/${groupId}`);
-    await homeShowsComplete(page, name);
-    const href = (await page.getByTestId("group-profile").getByRole("link", { name: "Edit Business Profile" }).getAttribute("href")) ?? "";
-    expect(href, name).toMatch(/^\/business-profiles\/[0-9a-f-]{36}$/);
-    const pid = href.split("/")[2];
-    expect(pid, name).toMatch(UUID);
-    return pid;
+    return homeShowsComplete(page, groupId, name);
   };
   await startGroup(page, `Swap ${sfx}`);
   const w = await createGroup(page);
@@ -973,12 +1091,13 @@ test("[E-ONB-9] a completed Workspace's manager replaces its Business Profile wi
     await expect(replaceForm(p).locator('input[name="expected_business_profile_id"]'), label).toHaveValue(pid);
     await expect(newProfileForm(p).locator('input[name="expected_business_profile_id"]'), label).toHaveValue(pid);
   };
-  // A fresh re-read of W's association: its picker and its Group page.
+  // A fresh re-read of W's association: its picker's checked radio and expected id, then its Group page (OS005 polish: the
+  // completed Home draws no profile card, so the picker's Current row, read afresh from the Home, names it).
   const associationIs = async (pid: string, name: string, label: string) => {
     await page.goto(picker);
     await showsAttached(page, pid, name, label);
     await page.goto(`/groups/${w}`);
-    await expect(page.getByTestId("group-profile").getByRole("heading", { level: 2 }), label).toHaveText(name);
+    expect(await homeShowsComplete(page, w, name, label), label).toBe(pid);
   };
   const landed = (p: Page, key: "status" | "error", value: string) => p.waitForURL((u) => u.pathname === picker && u.searchParams.get(key) === value);
   const REPLACED = "The Business Profile was saved for this Workspace.";
@@ -1087,26 +1206,27 @@ test("[E-ONB-9] a completed Workspace's manager replaces its Business Profile wi
 
 // --- member-page landmarks and navigation (S-LANDMARKS and S-NAV of the Workspace shell's rail) -----------------------
 // OS005: the Workspace shell's rail is the Workspace areas navigation. A selected Workspace has exactly one destination,
-// Home (/groups/{id}), current only on the Group page itself; a page without a selected Workspace has none. /account is
-// the legacy frame, which draws no areas navigation (components/layout/app-shell.tsx).
+// Home (/groups/{id}), current only on the Group page itself; a page without a selected Workspace has none. OS005 polish:
+// a member's /account is a Settings page in the Workspace-shell frame (the rail, Back to Settings), which draws no
+// in-page Primary navigation (its sections stay reachable by their ids).
 
-const MEMBER_PAGES: readonly { path: string; rail: boolean; home: boolean }[] = [
-  { path: "/groups", rail: true, home: false },
-  { path: "/groups/new", rail: true, home: false },
-  { path: `/groups/${RESEARCH}`, rail: true, home: true },
-  { path: "/business-profiles", rail: true, home: false },
-  { path: `/business-profiles/${RESEARCH_LABS}`, rail: true, home: false },
-  { path: "/account", rail: false, home: false },
+const MEMBER_PAGES: readonly { path: string; rail: boolean; home: boolean; primary: boolean }[] = [
+  { path: "/groups", rail: true, home: false, primary: true },
+  { path: "/groups/new", rail: true, home: false, primary: true },
+  { path: `/groups/${RESEARCH}`, rail: true, home: true, primary: true },
+  { path: "/business-profiles", rail: true, home: false, primary: true },
+  { path: `/business-profiles/${RESEARCH_LABS}`, rail: true, home: false, primary: true },
+  { path: "/account", rail: true, home: false, primary: false },
 ];
 
 test("[S-LANDMARKS] member tenant pages: one banner, Primary and Workspace areas navigation, main and contentinfo; heading order", async ({ page }) => {
   await page.goto("/groups");
   await expect(page.getByRole("navigation", { name: "Workspace areas" })).toHaveCount(0);
   await signIn(page, BOB);
-  for (const { path, rail, home } of MEMBER_PAGES) {
+  for (const { path, rail, home, primary } of MEMBER_PAGES) {
     await page.goto(path);
     await expect(page.getByRole("banner"), path).toHaveCount(1);
-    await expect(page.getByRole("navigation", { name: "Primary" }), path).toHaveCount(1);
+    await expect(page.getByRole("navigation", { name: "Primary" }), path).toHaveCount(primary ? 1 : 0);
     await expect(page.getByRole("navigation", { name: "Workspace areas" }), path).toHaveCount(rail ? 1 : 0);
     await expect(page.getByRole("main"), path).toHaveCount(1);
     await expect(page.getByRole("contentinfo"), path).toHaveCount(1);
@@ -1135,7 +1255,7 @@ test("[S-LANDMARKS] member tenant pages: one banner, Primary and Workspace areas
 
 test("[S-NAV] member tenant pages: Primary links reach their sections and Workspace areas links their pages, by keyboard", async ({ page }) => {
   await signIn(page, BOB);
-  for (const { path } of MEMBER_PAGES.filter((p) => p.rail)) {
+  for (const { path } of MEMBER_PAGES.filter((p) => p.rail && p.primary)) {
     await page.goto(path);
     const links = page.getByRole("navigation", { name: "Primary" }).getByRole("link");
     const count = await links.count();
@@ -1159,11 +1279,12 @@ test("[S-NAV] member tenant pages: Primary links reach their sections and Worksp
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => u.pathname === `/groups/${RESEARCH}`);
   await expect(home()).toHaveAttribute("aria-current", "page");
-  // The Workspaces and Business Profiles lists by keyboard through the pages' own links: the Group page's All Workspaces,
-  // the Business Profile's All Business Profiles (the rail has no list destinations).
-  await page.getByRole("main").getByRole("link", { name: "All Workspaces", exact: true }).focus();
-  await page.keyboard.press("Enter");
-  await page.waitForURL((u) => u.pathname === "/groups");
+  // OS005-P: the Group page has no All Workspaces shortcut (a picker destination), so its absence is asserted and the
+  // Workspaces list opens by its address; the Business Profile's All Business Profiles stays a keyboard link (the rail
+  // has no list destinations).
+  await expect(page.getByRole("main").getByRole("link", { name: "All Workspaces", exact: true })).toHaveCount(0);
+  await page.goto("/groups");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.goto(`/business-profiles/${RESEARCH_LABS}`);
   await page.getByTestId("business-profiles-back-link").focus();
   await page.keyboard.press("Enter");

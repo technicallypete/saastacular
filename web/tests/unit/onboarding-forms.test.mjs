@@ -912,7 +912,8 @@ describe("completed picker form wiring", () => {
     assert.match(complete, /const usable = \(p: Row\) => p\.current \|\| selectable\.has\(p\.id\);/);
   });
   it("offers Cancel and the closed replace notices, keeping the existing test IDs", () => {
-    assert.match(complete, />Cancel<\/TextLink>/);
+    // OS005 polish: Cancel is the outlined pill (Beginify E-Onboard parity), still a plain link that writes nothing.
+    assert.match(complete, /variant="outline" className=\{PILL\}>\s*Cancel\s*<\/ButtonLink>/);
     assert.match(complete, /settingsBack\(fromSettings\)/);
     for (const id of [
       "onboarding-replace-status",

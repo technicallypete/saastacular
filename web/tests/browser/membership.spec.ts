@@ -156,7 +156,7 @@ async function createOwnGroup(page: Page, name: string): Promise<string> {
   await page.getByRole("textbox", { name: "Group name" }).fill(name);
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose its address");
-  await page.getByRole("button", { name: "Create Group" }).click();
+  await page.getByRole("button", { name: "Create Workspace" }).click();
   await page.waitForURL((u) => /^\/groups\/[0-9a-f-]{36}\/onboarding$/.test(u.pathname));
   const id = new URL(page.url()).pathname.split("/")[2];
   expect(id).toMatch(UUID);
@@ -652,8 +652,9 @@ test("[E-MEM-7] membership navigation leaves the member's MCP connections unchan
   await page.waitForURL((u) => u.pathname === "/organization/members");
   await expect(page.getByTestId("self-card")).toBeVisible();
   await page.goto("/invitations");
+  // OS005 polish: Workspace Home has no Members shortcut (Settings › Workspace › Members links the page).
   await page.goto(`/groups/${RESEARCH}`);
-  await page.getByRole("main").getByRole("link", { name: "Members", exact: true }).click();
+  await page.goto(membersOf(RESEARCH));
   await page.waitForURL((u) => u.pathname === membersOf(RESEARCH));
   expect(await connections()).toEqual(before);
 });
@@ -895,17 +896,22 @@ test("[E-MEM-9] with the override on an Organization admin administers a Group w
   await signIn(carol.page, CAROL);
   await signIn(page, FRANK);
   try {
-    // Off (the default): metadata only.
+    // Off (the default): metadata only. OS005 polish: Home offers no Members shortcut to anyone; Settings lists
+    // Workspace › Members only for a Group role or core's can_manage (lib/settings-model.ts), so with the override off
+    // that entry is absent for frank and the members route itself refuses him.
     await page.goto(`/groups/${groupId}`);
-    await expect(page.getByRole("main").getByRole("link", { name: "Members", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("main").locator(`a[href^="${membersOf(groupId)}"]`)).toHaveCount(0);
+    await page.goto(`/settings?workspace=${groupId}&section=workspace-members`);
+    await expect(page.locator('[data-section="workspace-members"]')).toHaveCount(0);
     await page.goto(membersOf(groupId));
     await expect(page.getByTestId("members-not-administered")).toBeVisible();
 
     await setOverride(carol.page, "on");
     // On: frank administers the Group's members through the setting; he is told he is not a member and gets no self
-    // card, no Leave and no ownership control.
-    await page.goto(`/groups/${groupId}`);
-    await page.getByRole("main").getByRole("link", { name: "Members", exact: true }).click();
+    // card, no Leave and no ownership control. OS005 polish: he reaches the page by its Settings › Workspace › Members
+    // entry, listed now that core reports can_manage.
+    await page.goto(`/settings?workspace=${groupId}&section=workspace-members`);
+    await page.locator('[data-testid="settings-pane"][data-section="workspace-members"] li[data-entry="members"] a').click();
     await page.waitForURL((u) => u.pathname === membersOf(groupId));
     await expect(page.getByTestId("override-admin-notice")).toHaveText(
       "You administer this Group's members through the Organization setting Group administration by Organization staff. You are not a member of this Group.",
@@ -1331,7 +1337,8 @@ test("[S-NAV] membership pages: Primary links reach their sections and the Membe
     }
   }
   // OS005: Members is not a rail destination. The rail's one destination, Home, by keyboard from the Group's Members page
-  // becomes current on the Group page; the Group page's own Members link reaches the Members page by keyboard.
+  // becomes current on the Group page. OS005 polish: Home has no Members link; the Settings › Workspace › Members entry
+  // reaches the Members page by keyboard.
   await page.goto(membersOf(RESEARCH));
   const home = () => page.getByRole("navigation", { name: "Workspace areas" }).locator('a[data-destination="home"]');
   await expect(home()).not.toHaveAttribute("aria-current", "page");
@@ -1339,7 +1346,10 @@ test("[S-NAV] membership pages: Primary links reach their sections and the Membe
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => u.pathname === `/groups/${RESEARCH}`);
   await expect(home()).toHaveAttribute("aria-current", "page");
-  const members = page.getByRole("main").getByRole("link", { name: "Members", exact: true });
+  await expect(page.getByRole("main").locator(`a[href^="${membersOf(RESEARCH)}"]`), "Home draws no Members link").toHaveCount(0);
+  await page.goto(`/settings?workspace=${RESEARCH}&section=workspace-members`);
+  const members = page.locator('[data-testid="settings-pane"][data-section="workspace-members"] li[data-entry="members"] a');
+  await expect(members).toHaveAttribute("href", membersOf(RESEARCH));
   await members.focus();
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => u.pathname === membersOf(RESEARCH));

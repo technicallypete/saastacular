@@ -5,6 +5,7 @@ import { AccountSections } from "@/components/account/account-sections";
 import { StatusMessage } from "@/components/account/status-message";
 import { shellBrand, tenantRequest } from "@/components/branding/tenant-frame";
 import { AppShell, type ShellNavItem } from "@/components/layout/app-shell";
+import { sessionFrame } from "@/components/onboarding/onboarding-frame";
 import { Section } from "@/components/vestive/layout";
 import { Heading, Kicker } from "@/components/vestive/typography";
 import { getBranding } from "@/lib/branding";
@@ -15,6 +16,7 @@ import { session } from "@/lib/identity-client";
 import { retirementEligibility } from "@/lib/membership-client";
 import { getOwnProfile } from "@/lib/profile-client";
 import { deriveContext } from "@/lib/request-context";
+import { readNav, settingsBack, type Nav } from "@/lib/settings-model";
 import { cookieProfile, ownOrigin, readCookie } from "@/lib/session";
 
 // The signed-in user's account (Plan r5 §5, §7.1): display name, multi-factor status, session expiry and the
@@ -83,22 +85,44 @@ export default async function Account({ searchParams }: { searchParams: SearchPa
   const params = await searchParams;
   const status = params.status;
   const notice = typeof status === "string" && Object.hasOwn(STATUS, status) ? STATUS[status] : undefined;
+  const sections = (nav?: Nav, phoneBar = false) =>
+    result.ok ? (
+      // G063 (Plan r1 §5.2): the signed-in body, shared with the rendered fixture; the connection manager's one list
+      // call uses a lookup request ID, as this page's own core call is the session read.
+      <AccountSections
+        value={result.value}
+        notice={notice}
+        noticeTone={status === "identity_conflict" ? "bad" : undefined}
+        soleOwned={soleOwned}
+        manages={manages}
+        mcp={{ ctx: lookupContext(req.ctx), credential, origin, cursor: params.mcp_cursor, status: params.mcp_status }}
+        profile={{ result: ownProfile ?? { ok: false, error: "unavailable" }, status: params.profile_status }}
+        workspaceAddress={address}
+        nav={nav}
+        phoneBar={phoneBar}
+      />
+    ) : null;
+
+  // OS005 polish (Beginify G115 AC5 / G121 W3 parity): for a proven member on a tenant host with an available brand, the
+  // Profile is a Settings page in the Workspace-shell frame: the rail, the Settings Back link (the shell's page bar below
+  // lg) and the page's own cards, with no in-page header navigation, Keyboard help or Appearance. sessionFrame reuses this
+  // page's own request and session answer (no second session read). Every other render keeps the legacy AppShell below.
+  const frame = await sessionFrame({ config: { productName, platformBaseDomain }, area: "members", nav: [] }, { req, viewer: result, credential, origin });
+  if (frame !== undefined) {
+    const nav = readNav(params, ["account"], "account");
+    return frame(
+      sections(nav, true),
+      nav.workspace === undefined ? undefined : { groupId: nav.workspace },
+      undefined,
+      undefined,
+      { title: "Profile", titleText: "Profile", back: { href: settingsBack(nav) as `/${string}`, label: "Back to Settings" }, level: "settings" },
+    );
+  }
 
   return (
     <AppShell productName={productName} platformBaseDomain={platformBaseDomain} nav={result.ok ? NAV : NAV.slice(0, 1)} brand={brand}>
       {result.ok ? (
-        // G063 (Plan r1 §5.2): the signed-in body, shared with the rendered fixture; the connection manager's one list
-        // call uses a lookup request ID, as this page's own core call is the session read.
-        <AccountSections
-          value={result.value}
-          notice={notice}
-          noticeTone={status === "identity_conflict" ? "bad" : undefined}
-          soleOwned={soleOwned}
-          manages={manages}
-          mcp={{ ctx: lookupContext(req.ctx), credential, origin, cursor: params.mcp_cursor, status: params.mcp_status }}
-          profile={{ result: ownProfile ?? { ok: false, error: "unavailable" }, status: params.profile_status }}
-          workspaceAddress={address}
-        />
+        sections()
       ) : (
         <Section id="session" aria-labelledby="account-title">
           <Kicker>Account</Kicker>

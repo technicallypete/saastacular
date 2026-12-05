@@ -279,7 +279,7 @@ async function createOwnGroup(page: Page, name: string): Promise<string> {
   await page.getByRole("textbox", { name: "Group name" }).fill(name);
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose its address");
-  await page.getByRole("button", { name: "Create Group" }).click();
+  await page.getByRole("button", { name: "Create Workspace" }).click();
   await page.waitForURL((u) => /^\/groups\/[0-9a-f-]{36}\/onboarding$/.test(u.pathname));
   const id = new URL(page.url()).pathname.split("/")[2];
   expect(id).toMatch(UUID);
@@ -702,7 +702,11 @@ test("[S-PROFILE-A11Y] the Profile section by keyboard; axe at 1280 and 320 on /
   await signIn(page, ALICE);
   try {
     await page.goto("/account");
-    await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Profile" })).toHaveAttribute("href", "#profile");
+    // OS005 polish: a member's /account is the Settings-page Profile in the Workspace-shell frame (Back to Settings, no
+    // in-page Primary navigation); the Profile section keeps its #profile anchor.
+    await expect(page.getByRole("navigation", { name: "Primary" })).toHaveCount(0);
+    await expect(page.getByTestId("account-page").getByTestId("settings-back-link")).toHaveAttribute("href", /^\/settings/);
+    await expect(page.locator("#profile")).toHaveCount(1);
     await audit(page, "account Profile section (seed state)");
     const name = page.getByRole("textbox", { name: "Name", exact: true });
     await tabTo(page, name, "Name");

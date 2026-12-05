@@ -235,7 +235,7 @@ async function createOwnGroup(page: Page, name: string): Promise<string> {
   await page.getByRole("textbox", { name: "Group name" }).fill(name);
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose its address");
-  await page.getByRole("button", { name: "Create Group" }).click();
+  await page.getByRole("button", { name: "Create Workspace" }).click();
   await page.waitForURL((u) => /^\/groups\/[0-9a-f-]{36}\/onboarding$/.test(u.pathname));
   const id = new URL(page.url()).pathname.split("/")[2];
   expect(id).toMatch(UUID);
@@ -380,8 +380,9 @@ test("[E-LAB-3] a Group owner manages the Group's own labels; a member sees only
   const carol = await open(browser, testInfo);
   await signIn(carol.page, CAROL);
   try {
-    await page.goto(groupPage(RESEARCH));
-    await page.getByTestId("group-labels-link").click();
+    // OS005 polish: Workspace Home has no Labels shortcut (Settings › Workspace › Labels links the page), so each viewer
+    // opens the Group labels path directly; the page asks core again for every viewer.
+    await page.goto(groupLabels(RESEARCH));
     await page.waitForURL((u) => u.pathname === groupLabels(RESEARCH));
     await expect(page.getByTestId("labels-no-targets")).toHaveText(NO_TARGETS);
     await createLabel(page, groupLabels(RESEARCH), shared, "Group members");
@@ -392,20 +393,21 @@ test("[E-LAB-3] a Group owner manages the Group's own labels; a member sees only
     // dave (member): the read-only list of the shared label only.
     const dave = await open(browser, testInfo);
     await signIn(dave.page, DAVE);
-    await dave.page.goto(groupPage(RESEARCH));
-    await dave.page.getByTestId("group-labels-link").click();
+    await dave.page.goto(groupLabels(RESEARCH));
     await dave.page.waitForURL((u) => u.pathname === groupLabels(RESEARCH));
     await expect(dave.page.getByTestId("labels-read-only").getByTestId("label-row")).toHaveText([shared]);
     await expect(dave.page.getByTestId("label-create-form")).toHaveCount(0);
     await expect(dave.page.getByTestId("labels-no-targets")).toHaveCount(0);
     expect(await dave.page.content()).not.toContain(admins);
 
-    // frank (Organization admin) with the override on: the notice, never the definitions; no link on the Group page.
+    // frank (Organization admin) with the override on: the notice, never the definitions; no link to the Group labels page
+    // on the Group page. OS005 polish: Home offers no Labels shortcut to anyone, and Settings lists Workspace › Labels for
+    // a proven Organization owner/admin (lib/settings-model.ts), so the refusal is asserted on the labels route itself.
     await setOverride(carol.page, "on");
     const frank = await open(browser, testInfo);
     await signIn(frank.page, FRANK);
     await frank.page.goto(groupPage(RESEARCH));
-    await expect(frank.page.getByTestId("group-labels-link")).toHaveCount(0);
+    await expect(frank.page.getByRole("main").locator(`a[href^="${groupLabels(RESEARCH)}"]`)).toHaveCount(0);
     await frank.page.goto(groupLabels(RESEARCH));
     await expect(frank.page.getByTestId("labels-not-administered")).toHaveText(NOT_ADMINISTERED);
     await expect(frank.page.getByTestId("label-list")).toHaveCount(0);
