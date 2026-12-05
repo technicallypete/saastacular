@@ -9,7 +9,8 @@ import { expectAxeClean } from "./support/contrast";
 import { expectFocusMotion } from "./support/form-controls";
 import { APPEARANCE_STORAGE_KEY } from "@/lib/appearance";
 import { contextAppearanceState } from "./support/appearance-seed";
-import { issueGroupAddressInvitation } from "./support/invitation-link";
+import { copiedAddressLink, issuedAddressLink } from "./support/invitation-link";
+import { chooseOption } from "./support/modes";
 import { expect, test } from "./support/page-errors";
 import { observe, sanitizeHtml, sanitizeUrl } from "./support/sanitize";
 
@@ -1505,7 +1506,9 @@ test("[E-DOM-10] Account shows the address to share: the friendly host while on,
 
 // OS009 (Plan r3 §4.2 M-11, §6.2): with C's friendly address on, an invitation link issued on the generated host stays
 // on the generated host (invitationLink takes the request's own origin), and the same path on the friendly host is the
-// fixed 404 with no Location and no cookie; the friendly root still answers 307.
+// fixed 404 with no Location and no cookie; the friendly root still answers 307. OS005 r5 (Plan §5.6 J1): the link the
+// Copy link button writes is that same one-time link, keeps its #fragment and is on the generated host, never the
+// friendly host (the exact copy success first, then the Show link path reads the same link, as membership.spec.ts does).
 test("[E-DOM-11] with the friendly address on, an address invitation link is on the generated host; its path on the friendly host is the fixed 404 with no cookie @domain-platform", async ({ page, context }) => {
   tracking.allowed.add(ORIGIN_C);
   await signIn(page, CAROL, ORIGIN_C);
@@ -1522,7 +1525,25 @@ test("[E-DOM-11] with the friendly address on, an address invitation link is on 
     const groupId = new URL(page.url()).pathname.split("/")[2];
     const address = `invitee-${randomBytes(6).toString("hex")}@identity.test`;
     observe(address);
-    const { id, link } = await issueGroupAddressInvitation(page, `${ORIGIN_C}/groups/${groupId}/members`, address, "Member");
+    // The Group's Invite page, reached from the members page's Invite entry (support/invitation-link.ts's issuance steps).
+    await page.goto(`${ORIGIN_C}/groups/${groupId}/members`);
+    await page.getByTestId("members-invite").click();
+    await page.waitForURL((u) => u.origin === ORIGIN_C && u.pathname === `/groups/${groupId}/members/invite`);
+    const form = page.getByTestId("invitation-address-form");
+    await form.getByLabel("Email address", { exact: true }).fill(address);
+    await chooseOption(form.getByLabel("Role"), "Member");
+    await form.getByRole("button", { name: "Create invitation" }).click();
+    await expect(page.getByRole("heading", { name: "Invitation created" })).toBeVisible();
+    // J1: the Copy link success writes the link into window.__copied (checked by pattern only; never echoed).
+    await copiedAddressLink(page);
+    const copied = await page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? "");
+    const { id, link, token } = await issuedAddressLink(page);
+    expect(copied === link, "the copied link is the issued one-time link").toBe(true);
+    const written = new URL(copied);
+    expect(written.hash === `#${token}`, "the copied link keeps its #fragment").toBe(true);
+    expect(written.origin === ORIGIN_C, "the copied link's origin is the generated host").toBe(true);
+    expect(written.host === FRIENDLY_C_HOST, "the copied link is not on the friendly host").toBe(false);
+    expect(written.origin === FRIENDLY_C, "the copied link's origin is not the friendly origin").toBe(false);
     const issued = new URL(link);
     expect(issued.origin === ORIGIN_C, "the link is on the generated host").toBe(true);
     expect(issued.host === FRIENDLY_C_HOST, "the link is not on the friendly host").toBe(false);
