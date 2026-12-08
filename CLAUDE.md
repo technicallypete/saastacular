@@ -1,5 +1,14 @@
 # Claude Code Repository Role
 
+## Standing merge authority for routine integration MRs · 2026-12-08
+
+Routine task, feature and epic integration MRs need no separate owner merge
+authorization. Once the required reviews and pre-merge checks pass on the
+reviewed source and the target is reconciled, the supervisor or designated
+coordinator proceeds under standing integration authority. Explicit owner
+holds, native permissions, branch protections, security escalations and
+release-promotion gates remain binding.
+
 ## Epic integration branches
 
 Unless the owner directs otherwise, create a dedicated branch from staging

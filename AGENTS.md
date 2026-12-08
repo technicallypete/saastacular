@@ -1,5 +1,14 @@
 # Repository Management Governance
 
+## Standing merge authority for routine integration MRs · 2026-12-08
+
+Routine task, feature and epic integration MRs need no separate owner merge
+authorization. Once the required reviews and pre-merge checks pass on the
+reviewed source and the target is reconciled, the supervisor or designated
+coordinator proceeds under standing integration authority. Explicit owner
+holds, native permissions, branch protections, security escalations and
+release-promotion gates remain binding.
+
 ## Epic integration branches
 
 Unless the owner directs otherwise, create a dedicated branch from staging
@@ -611,7 +620,7 @@ work without waiting for acknowledgment or polling the coordinator transcript;
 the watcher delivers responses asynchronously. A direct owner request permits one bounded
 status check. Receipt is not acknowledgment or execution. The owner can interrupt
 or redirect; routine review and relay do not require repeated approval.
-Existing architecture/security/scope stops and owner merge authority remain binding. This does not add background
+Existing architecture/security/scope stops and explicit owner holds remain binding. This does not add background
 polling, grant implementation authority before Plan approval or create sessions.
 
 ### Combining management and foundation skills
@@ -1356,7 +1365,7 @@ pipeline truthfully; canceled/unrun tests are never reported as passing.
 
 The 2026-10-22 affected-post-merge policy supersedes the blanket full-local-run
 default of 2026-10-19 and the 2026-10-09 temporary hosted-pipeline placement. Preserve scopes, budgets, distinct
-local/identity/operator evidence, security guarantees, owner merge authority and
+local/identity/operator evidence, security guarantees, explicit owner holds and
 G021. Protected identity qualification, explicit web/API runs and schedules
 remain separately governed.
 
