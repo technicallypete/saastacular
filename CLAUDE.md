@@ -36,6 +36,24 @@ are invalid. Keep one plain final marker and report
 pending reviews/questions with their corresponding class even during other work.
 This changes neither authority nor native/security/notification deduplication.
 
+## Designing new screens
+
+Keep the main task easy to find at phone and desktop widths. Use the shipped
+light and dark theme tokens, page shell and controls. Start with the closest
+working route and follow its components. [DESIGN.md](DESIGN.md) describes the
+shipped patterns and their exceptions.
+
+Use `web/app/settings/page.tsx` for grouped navigation,
+`web/app/organization/domains/page.tsx` for a saved setting,
+Workspace invitations (`web/app/groups/[id]/members/invite/page.tsx`) for member forms and feedback,
+and `web/app/join/page.tsx` for signed-out entry.
+
+In a visible feature's Work Spec, name the reference route and the behavior
+that differs. The implementer finds the reference in source and checks the
+first working screen at desktop and phone widths before repeating the pattern.
+Reuse the existing validation captures. When feedback recurs, fix the shared
+component if it owns the behavior, or document a scoped exception in DESIGN.md.
+
 ## Live review against design mocks
 
 For tasks spanning backend and frontend, keep the usual backend implementation,
