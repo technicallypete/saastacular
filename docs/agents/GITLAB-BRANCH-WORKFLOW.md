@@ -654,6 +654,17 @@ The owner may explicitly enable auto-merge for a named RC promotion MR or a clea
 A named-MR instruction and any waiver apply to that MR only; they do not select another RC's merge mode or satisfy its qualification. Keep the manual runbook commands above for manual mode; do not claim `release-verify.sh qualified/recheck` supports auto-mode API states before an actual reviewed adapter change.
 
 
+## Failed RC closeout
+
+After qualification ends and a failed candidate is retired, preserve its
+immutable tag, candidate SHA, MR, pipeline and failure evidence in the release
+Result. Close the promotion MR unmerged and verify it is closed. Delete the
+temporary source branch after confirming it still points to the candidate and
+has no other active use. Record cleanup or any blocker before opening the next
+RC MR. Repair work can continue through staging in parallel. Keep the MR and
+branch available while required jobs or an authorized same-candidate retry
+remain active.
+
 ## Optional RC Duo review and planned follow-ups — 2026-10-19
 
 RC promotion MRs may use Duo as optional advisory review; Duo is not a required promotion approval gate. Triage every actionable finding and record its disposition in the existing release Result/review. Changes arising from that review must be scheduled and planned as bounded follow-up work: identify the responsible Goal/task or backlog item, intended milestone, scope, acceptance criteria and required focused validation under normal authority. Do not leave actionable recommendations only in an MR comment or silently claim them fixed. Do not change the code or move/recreate an existing RC tag to satisfy a review. If a follow-up changes the release candidate or must ship before promotion, integrate it through the normal staging workflow, then cut and fully qualify a new RC tag under the applicable release authorization. The owner may instead retain a documented prerelease follow-up while the current RC proceeds, as explicitly selected for RC1's limiter finding. Preserve ordinary feature-MR Duo requirements, required full RC CI, security/owner dispositions, selected auto/manual merge mode and the separate final-tag decision. This policy creates no automatic RC2, unbounded repair mandate or new tracker.
