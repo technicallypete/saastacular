@@ -149,6 +149,12 @@ See [timing policy](.agents/skills/restruct-sdlc/sdlc-management/references/vali
 
 ## Dispatch ready work before waiting
 
+Run long checks and waits in the background using the existing completion
+notification. Reuse one completion signal per job. After handling the handback
+and dispatching ready work, end the main chat turn promptly when remaining lanes
+are running or blocked so the owner can send the next message. Resume on an
+actionable event or owner request. See [keeping the main chat responsive](.agents/skills/restruct-sdlc/sdlc-management/references/coordination.md#keep-the-main-chat-responsive).
+
 At every native worker handback or test completion, update the existing task to
 its next executable phase. Before yielding the turn or waiting on a background
 run, check all unfinished authorized lanes. Start each dependency-ready action
