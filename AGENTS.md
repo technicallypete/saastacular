@@ -1023,6 +1023,15 @@ extension is implied by effort selection.
 
 ### Model selection — owner direction, 2026-10-15
 
+For each Claude worker, set model and effort explicitly through supported
+dispatch controls. Record the requested settings and verify the exact model ID
+from the child's first assistant response metadata or equivalent runtime
+metadata at the first normal checkpoint or handback. Treat aliases as
+requests until verified. Record actual effort when exposed and mark
+unobservable values as unknown. Correct mismatches at the next safe dispatch
+or use an approved fallback. Preserve completed work and review evidence.
+See [worker model and effort verification](.agents/skills/restruct-sdlc/sdlc-management/references/budgets.md#verify-worker-model-and-effort).
+
 Default to **Fable 5.2 high for planning and substantive task-context packets**
 (owner amendment, 2026-11-16). Retain **Fable 5.1 high for test corrections**,
 including failure diagnosis and corrective test/fix work. Default to **Opus 5.5 high for
